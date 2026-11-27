@@ -15,7 +15,15 @@ import {
   EmployeePayslip,
   SchoolLessonPlan,
   SchoolQuestionPaper,
+  SubscriptionPlan,
+  SchoolSubscription,
+  BillingPaymentRecord,
 } from '../types';
+import {
+  DEFAULT_SUBSCRIPTION_PLANS,
+  buildUpdatedSubscription,
+  createTrialSubscriptionForSchool,
+} from '../utils/billingHelpers';
 
 export const INITIAL_MOCK_SCHOOL: School = {
   id: 'school_latifabad_403020101',
@@ -1061,4 +1069,59 @@ export const INITIAL_MOCK_SCHOOL_LESSON_PLANS: SchoolLessonPlan[] = [
 ];
 
 export const INITIAL_MOCK_SCHOOL_QUESTION_PAPERS: SchoolQuestionPaper[] = [];
+
+export const INITIAL_MOCK_SUBSCRIPTION_PLANS: SubscriptionPlan[] = DEFAULT_SUBSCRIPTION_PLANS;
+
+export const INITIAL_MOCK_SCHOOL_SUBSCRIPTIONS: Record<string, SchoolSubscription> = {
+  [INITIAL_MOCK_SCHOOL.id]: buildUpdatedSubscription({
+    schoolId: INITIAL_MOCK_SCHOOL.id,
+    plan: DEFAULT_SUBSCRIPTION_PLANS[2], // Pro plan in Demo Sandbox
+    billingCycle: 'monthly',
+    paymentId: 'pay_demo_pro_001',
+    actorUid: 'admin_user_001',
+    actorName: 'Sir Ghulam Mustafa',
+  }),
+  [INITIAL_MOCK_SCHOOL_2.id]: createTrialSubscriptionForSchool(
+    INITIAL_MOCK_SCHOOL_2.id,
+    DEFAULT_SUBSCRIPTION_PLANS[0]
+  ),
+};
+
+export const INITIAL_MOCK_BILLING_PAYMENTS: BillingPaymentRecord[] = [
+  {
+    id: 'pay_demo_pro_001',
+    schoolId: INITIAL_MOCK_SCHOOL.id,
+    schoolName: INITIAL_MOCK_SCHOOL.name,
+    planId: 'pro',
+    planName: 'Pro',
+    tier: 'pro',
+    billingCycle: 'monthly',
+    amountPkr: 7500,
+    currency: 'PKR',
+    gateway: 'jazzcash',
+    status: 'succeeded',
+    transactionRef: 'JC-202611-88421',
+    customerPhone: '0300-1234567',
+    initiatedByName: 'Sir Ghulam Mustafa',
+    paidAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+    createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  },
+  {
+    id: 'pay_demo_fail_002',
+    schoolId: INITIAL_MOCK_SCHOOL_2.id,
+    schoolName: INITIAL_MOCK_SCHOOL_2.name,
+    planId: 'basic',
+    planName: 'Basic',
+    tier: 'basic',
+    billingCycle: 'monthly',
+    amountPkr: 3500,
+    currency: 'PKR',
+    gateway: 'safepay',
+    status: 'failed',
+    transactionRef: 'track_demo_fail_44102',
+    failureReason: 'Card declined by issuing bank (insufficient funds)',
+    initiatedByName: 'Madam Razia Sultana',
+    createdAt: new Date(Date.now() - 1 * 86_400_000).toISOString(),
+  },
+];
 

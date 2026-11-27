@@ -657,4 +657,102 @@ export interface SchoolQuestionPaper {
   updatedAt?: any;
 }
 
+// =============================================================================
+// Platform SaaS Billing, Plans, Subscriptions & Payments
+// Plans: platform/plans/items/{planId}
+// School Subscription: schools/{schoolId}/subscription/current
+// School Payments: schools/{schoolId}/payments/{paymentId}
+// =============================================================================
+export type SubscriptionTier = 'free_trial' | 'basic' | 'pro' | 'enterprise';
+export type PlanDuration = 'trial' | 'monthly' | 'yearly';
+export type SubscriptionStatus = 'trial' | 'active' | 'grace_period' | 'expired';
+export type PaymentGatewayProvider =
+  | 'safepay'
+  | 'jazzcash'
+  | 'easypaisa'
+  | 'manual_super_admin';
+export type BillingPaymentStatus = 'pending' | 'succeeded' | 'failed' | 'refunded';
+
+export type BillingFeatureKey =
+  | 'add_student'
+  | 'add_teacher'
+  | 'ai_lesson_planner'
+  | 'ai_question_paper'
+  | 'sms_notifications'
+  | 'priority_support'
+  | 'write_school_data';
+
+export interface SubscriptionPlanFeatures {
+  aiLessonPlanner: boolean;
+  aiQuestionPaper: boolean;
+  smsNotifications: boolean;
+  prioritySupport: boolean;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  tier: SubscriptionTier;
+  name: string;
+  description: string;
+  pricePkr: number;
+  yearlyPricePkr?: number;
+  duration: PlanDuration;
+  durationDays: number;
+  maxStudents: number | null; // null = unlimited
+  maxTeachers: number | null; // null = unlimited
+  features: SubscriptionPlanFeatures;
+  highlights?: string[];
+  isActive: boolean;
+  isDefaultTrial?: boolean;
+  sortOrder?: number;
+  createdAt?: string;
+  updatedAt?: any;
+}
+
+export interface SchoolSubscription {
+  id: string; // Always 'current'
+  schoolId: string;
+  planId: string;
+  planName: string;
+  tier: SubscriptionTier;
+  status: SubscriptionStatus;
+  billingCycle: PlanDuration;
+  pricePkr: number;
+  startDate: string;
+  expiresAt: string;
+  gracePeriodDays: number; // Default: 7
+  graceEndsAt: string;
+  trialExtendedDays?: number;
+  lastPaymentId?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt?: string;
+  updatedAt?: any;
+}
+
+export interface BillingPaymentRecord {
+  id: string;
+  schoolId: string;
+  schoolName?: string;
+  planId: string;
+  planName: string;
+  tier: SubscriptionTier;
+  billingCycle: 'monthly' | 'yearly';
+  amountPkr: number;
+  currency: 'PKR' | 'USD';
+  gateway: PaymentGatewayProvider;
+  status: BillingPaymentStatus;
+  transactionRef: string;
+  checkoutSessionId?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  failureReason?: string;
+  initiatedByUid?: string;
+  initiatedByName?: string;
+  paidAt?: string;
+  createdAt: string;
+  updatedAt?: any;
+}
+
+
 

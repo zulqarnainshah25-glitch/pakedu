@@ -35,6 +35,7 @@ export const TeacherManagement: React.FC<{ onBack: () => void }> = ({ onBack }) 
     updateTeacherProfile,
     toggleAdmissionIncharge,
     activeSchool,
+    ensureFeatureAllowed,
   } = useSms();
 
   const [activeTab, setActiveTab] = useState<'roster' | 'profiles' | 'requests'>('roster');
@@ -57,6 +58,7 @@ export const TeacherManagement: React.FC<{ onBack: () => void }> = ({ onBack }) 
   const [letterTeacher, setLetterTeacher] = useState<TeacherInfo | null>(null);
 
   const openApproveModal = (req: TeacherJoinRequest) => {
+    if (!ensureFeatureAllowed('add_teacher', 'Faculty Approval Capacity')) return;
     setSelectedRequest(req);
     // Pre-select first class as default
     setAssignedClassIds(classes[0]?.id ? [classes[0].id] : []);

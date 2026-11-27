@@ -370,6 +370,111 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // Validation & Plan Helpers for SaaS Billing (/platform/plans & /schools/{id}/subscription|payments)
+    // =========================================================================
+    function isValidSubscriptionPlan(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'tier', 'pricePkr', 'duration', 'isActive', 'features'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'tier', 'description', 'pricePkr', 'yearlyPricePkr',
+          'duration', 'durationDays', 'maxStudents', 'maxTeachers',
+          'highlights', 'isActive', 'isDefaultTrial', 'sortOrder', 'features',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        (data.tier in ['free_trial', 'basic', 'pro', 'enterprise']) &&
+        data.pricePkr is number && data.pricePkr >= 0 && data.pricePkr <= 10000000 &&
+        (data.duration in ['trial', 'monthly', 'yearly']) &&
+        data.isActive is bool &&
+        data.features is map &&
+        data.features.keys().hasAll(['aiLessonPlanner', 'aiQuestionPaper', 'smsNotifications']);
+    }
+
+    function isValidSchoolSubscription(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'planId', 'planName', 'tier', 'status',
+        'billingCycle', 'pricePkr', 'startDate', 'expiresAt', 'graceEndsAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'planId', 'planName', 'tier', 'status',
+          'billingCycle', 'pricePkr', 'startDate', 'expiresAt', 'gracePeriodDays', 'graceEndsAt',
+          'trialExtendedDays', 'lastPaymentId', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        data.planId is string && isValidId(data.planId) &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 80 &&
+        (data.tier in ['free_trial', 'basic', 'pro', 'enterprise']) &&
+        (data.status in ['trial', 'active', 'grace_period', 'expired']) &&
+        (data.billingCycle in ['trial', 'monthly', 'yearly']) &&
+        data.pricePkr is number && data.pricePkr >= 0 &&
+        data.startDate is string && data.expiresAt is string && data.graceEndsAt is string;
+    }
+
+    function isValidBillingPayment(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'planId', 'planName', 'tier', 'billingCycle',
+        'amountPkr', 'gateway', 'status', 'transactionRef', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'planId', 'planName', 'tier', 'billingCycle',
+          'amountPkr', 'currency', 'gateway', 'status', 'transactionRef',
+          'checkoutSessionId', 'customerPhone', 'customerEmail', 'failureReason',
+          'initiatedByUid', 'initiatedByName', 'paidAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        data.planId is string && isValidId(data.planId) &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 80 &&
+        (data.tier in ['free_trial', 'basic', 'pro', 'enterprise']) &&
+        (data.billingCycle in ['monthly', 'yearly']) &&
+        data.amountPkr is number && data.amountPkr >= 0 &&
+        (data.gateway in ['safepay', 'jazzcash', 'easypaisa', 'manual_super_admin']) &&
+        (data.status in ['pending', 'succeeded', 'failed', 'refunded']) &&
+        data.transactionRef is string && data.transactionRef.size() >= 3 && data.transactionRef.size() <= 160 &&
+        data.createdAt is string;
+    }
+
+    function schoolSubPath(schoolId) {
+      return /databases/$(database)/documents/schools/$(schoolId)/subscription/current;
+    }
+
+    function hasSchoolSubDoc(schoolId) {
+      return exists(schoolSubPath(schoolId));
+    }
+
+    function schoolSubData(schoolId) {
+      return get(schoolSubPath(schoolId)).data;
+    }
+
+    function hasActiveSubscriptionTier(schoolId, allowedTiers) {
+      return hasSchoolSubDoc(schoolId) &&
+        (schoolSubData(schoolId).get('status', 'expired') in ['active', 'trial']) &&
+        (schoolSubData(schoolId).get('tier', 'free_trial') in allowedTiers);
+    }
+
+    function canWriteLessonPlansByPlan(schoolId) {
+      return hasActiveSubscriptionTier(schoolId, ['basic', 'pro', 'enterprise']);
+    }
+
+    function canWriteQuestionPapersByPlan(schoolId) {
+      return hasActiveSubscriptionTier(schoolId, ['pro', 'enterprise']);
+    }
+
+    function hasVerifiedBillingPayment(schoolId, subData) {
+      return ('lastPaymentId' in subData) &&
+        subData.lastPaymentId is string &&
+        isValidId(subData.lastPaymentId) &&
+        exists(/databases/$(database)/documents/schools/$(schoolId)/payments/$(subData.lastPaymentId)) &&
+        get(/databases/$(database)/documents/schools/$(schoolId)/payments/$(subData.lastPaymentId)).data.get('status', '') == 'succeeded' &&
+        get(/databases/$(database)/documents/schools/$(schoolId)/payments/$(subData.lastPaymentId)).data.get('planId', '') == subData.planId &&
+        get(/databases/$(database)/documents/schools/$(schoolId)/payments/$(subData.lastPaymentId)).data.get('schoolId', '') == schoolId;
+    }
+
+    // =========================================================================
     // Validation Blueprint for SyllabusLessonPlan
     // =========================================================================
     function isValidSyllabusLessonPlan(data) {
@@ -864,7 +969,8 @@ service cloud.firestore {
         allow create: if !isSuperAdmin() &&
           isValidId(planId) &&
           isValidSchoolLessonPlan(incoming()) &&
-          incoming().schoolId == schoolId && (
+          incoming().schoolId == schoolId &&
+          canWriteLessonPlansByPlan(schoolId) && (
             isSchoolAdmin(schoolId) || (
               isSchoolMember(schoolId) &&
               userDoc().get('role', '') == 'teacher' &&
@@ -875,7 +981,8 @@ service cloud.firestore {
         allow update: if !isSuperAdmin() &&
           isValidId(planId) &&
           isValidSchoolLessonPlan(incoming()) &&
-          incoming().schoolId == schoolId && (
+          incoming().schoolId == schoolId &&
+          canWriteLessonPlansByPlan(schoolId) && (
             isSchoolAdmin(schoolId) || (
               isSchoolMember(schoolId) &&
               userDoc().get('role', '') == 'teacher' &&
@@ -910,7 +1017,8 @@ service cloud.firestore {
         allow create: if !isSuperAdmin() &&
           isValidId(paperId) &&
           isValidSchoolQuestionPaper(incoming()) &&
-          incoming().schoolId == schoolId && (
+          incoming().schoolId == schoolId &&
+          canWriteQuestionPapersByPlan(schoolId) && (
             isSchoolAdmin(schoolId) || (
               isSchoolMember(schoolId) &&
               userDoc().get('role', '') == 'teacher' &&
@@ -921,7 +1029,8 @@ service cloud.firestore {
         allow update: if !isSuperAdmin() &&
           isValidId(paperId) &&
           isValidSchoolQuestionPaper(incoming()) &&
-          incoming().schoolId == schoolId && (
+          incoming().schoolId == schoolId &&
+          canWriteQuestionPapersByPlan(schoolId) && (
             isSchoolAdmin(schoolId) || (
               isSchoolMember(schoolId) &&
               userDoc().get('role', '') == 'teacher' &&
@@ -938,6 +1047,46 @@ service cloud.firestore {
             existing().get('classId', '') in userDoc().assignedClassIds
           )
         );
+      }
+
+      // --- Subcollection: School Subscription (/schools/{schoolId}/subscription/{subId}) ---
+      match /subscription/{subId} {
+        allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
+        allow create: if isValidId(subId) &&
+          isValidSchoolSubscription(incoming(), schoolId) && (
+            isSuperAdmin() || (
+              isSchoolAdmin(schoolId) &&
+              subId == 'current' &&
+              !hasSchoolSubDoc(schoolId) && (
+                (incoming().tier == 'free_trial' && incoming().status == 'trial') ||
+                (incoming().status in ['active', 'trial'] && hasVerifiedBillingPayment(schoolId, incoming()))
+              )
+            )
+          );
+        allow update: if isValidId(subId) &&
+          isValidSchoolSubscription(incoming(), schoolId) && (
+            isSuperAdmin() || (
+              isSchoolAdmin(schoolId) &&
+              subId == 'current' && (
+                (incoming().status in ['active', 'trial'] && hasVerifiedBillingPayment(schoolId, incoming())) ||
+                (
+                  (incoming().status in ['grace_period', 'expired']) &&
+                  existing().planId == incoming().planId &&
+                  existing().tier == incoming().tier
+                )
+              )
+            )
+          );
+        allow delete: if isSuperAdmin();
+      }
+
+      // --- Subcollection: School Billing Payments (/schools/{schoolId}/payments/{paymentId}) ---
+      match /payments/{paymentId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if isValidId(paymentId) &&
+          isValidBillingPayment(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if false;
       }
     }
 
@@ -1171,6 +1320,17 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(id);
       allow read: if isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
       allow update, delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 13. Platform SaaS Subscription Plans (/platform/plans/items/{planId})
+    // =========================================================================
+    match /platform/plans/items/{planId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(planId) &&
+        isValidSubscriptionPlan(incoming());
+      allow delete: if isSuperAdmin();
     }
 
     match /payment_proofs/{id} {

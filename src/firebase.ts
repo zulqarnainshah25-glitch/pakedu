@@ -15,27 +15,31 @@ const resolvedFirebaseConfig = {
   apiKey:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_API_KEY) ||
     firebaseAppletConfig.apiKey ||
-    '',
+    'AIzaSyDUChMpN47aTI5srGJFdkqxy8NsbnNyFpg',
   authDomain:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN) ||
     firebaseAppletConfig.authDomain ||
-    'rising-safeguard-8bcxw.firebaseapp.com',
+    'pakedu-portal.firebaseapp.com',
   projectId:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_PROJECT_ID) ||
     firebaseAppletConfig.projectId ||
-    'rising-safeguard-8bcxw',
+    'pakedu-portal',
   storageBucket:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET) ||
     firebaseAppletConfig.storageBucket ||
-    'rising-safeguard-8bcxw.firebasestorage.app',
+    'pakedu-portal.firebasestorage.app',
   messagingSenderId:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID) ||
     firebaseAppletConfig.messagingSenderId ||
-    '390010669394',
+    '467803511415',
   appId:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_APP_ID) ||
     firebaseAppletConfig.appId ||
-    '1:390010669394:web:e46ccb8178ccad1dc4528b',
+    '1:467803511415:web:a8e818f1e4147851bec472',
+  measurementId:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_MEASUREMENT_ID) ||
+    firebaseAppletConfig.measurementId ||
+    'G-K56R8BCY6H',
   firestoreDatabaseId:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_FIRESTORE_DATABASE_ID) ||
     firebaseAppletConfig.firestoreDatabaseId ||

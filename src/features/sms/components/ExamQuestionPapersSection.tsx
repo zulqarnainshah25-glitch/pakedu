@@ -16,6 +16,7 @@ import {
   Trash2,
   Unlink,
   X,
+  Crown,
 } from 'lucide-react';
 import { auth } from '../../../firebase';
 import { useSms } from '../context/SmsContext';
@@ -62,6 +63,10 @@ export const ExamQuestionPapersSection: React.FC<ExamQuestionPapersSectionProps>
     deleteSchoolQuestionPaper,
     isSuperAdmin,
     isReadOnlyImpersonation,
+    activeSchoolPlanAccess,
+    ensureFeatureAllowed,
+    openBillingCheckout,
+    canManageSchoolBilling,
   } = useSms();
 
   if (isSuperAdmin || isReadOnlyImpersonation || !canAccessSchoolAiContent) {
@@ -207,6 +212,7 @@ export const ExamQuestionPapersSection: React.FC<ExamQuestionPapersSectionProps>
   const handleGenerateQuestionPaper = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    if (!ensureFeatureAllowed('ai_question_paper', 'AI Question Paper Maker')) return;
 
     if (!selectedClassObj) {
       setFeedback({
@@ -357,6 +363,30 @@ export const ExamQuestionPapersSection: React.FC<ExamQuestionPapersSectionProps>
 
   return (
     <div className="space-y-5">
+      {!activeSchoolPlanAccess.canUseAiQuestionPaper && (
+        <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-amber-950">
+            <Crown className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" />
+            <div>
+              <div className="text-xs font-bold">
+                AI Question Paper Maker Locked ({activeSchoolPlanAccess.planName} Plan)
+              </div>
+              <div className="text-[11px] opacity-90 mt-0.5">
+                {activeSchoolPlanAccess.checkFeature('ai_question_paper').reason}
+              </div>
+            </div>
+          </div>
+          {canManageSchoolBilling && (
+            <button
+              type="button"
+              onClick={() => openBillingCheckout('pro')}
+              className="px-3.5 py-1.5 rounded-lg bg-[#3F1014] text-white text-xs font-bold shrink-0 cursor-pointer"
+            >
+              Upgrade to Pro
+            </button>
+          )}
+        </div>
+      )}
       {/* Main Form + List Card (hidden on print when A4 modal is open) */}
       <div className={previewPaper ? 'no-print space-y-5' : 'space-y-5'}>
         {/* Feedback */}

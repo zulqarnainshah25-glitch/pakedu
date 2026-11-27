@@ -49,6 +49,7 @@ import { triggerPrintDocument } from '../utils/printDocument';
 interface LessonPlanToolProps {
   currentUser: User | null;
   onRequestSignIn: () => void;
+  onBeforeGenerate?: () => boolean;
 }
 
 type OutputViewMode = 'lesson-plan' | 'flashcards' | 'worksheet' | 'assessment';
@@ -91,6 +92,7 @@ function buildLocalOfflineTemplatePlan(params: {
 export const LessonPlanTool: React.FC<LessonPlanToolProps> = ({
   currentUser,
   onRequestSignIn,
+  onBeforeGenerate,
 }) => {
   // Loaded Google Sheet Dataset
   const [sheetLessons, setSheetLessons] = useState<SyllabusPreset[]>([]);
@@ -457,6 +459,7 @@ export const LessonPlanTool: React.FC<LessonPlanToolProps> = ({
   // Generate / Fetch Lesson Plan (1. Firestore syllabus_data -> 2. Google Sheet Index -> 3. Gemini AI calibrated to Board & Class)
   const handleGenerateLessonPlan = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (onBeforeGenerate && !onBeforeGenerate()) return;
     const isHssc = section === 'Higher Secondary' || ['Class 11', 'Class 12'].includes(className);
     const isSsc = section === 'Secondary' || ['Class 9', 'Class 10'].includes(className);
     const cleanSubject = subject.trim() || (isHssc ? 'Physics' : isSsc ? 'Physics' : 'General Science');

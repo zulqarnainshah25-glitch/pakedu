@@ -22,7 +22,16 @@ import {
   TrendingUp,
   Banknote,
   Send,
+  Crown,
+  CalendarClock,
+  Wallet,
 } from 'lucide-react';
+import {
+  SuperAdminPlansPanel,
+  SuperAdminSubscriptionsPanel,
+  SuperAdminRevenuePanel,
+} from './SuperAdminBillingPanels';
+import { evaluateSubscriptionStatus } from '../utils/billingHelpers';
 import { useSms } from '../context/SmsContext';
 import {
   School,
@@ -31,7 +40,14 @@ import {
   NoticeAudience,
 } from '../types';
 
-export type SuperAdminTab = 'analytics' | 'directory' | 'pending_requests' | 'notices';
+export type SuperAdminTab =
+  | 'analytics'
+  | 'directory'
+  | 'pending_requests'
+  | 'notices'
+  | 'plans'
+  | 'subscriptions'
+  | 'revenue';
 
 interface SuperAdminDashboardProps {
   onNavigateToSchool: (schoolId: string) => void;
@@ -61,7 +77,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     globalNotices,
     publishGlobalNotice,
     deleteGlobalNotice,
+    schoolSubscriptionsBySchool,
+    billingRevenueMetrics,
   } = useSms();
+
+  const [focusedSubscriptionSchoolId, setFocusedSubscriptionSchoolId] = useState<string | null>(null);
 
   const [internalTab, setInternalTab] = useState<SuperAdminTab>(controlledTab || 'analytics');
   const activeTab = controlledTab ?? internalTab;
@@ -513,7 +533,58 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           <Bell className="w-4 h-4" />
           <span>Notice Board ({globalNotices.length})</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('plans')}
+          className={`min-h-[42px] flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+            activeTab === 'plans'
+              ? 'bg-[#3F1014] text-white shadow-xs'
+              : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+          }`}
+        >
+          <Crown className="w-4 h-4 text-[#FED7AA]" />
+          <span>Plans</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('subscriptions')}
+          className={`min-h-[42px] flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+            activeTab === 'subscriptions'
+              ? 'bg-[#3F1014] text-white shadow-xs'
+              : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+          }`}
+        >
+          <CalendarClock className="w-4 h-4" />
+          <span>Subscriptions</span>
+          {billingRevenueMetrics.expiringSoonList.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-amber-400 text-[#1C1917]">
+              {billingRevenueMetrics.expiringSoonList.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('revenue')}
+          className={`min-h-[42px] flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+            activeTab === 'revenue'
+              ? 'bg-emerald-800 text-white shadow-xs'
+              : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+          }`}
+        >
+          <Wallet className="w-4 h-4" />
+          <span>Revenue (Rs. {billingRevenueMetrics.totalRevenuePkr.toLocaleString()})</span>
+        </button>
       </div>
+
+      {/* BILLING TABS */}
+      {activeTab === 'plans' && <SuperAdminPlansPanel />}
+      {activeTab === 'subscriptions' && (
+        <SuperAdminSubscriptionsPanel initialSchoolId={focusedSubscriptionSchoolId} />
+      )}
+      {activeTab === 'revenue' && <SuperAdminRevenuePanel />}
 
       {/* VIEW 0: PLATFORM ANALYTICS OVERVIEW */}
       {activeTab === 'analytics' && (
@@ -1086,21 +1157,56 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                         </td>
 
                         <td className="py-3.5 px-4">
-                          {isSuspended ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                              <Ban className="w-3 h-3" />
-                              Suspended
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                              <CheckCircle2 className="w-3 h-3" />
-                              Active
-                            </span>
-                          )}
+                          {(() => {
+                            const sub = schoolSubscriptionsBySchool[school.id];
+                            const subEval = evaluateSubscriptionStatus(sub);
+                            return (
+                              <div className="space-y-1">
+                                {isSuspended ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                    <Ban className="w-3 h-3" />
+                                    Suspended
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    Active
+                                  </span>
+                                )}
+                                <div className="text-[10px] font-semibold text-[#57534E] dark:text-[#D6CCC2]">
+                                  {sub?.planName || 'Free Trial'} ·{' '}
+                                  <span
+                                    className={
+                                      subEval.isExpiredBeyondGrace
+                                        ? 'text-red-700 font-bold'
+                                        : subEval.isInGracePeriod
+                                        ? 'text-[#C2410C] font-bold'
+                                        : 'text-emerald-700'
+                                    }
+                                  >
+                                    {subEval.effectiveStatus.toUpperCase()}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFocusedSubscriptionSchoolId(school.id);
+                                setActiveTab('subscriptions');
+                              }}
+                              className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFF7ED] hover:bg-amber-100 text-[#C2410C] border border-[#FED7AA] font-semibold text-xs cursor-pointer transition whitespace-nowrap"
+                              title="Manage School Subscription & Plan"
+                            >
+                              <Crown className="w-3.5 h-3.5" />
+                              <span>Subscription</span>
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => handleViewAsSchoolAdmin(school.id)}

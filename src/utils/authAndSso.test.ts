@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -52,6 +53,26 @@ import {
   getFieldExamplesForClass,
   getClassDifficultyProfile,
 } from '../data/syllabusPresets';
+import {
+  DEFAULT_SUBSCRIPTION_PLANS,
+  mergeWithDefaultPlans,
+  getPlanPriceForCycle,
+  createTrialSubscriptionForSchool,
+  buildUpdatedSubscription,
+  extendSubscriptionDays,
+  evaluateSubscriptionStatus,
+  evaluatePlanFeatureAccess,
+  computeBillingRevenueMetrics,
+} from '../features/sms/utils/billingHelpers';
+import {
+  buildJazzCashSecureHash,
+  buildSafepayCheckoutUrl,
+  createBillingCheckoutSession,
+  createSafepayPaymentSession,
+  verifyBillingPaymentSession,
+  verifySafepayReturnSignature,
+  verifySafepayWebhookSignature,
+} from './billingGateway';
 import {
   SERVICE_BOOK_DISCLAIMER,
   calculateQualifyingService,
@@ -2939,6 +2960,364 @@ async function runAllUnitTests() {
     assert.equal(appSrc.includes('clearPostLoginRedirectPath'), true);
 
     console.log('✅ PASS: React Router v7, ProtectedRoute RBAC, Dynamic URL Params & Smart Routing Tests');
+  }
+
+  // 33. SaaS Billing, Plans, Auto-Trial, Stripe/JazzCash Gateway, Feature Gating, Grace/Expiry Lock & Revenue Tests
+  {
+    const plans = mergeWithDefaultPlans(DEFAULT_SUBSCRIPTION_PLANS);
+    assert.equal(plans.length >= 4, true);
+    const basicPlan = plans.find((p) => p.tier === 'basic')!;
+    const proPlan = plans.find((p) => p.tier === 'pro')!;
+    const enterprisePlan = plans.find((p) => p.tier === 'enterprise')!;
+    assert.equal(getPlanPriceForCycle(basicPlan, 'monthly'), 3500);
+    assert.equal(getPlanPriceForCycle(basicPlan, 'yearly'), 35000);
+    assert.equal(getPlanPriceForCycle(proPlan, 'monthly'), 7500);
+
+    // 1. Auto 14-day Free Trial assignment
+    const t0 = new Date('2026-11-01T00:00:00.000Z');
+    const trialSub = createTrialSubscriptionForSchool('sch_new_billing', undefined, t0);
+    assert.equal(trialSub.tier, 'free_trial');
+    assert.equal(trialSub.status, 'trial');
+    assert.equal(trialSub.gracePeriodDays, 7);
+    assert.equal(trialSub.expiresAt.startsWith('2026-11-15'), true);
+    assert.equal(trialSub.graceEndsAt.startsWith('2026-11-22'), true);
+
+    // 2. Extend trial days
+    const extendedSub = extendSubscriptionDays(trialSub, 10, 'super_uid', 'Super Admin', new Date('2026-11-10T00:00:00.000Z'));
+    assert.equal(extendedSub.trialExtendedDays, 10);
+    assert.equal(extendedSub.expiresAt.startsWith('2026-11-25'), true);
+
+    // 3. Evaluate active / grace period / expired beyond grace
+    const evalActive = evaluateSubscriptionStatus(trialSub, new Date('2026-11-05T00:00:00.000Z'));
+    assert.equal(evalActive.effectiveStatus, 'trial');
+    assert.equal(evalActive.isReadOnlyLocked, false);
+
+    const evalGrace = evaluateSubscriptionStatus(trialSub, new Date('2026-11-17T00:00:00.000Z'));
+    assert.equal(evalGrace.effectiveStatus, 'grace_period');
+    assert.equal(evalGrace.isInGracePeriod, true);
+    assert.equal(evalGrace.isReadOnlyLocked, false);
+    assert.equal(evalGrace.bannerMessage?.includes('Your subscription has expired. Please renew to continue.'), true);
+
+    const evalExpired = evaluateSubscriptionStatus(trialSub, new Date('2026-11-25T00:00:00.000Z'));
+    assert.equal(evalExpired.effectiveStatus, 'expired');
+    assert.equal(evalExpired.isExpiredBeyondGrace, true);
+    assert.equal(evalExpired.isReadOnlyLocked, true);
+
+    // 4. Plan Feature Gating (Students, Teachers, AI Lesson Planner, AI Question Paper, Grace/Expiry)
+    const trialCapReached = evaluatePlanFeatureAccess({
+      subscription: trialSub,
+      plans,
+      currentStudents: 50,
+      currentTeachers: 10,
+      nowDate: new Date('2026-11-05T00:00:00.000Z'),
+    });
+    assert.equal(trialCapReached.checkFeature('add_student').allowed, false);
+    assert.equal(trialCapReached.checkFeature('add_teacher').allowed, false);
+    assert.equal(trialCapReached.checkFeature('ai_lesson_planner').allowed, false);
+    assert.equal(trialCapReached.checkFeature('ai_question_paper').allowed, false);
+
+    const basicSub = buildUpdatedSubscription({
+      schoolId: 'sch_new_billing',
+      plan: basicPlan,
+      billingCycle: 'monthly',
+      paymentId: 'pay_b1',
+      nowDate: t0,
+    });
+    const basicAccess = evaluatePlanFeatureAccess({
+      subscription: basicSub,
+      plans,
+      currentStudents: 120,
+      currentTeachers: 12,
+      nowDate: new Date('2026-11-10T00:00:00.000Z'),
+    });
+    assert.equal(basicAccess.checkFeature('add_student').allowed, true);
+    assert.equal(basicAccess.canUseAiLessonPlanner, true);
+    assert.equal(basicAccess.canUseAiQuestionPaper, false);
+
+    // During grace period, AI tools pause while read/core remains unlocked
+    const graceProSub = buildUpdatedSubscription({
+      schoolId: 'sch_new_billing',
+      plan: proPlan,
+      billingCycle: 'monthly',
+      paymentId: 'pay_p1',
+      nowDate: t0,
+    });
+    const graceProAccess = evaluatePlanFeatureAccess({
+      subscription: graceProSub,
+      plans,
+      currentStudents: 600,
+      currentTeachers: 45,
+      nowDate: new Date('2026-12-03T00:00:00.000Z'),
+    });
+    assert.equal(graceProAccess.statusEvaluation.isInGracePeriod, true);
+    assert.equal(graceProAccess.isReadOnlyLocked, false);
+    assert.equal(graceProAccess.canUseAiLessonPlanner, false);
+    assert.equal(graceProAccess.canUseAiQuestionPaper, false);
+
+    // Beyond 7-day grace period, workspace enters read-only lock
+    const lockedAccess = evaluatePlanFeatureAccess({
+      subscription: graceProSub,
+      plans,
+      currentStudents: 10,
+      currentTeachers: 2,
+      nowDate: new Date('2026-12-15T00:00:00.000Z'),
+    });
+    assert.equal(lockedAccess.isReadOnlyLocked, true);
+    assert.equal(lockedAccess.checkFeature('write_school_data').allowed, false);
+
+    // 5. Revenue Metrics computation
+    const metrics = computeBillingRevenueMetrics({
+      schools: [
+        {
+          id: 'sch_1',
+          name: 'School 1',
+          semisCode: '419010101',
+          board: 'Sindh STBB',
+          district: 'Karachi',
+          taluka: 'East',
+          activeAcademicYear: '2026-2027',
+          adminUids: ['a1'],
+          status: 'active',
+          primaryAdminType: 'principal',
+          primaryAdminName: 'Principal 1',
+          primaryAdminEmail: 'admin1@seld.gos.pk',
+        },
+        {
+          id: 'sch_2',
+          name: 'School 2',
+          semisCode: '419010102',
+          board: 'Sindh STBB',
+          district: 'Hyderabad',
+          taluka: 'Latifabad',
+          activeAcademicYear: '2026-2027',
+          adminUids: ['a2'],
+          status: 'active',
+          primaryAdminType: 'principal',
+          primaryAdminName: 'Principal 2',
+          primaryAdminEmail: 'admin2@seld.gos.pk',
+        },
+      ],
+      subscriptionsBySchool: {
+        sch_1: buildUpdatedSubscription({ schoolId: 'sch_1', plan: enterprisePlan, billingCycle: 'yearly', nowDate: new Date('2026-11-20T00:00:00.000Z') }),
+        sch_2: trialSub, // already in grace/expired relative to Nov 27
+      },
+      payments: [
+        {
+          id: 'pay_ok',
+          schoolId: 'sch_1',
+          planId: 'enterprise',
+          planName: 'Enterprise',
+          tier: 'enterprise',
+          billingCycle: 'yearly',
+          amountPkr: 150000,
+          currency: 'PKR',
+          gateway: 'safepay',
+          status: 'succeeded',
+          transactionRef: 'track_123',
+          paidAt: '2026-11-20T00:00:00.000Z',
+          createdAt: '2026-11-20T00:00:00.000Z',
+        },
+        {
+          id: 'pay_fail',
+          schoolId: 'sch_2',
+          planId: 'pro',
+          planName: 'Pro',
+          tier: 'pro',
+          billingCycle: 'monthly',
+          amountPkr: 7500,
+          currency: 'PKR',
+          gateway: 'jazzcash',
+          status: 'failed',
+          transactionRef: 'jc_fail_1',
+          failureReason: 'Insufficient balance',
+          createdAt: '2026-11-26T00:00:00.000Z',
+        },
+      ],
+      nowDate: new Date('2026-11-27T00:00:00.000Z'),
+    });
+    assert.equal(metrics.totalRevenuePkr, 150000);
+    assert.equal(metrics.monthlyRevenuePkr, 150000);
+    assert.equal(metrics.activeSubscriptionsCount, 1);
+    assert.equal(metrics.expiredCount, 1);
+    assert.equal(metrics.failedPaymentsList.length, 1);
+    assert.equal(metrics.expiringSoonList.length, 1);
+
+    // 6. Safepay Payment Session, Checkout Redirect URL, Webhook HMAC & JazzCash verification
+    const safepaySandboxSession = await createSafepayPaymentSession({
+      schoolId: 'sch_1',
+      schoolName: 'School 1',
+      planId: 'pro',
+      planName: 'Pro',
+      planTier: 'pro',
+      billingCycle: 'monthly',
+      amountPkr: 7500,
+      origin: 'https://pakedu.vercel.app',
+      paymentId: 'pay_sf_sandbox',
+    });
+    assert.equal(safepaySandboxSession.gateway, 'safepay');
+    assert.equal(Boolean(safepaySandboxSession.tracker), true);
+    assert.equal(Boolean(safepaySandboxSession.checkoutUrl), true);
+
+    const liveUrl = buildSafepayCheckoutUrl({
+      environment: 'sandbox',
+      tracker: 'track_abc123',
+      orderId: 'sch_1__pro__monthly__pay_1',
+      redirectUrl: 'https://pakedu.vercel.app/sms?billing_status=success',
+      cancelUrl: 'https://pakedu.vercel.app/sms?billing_status=cancelled',
+    });
+    assert.equal(liveUrl.startsWith('https://sandbox.api.getsafepay.com/components?'), true);
+    assert.equal(liveUrl.includes('beacon=track_abc123'), true);
+    assert.equal(liveUrl.includes('webhooks=true'), true);
+
+    // Test Safepay API call with mocked fetch & SAFEPAY_API_KEY
+    const prevFetch = globalThis.fetch;
+    const prevSafepayKey = process.env.SAFEPAY_API_KEY;
+    const prevSafepaySecret = process.env.SAFEPAY_SECRET_KEY;
+    const prevSafepayEnv = process.env.SAFEPAY_ENV;
+    let calledSafepayUrl = '';
+    try {
+      process.env.SAFEPAY_API_KEY = 'sec_sandbox_test_key';
+      process.env.SAFEPAY_SECRET_KEY = 'sfpy_webhook_secret_test';
+      process.env.SAFEPAY_ENV = 'sandbox';
+      globalThis.fetch = (async (input: any) => {
+        calledSafepayUrl = String(input);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            status: { errors: [], message: 'success' },
+            data: { token: 'track_live_mock_999' },
+          }),
+        } as any;
+      }) as typeof fetch;
+
+      const safepayLiveSession = await createSafepayPaymentSession({
+        schoolId: 'sch_1',
+        schoolName: 'School 1',
+        planId: 'pro',
+        planName: 'Pro',
+        planTier: 'pro',
+        billingCycle: 'monthly',
+        amountPkr: 7500,
+        origin: 'https://pakedu.vercel.app',
+        paymentId: 'pay_sf_live',
+      });
+      assert.equal(calledSafepayUrl, 'https://sandbox.api.getsafepay.com/order/v1/init');
+      assert.equal(safepayLiveSession.mode, 'safepay_live');
+      assert.equal(safepayLiveSession.tracker, 'track_live_mock_999');
+      assert.equal(
+        safepayLiveSession.checkoutUrl?.includes('https://sandbox.api.getsafepay.com/components'),
+        true
+      );
+
+      // Verify Safepay Webhook HMAC-SHA256 verification (valid vs tampered)
+      const webhookRawBody = JSON.stringify({
+        type: 'payment.completed',
+        data: {
+          tracker: 'track_live_mock_999',
+          order_id: safepayLiveSession.orderId,
+          amount: 7500,
+          state: 'PAID',
+        },
+      });
+      const ts = '2026-11-27T17:35:00Z';
+      const expectedHex = crypto
+        .createHmac('sha256', 'sfpy_webhook_secret_test')
+        .update(`${ts}.${webhookRawBody}`)
+        .digest('hex');
+
+      const sigValid = verifySafepayWebhookSignature({
+        rawBody: webhookRawBody,
+        signatureHeader: `sha256=${expectedHex}`,
+        timestampHeader: ts,
+      });
+      assert.equal(sigValid.valid, true);
+
+      const sigTampered = verifySafepayWebhookSignature({
+        rawBody: webhookRawBody.replace('7500', '1'),
+        signatureHeader: `sha256=${expectedHex}`,
+        timestampHeader: ts,
+      });
+      assert.equal(sigTampered.valid, false);
+
+      const retSig = crypto
+        .createHmac('sha256', 'sfpy_webhook_secret_test')
+        .update('track_live_mock_999')
+        .digest('hex');
+      assert.equal(
+        verifySafepayReturnSignature({ tracker: 'track_live_mock_999', sig: retSig }),
+        true
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevSafepayKey === undefined) delete process.env.SAFEPAY_API_KEY;
+      else process.env.SAFEPAY_API_KEY = prevSafepayKey;
+      if (prevSafepaySecret === undefined) delete process.env.SAFEPAY_SECRET_KEY;
+      else process.env.SAFEPAY_SECRET_KEY = prevSafepaySecret;
+      if (prevSafepayEnv === undefined) delete process.env.SAFEPAY_ENV;
+      else process.env.SAFEPAY_ENV = prevSafepayEnv;
+    }
+
+    const jcHash = buildJazzCashSecureHash({ pp_Amount: '750000', pp_MerchantID: 'MC123' }, 'salt_xyz');
+    assert.equal(jcHash.length, 64);
+    const checkout = await createBillingCheckoutSession({
+      schoolId: 'sch_1',
+      schoolName: 'School 1',
+      planId: 'pro',
+      planName: 'Pro',
+      planTier: 'pro',
+      billingCycle: 'monthly',
+      amountPkr: 7500,
+      gateway: 'jazzcash',
+      origin: 'http://localhost:3000',
+      paymentId: 'pay_jc_test',
+    });
+    assert.equal(Boolean(checkout.sessionId), true);
+    const okVerify = await verifyBillingPaymentSession({
+      schoolId: 'sch_1',
+      planId: 'pro',
+      gateway: 'jazzcash',
+      sessionId: checkout.sessionId,
+      simulateOutcome: 'succeeded',
+    });
+    assert.equal(okVerify.verified, true);
+    assert.equal(okVerify.status, 'succeeded');
+    const failVerify = await verifyBillingPaymentSession({
+      schoolId: 'sch_1',
+      planId: 'pro',
+      gateway: 'jazzcash',
+      sessionId: checkout.sessionId,
+      simulateOutcome: 'failed',
+      failureReason: 'Card declined',
+    });
+    assert.equal(failVerify.verified, false);
+    assert.equal(failVerify.status, 'failed');
+
+    // 7. Safepay Serverless API, Pay Now UI & Firestore Rules audit
+    const root = process.cwd();
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const createPaySrc = fs.readFileSync(path.resolve(root, 'api/create-payment.ts'), 'utf-8');
+    const webhookSrc = fs.readFileSync(path.resolve(root, 'api/payment-webhook.ts'), 'utf-8');
+    const billingModalSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/BillingCheckoutModal.tsx'),
+      'utf-8'
+    );
+    const smsDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SmsDashboard.tsx'),
+      'utf-8'
+    );
+    assert.equal(rulesSrc.includes("'safepay'"), true);
+    assert.equal(rulesSrc.includes('match /platform/plans/items/{planId}'), true);
+    assert.equal(rulesSrc.includes('match /subscription/{subId}'), true);
+    assert.equal(rulesSrc.includes('match /payments/{paymentId}'), true);
+    assert.equal(createPaySrc.includes('createSafepayPaymentSession'), true);
+    assert.equal(webhookSrc.includes('verifySafepayWebhookSignature'), true);
+    assert.equal(webhookSrc.includes('fulfillSafepayWebhookInFirestore'), true);
+    assert.equal(billingModalSrc.includes('/api/create-payment'), true);
+    assert.equal(billingModalSrc.includes('Pay Now'), true);
+    assert.equal(smsDashSrc.includes('Pay Now'), true);
+
+    console.log('✅ PASS: SaaS Billing, Plans, Auto-Trial, Safepay/JazzCash Gateway, Feature Gating & Revenue Tests');
   }
 
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');

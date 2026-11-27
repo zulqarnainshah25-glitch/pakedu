@@ -35,9 +35,9 @@ export function sanitizeHostname(rawHost?: string | null): string {
 export function parseFirebaseAuthError(
   err: unknown,
   currentHostname?: string | null,
-  projectId: string = 'rising-safeguard-8bcxw'
+  projectId: string = 'pakedu-portal'
 ): ParsedAuthError {
-  const safeProjectId = (projectId || 'rising-safeguard-8bcxw').replace(/[^a-zA-Z0-9-]/g, '');
+  const safeProjectId = (projectId || 'pakedu-portal').replace(/[^a-zA-Z0-9-]/g, '');
   const hostname = sanitizeHostname(currentHostname);
   const consoleUrl = `https://console.firebase.google.com/project/${safeProjectId}/authentication/settings`;
 

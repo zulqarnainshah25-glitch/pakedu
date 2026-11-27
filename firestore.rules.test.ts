@@ -21,7 +21,7 @@ import {
   assertSucceeds,
   RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 
 const PROJECT_ID = 'pakedu-rules-test';
 const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
@@ -149,6 +149,22 @@ export async function runFirestoreRulesTests() {
         role: 'teacher',
         status: 'none',
         assignedClassIds: [],
+      });
+
+      // 6. Active Pro Subscription for School A (required for plan-gated AI rules in Test 11)
+      await setDoc(doc(db, 'schools', 'school_a', 'subscription', 'current'), {
+        id: 'current',
+        schoolId: 'school_a',
+        planId: 'pro',
+        planName: 'Pro',
+        tier: 'pro',
+        status: 'active',
+        billingCycle: 'monthly',
+        pricePkr: 7500,
+        startDate: '2026-11-01T00:00:00.000Z',
+        expiresAt: '2026-12-01T00:00:00.000Z',
+        gracePeriodDays: 7,
+        graceEndsAt: '2026-12-08T00:00:00.000Z',
       });
     });
 
@@ -720,7 +736,176 @@ export async function runFirestoreRulesTests() {
     await assertFails(getDocs(collection(superAdminDb, 'schools', 'school_a', 'questionPapers')));
     console.log('  ✅ PASS: School AI Lesson Plans & Question Papers RBAC strictly enforced');
 
-    console.log('\n🎉 ALL 11 FIRESTORE RULES TESTS PASSED SUCCESSFULLY!\n');
+    console.log('\n--- Test 12: SaaS Billing Plans, Subscriptions, Payments & Plan-Tier AI Enforcement ---');
+    // Super Admin can manage /platform/plans/items/{planId}
+    await assertSucceeds(
+      setDoc(doc(superAdminDb, 'platform', 'plans', 'items', 'basic'), {
+        id: 'basic',
+        name: 'Basic',
+        tier: 'basic',
+        pricePkr: 3500,
+        duration: 'monthly',
+        isActive: true,
+        features: {
+          maxStudents: 500,
+          maxTeachers: 30,
+          aiLessonPlanner: true,
+          aiQuestionPaper: false,
+          smsNotifications: false,
+          prioritySupport: false,
+        },
+      })
+    );
+    // School Admin can read plans but CANNOT mutate platform plans
+    await assertSucceeds(getDoc(doc(adminADb, 'platform', 'plans', 'items', 'basic')));
+    await assertFails(
+      setDoc(doc(adminADb, 'platform', 'plans', 'items', 'basic'), {
+        id: 'basic',
+        name: 'Hacked Free Plan',
+        tier: 'basic',
+        pricePkr: 0,
+        duration: 'monthly',
+        isActive: true,
+        features: {
+          aiLessonPlanner: true,
+          aiQuestionPaper: true,
+          smsNotifications: true,
+        },
+      })
+    );
+    // School Admin CANNOT self-upgrade subscription directly without a verified succeeded payment doc
+    await assertFails(
+      setDoc(doc(adminADb, 'schools', 'school_a', 'subscription', 'current'), {
+        id: 'current',
+        schoolId: 'school_a',
+        planId: 'enterprise',
+        planName: 'Enterprise',
+        tier: 'enterprise',
+        status: 'active',
+        billingCycle: 'yearly',
+        pricePkr: 150000,
+        startDate: '2026-11-27T00:00:00.000Z',
+        expiresAt: '2027-11-27T00:00:00.000Z',
+        gracePeriodDays: 7,
+        graceEndsAt: '2027-12-04T00:00:00.000Z',
+        lastPaymentId: 'nonexistent_payment',
+      })
+    );
+    // After recording a succeeded payment, School Admin CAN activate the matching subscription
+    await assertSucceeds(
+      setDoc(doc(adminADb, 'schools', 'school_a', 'payments', 'pay_verified_1'), {
+        id: 'pay_verified_1',
+        schoolId: 'school_a',
+        planId: 'enterprise',
+        planName: 'Enterprise',
+        tier: 'enterprise',
+        billingCycle: 'yearly',
+        amountPkr: 150000,
+        currency: 'PKR',
+        gateway: 'safepay',
+        status: 'succeeded',
+        transactionRef: 'track_test_verified_1',
+        createdAt: '2026-11-27T00:00:00.000Z',
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(adminADb, 'schools', 'school_a', 'subscription', 'current'), {
+        id: 'current',
+        schoolId: 'school_a',
+        planId: 'enterprise',
+        planName: 'Enterprise',
+        tier: 'enterprise',
+        status: 'active',
+        billingCycle: 'yearly',
+        pricePkr: 150000,
+        startDate: '2026-11-27T00:00:00.000Z',
+        expiresAt: '2027-11-27T00:00:00.000Z',
+        gracePeriodDays: 7,
+        graceEndsAt: '2027-12-04T00:00:00.000Z',
+        lastPaymentId: 'pay_verified_1',
+      })
+    );
+    // Payment history is immutable (no deletion even by Super Admin)
+    await assertFails(deleteDoc(doc(superAdminDb, 'schools', 'school_a', 'payments', 'pay_verified_1')));
+    // School B on free_trial cannot create AI Lesson Plans or Question Papers
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'schools', 'school_b', 'subscription', 'current'), {
+        id: 'current',
+        schoolId: 'school_b',
+        planId: 'free_trial',
+        planName: 'Free Trial',
+        tier: 'free_trial',
+        status: 'trial',
+        billingCycle: 'trial',
+        pricePkr: 0,
+        startDate: '2026-11-20T00:00:00.000Z',
+        expiresAt: '2026-12-04T00:00:00.000Z',
+        gracePeriodDays: 7,
+        graceEndsAt: '2026-12-11T00:00:00.000Z',
+      });
+    });
+    const teacherBDb = testEnv
+      .authenticatedContext('teacher_b_uid', { email: 'teacher.b@seld.gos.pk', email_verified: true })
+      .firestore();
+    await assertFails(
+      setDoc(doc(teacherBDb, 'schools', 'school_b', 'lessonPlans', 'lp_blocked_trial'), {
+        id: 'lp_blocked_trial',
+        schoolId: 'school_b',
+        classId: 'cls_9_b',
+        subject: 'Science',
+        chapterTopic: 'Blocked on Free Trial',
+        language: 'English',
+        sharedWithParents: false,
+        plan: { title: 'Blocked' },
+      })
+    );
+    // Super Admin upgrades School B to Basic -> Lesson Plans allowed, Question Papers still blocked
+    await assertSucceeds(
+      setDoc(doc(superAdminDb, 'schools', 'school_b', 'subscription', 'current'), {
+        id: 'current',
+        schoolId: 'school_b',
+        planId: 'basic',
+        planName: 'Basic',
+        tier: 'basic',
+        status: 'active',
+        billingCycle: 'monthly',
+        pricePkr: 3500,
+        startDate: '2026-11-27T00:00:00.000Z',
+        expiresAt: '2026-12-27T00:00:00.000Z',
+        gracePeriodDays: 7,
+        graceEndsAt: '2027-01-03T00:00:00.000Z',
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(teacherBDb, 'schools', 'school_b', 'lessonPlans', 'lp_allowed_basic'), {
+        id: 'lp_allowed_basic',
+        schoolId: 'school_b',
+        classId: 'cls_9_b',
+        subject: 'Science',
+        chapterTopic: 'Allowed on Basic',
+        language: 'English',
+        sharedWithParents: false,
+        plan: { title: 'Basic Lesson Plan' },
+      })
+    );
+    await assertFails(
+      setDoc(doc(teacherBDb, 'schools', 'school_b', 'questionPapers', 'qp_blocked_basic'), {
+        id: 'qp_blocked_basic',
+        schoolId: 'school_b',
+        classId: 'cls_9_b',
+        subject: 'Science',
+        difficulty: 'Medium',
+        language: 'English',
+        totalMarks: 50,
+        syllabusCovered: 'Ch 1',
+        attachedToExam: false,
+        paper: mockPaperPayload,
+      })
+    );
+    console.log('  ✅ PASS: SaaS Billing plans, verified upgrades, immutable payments & plan-tier AI rules enforced');
+
+    console.log('\n🎉 ALL 12 FIRESTORE RULES TESTS PASSED SUCCESSFULLY!\n');
   } finally {
     if (testEnv) {
       await testEnv.cleanup();

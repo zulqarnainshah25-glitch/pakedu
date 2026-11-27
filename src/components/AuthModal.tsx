@@ -2209,7 +2209,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
 
           <div className="mt-5 pt-3 border-t border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] flex items-center justify-between text-[11px] text-[#57534E]">
-            <span>Unified Firebase Auth (`rising-safeguard-8bcxw`)</span>
+            <span>Unified Firebase Auth (`pakedu-portal`)</span>
             <button
               type="button"
               onClick={handleInstantFallbackSession}

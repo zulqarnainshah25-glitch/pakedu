@@ -1,12 +1,12 @@
 {
-  "projectId": "rising-safeguard-8bcxw",
-  "appId": "1:390010669394:web:e46ccb8178ccad1dc4528b",
-  "apiKey": "AIzaSyBHh2Dp8dVmC-5CPlIoieEc8CsIfQZUlLE",
-  "authDomain": "rising-safeguard-8bcxw.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-bfe80d53-2c6c-47c4-a6ba-3a0042829551",
-  "storageBucket": "rising-safeguard-8bcxw.firebasestorage.app",
-  "messagingSenderId": "390010669394",
-  "measurementId": "",
-  "oAuthClientId": "390010669394-uevonf6vev489fe7bi1air4hj11hav0j.apps.googleusercontent.com",
+  "projectId": "pakedu-portal",
+  "appId": "1:467803511415:web:a8e818f1e4147851bec472",
+  "apiKey": "AIzaSyDUChMpN47aTI5srGJFdkqxy8NsbnNyFpg",
+  "authDomain": "pakedu-portal.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "pakedu-portal.firebasestorage.app",
+  "messagingSenderId": "467803511415",
+  "measurementId": "G-K56R8BCY6H",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }

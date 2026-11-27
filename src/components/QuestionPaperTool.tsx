@@ -135,7 +135,13 @@ const SUBJECT_SUGGESTIONS = [
   'Biology',
 ];
 
-export const QuestionPaperTool: React.FC = () => {
+export interface QuestionPaperToolProps {
+  onBeforeGenerate?: () => boolean;
+}
+
+export const QuestionPaperTool: React.FC<QuestionPaperToolProps> = ({
+  onBeforeGenerate,
+} = {}) => {
   // Paper Configuration Inputs
   const [className, setClassName] = useState('Class 9');
   const [subject, setSubject] = useState('General Science');
@@ -200,6 +206,7 @@ export const QuestionPaperTool: React.FC = () => {
 
   const handleGeneratePaper = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (onBeforeGenerate && !onBeforeGenerate()) return;
     setErrorMsg(null);
     setStatusNotice(null);
 

@@ -12,7 +12,7 @@ import { jwtVerify, createRemoteJWKSet, JWTPayload } from 'jose';
 const FIREBASE_PROJECT_ID =
   process.env.FIREBASE_PROJECT_ID ||
   process.env.VITE_FIREBASE_PROJECT_ID ||
-  'rising-safeguard-8bcxw';
+  'pakedu-portal';
 
 // Google's official public JSON Web Key Set (JWKS) for Firebase Auth ID tokens
 const GOOGLE_JWKS = createRemoteJWKSet(

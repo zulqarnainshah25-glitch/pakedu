@@ -53,6 +53,9 @@ import {
   CheckCircle2,
   Cloud,
   Banknote,
+  Crown,
+  CalendarClock,
+  Wallet,
 } from 'lucide-react';
 import {
   ProtectedRoute,
@@ -558,6 +561,10 @@ function AppContent() {
     globalNotices,
     unreadNoticesCount,
     markNoticeAsRead,
+    subscriptionPlans,
+    processSchoolSubscriptionPayment,
+    ensureFeatureAllowed,
+    billingRevenueMetrics,
   } = useSms();
   const {
     currentUser,
@@ -753,6 +760,89 @@ function AppContent() {
       exitImpersonation();
     }
   }, [isSuperAdminActive, isImpersonating, location.pathname, exitImpersonation]);
+
+  // Verify hosted Safepay / payment gateway checkout redirect (?billing_status=success&tracker=...)
+  const processedBillingReturnRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!location.search || !currentUser) return;
+    const params = new URLSearchParams(location.search);
+    const billingStatus = params.get('billing_status');
+    const sessionId = params.get('tracker') || params.get('session_id') || '';
+    const sigParam = params.get('sig') || undefined;
+    const schoolId = params.get('school_id') || activeSchool.id;
+    const planId = params.get('plan_id') || '';
+    const gateway = (params.get('gateway') || 'safepay') as 'safepay' | 'jazzcash' | 'easypaisa';
+    const billingCycle = params.get('cycle') === 'yearly' ? 'yearly' : 'monthly';
+    if (!billingStatus || !planId || !schoolId) return;
+
+    const dedupeKey = `${billingStatus}:${sessionId}:${schoolId}:${planId}`;
+    if (processedBillingReturnRef.current === dedupeKey) return;
+    processedBillingReturnRef.current = dedupeKey;
+
+    const cleanSearchParams = () => {
+      navigate(location.pathname, { replace: true });
+    };
+
+    if (billingStatus === 'cancelled') {
+      cleanSearchParams();
+      return;
+    }
+
+    if ((billingStatus === 'success' || billingStatus === 'safepay_sandbox') && sessionId) {
+      const targetPlan = subscriptionPlans.find((p) => p.id === planId);
+      if (!targetPlan) {
+        cleanSearchParams();
+        return;
+      }
+      (async () => {
+        try {
+          const idToken = await currentUser.getIdToken();
+          const gatewayParamsObj: Record<string, string> = {};
+          params.forEach((v, k) => {
+            gatewayParamsObj[k] = v;
+          });
+          const resp = await fetch('/api/billing-verify', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              schoolId,
+              planId,
+              gateway,
+              sessionId,
+              sig: sigParam,
+              gatewayParams: gatewayParamsObj,
+            }),
+          });
+          const verified = await resp.json();
+          await processSchoolSubscriptionPayment({
+            plan: targetPlan,
+            billingCycle,
+            gateway,
+            transactionRef: verified.transactionRef || sessionId,
+            checkoutSessionId: sessionId,
+            status: verified.verified ? 'succeeded' : 'failed',
+            failureReason: verified.failureReason,
+            schoolIdOverride: schoolId,
+          });
+        } catch (err) {
+          console.error('[Billing] Return verification error:', err);
+        } finally {
+          cleanSearchParams();
+        }
+      })();
+    }
+  }, [
+    location.search,
+    location.pathname,
+    currentUser,
+    activeSchool.id,
+    subscriptionPlans,
+    processSchoolSubscriptionPayment,
+    navigate,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -1371,6 +1461,75 @@ function AppContent() {
                       <span className="block truncate font-semibold">Notice Board</span>
                       <span className="text-[11px] block truncate text-[#D6CCC2]">
                         Global Announcements
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link
+                  to="/super-admin"
+                  onClick={() => {
+                    setSuperAdminTab('plans');
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/super-admin') && superAdminTab === 'plans'
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <Crown className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'plans' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">Plans Setup</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]">
+                        Pricing &amp; Quotas
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link
+                  to="/super-admin"
+                  onClick={() => {
+                    setSuperAdminTab('subscriptions');
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/super-admin') && superAdminTab === 'subscriptions'
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <CalendarClock className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'subscriptions' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">Subscriptions</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]">
+                        Trials &amp; Renewals
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link
+                  to="/super-admin"
+                  onClick={() => {
+                    setSuperAdminTab('revenue');
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/super-admin') && superAdminTab === 'revenue'
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <Wallet className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'revenue' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">Revenue &amp; Billing</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]">
+                        PKR {billingRevenueMetrics.totalRevenuePkr.toLocaleString()}
                       </span>
                     </div>
                   </div>
@@ -2300,6 +2459,28 @@ function AppContent() {
                     }`}
                   >
                     Notice Board
+                  </Link>
+                  <Link
+                    to="/super-admin"
+                    onClick={() => setSuperAdminTab('plans')}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isRouteActive('/super-admin') && (superAdminTab === 'plans' || superAdminTab === 'subscriptions')
+                        ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                        : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                    }`}
+                  >
+                    Plans &amp; Subscriptions
+                  </Link>
+                  <Link
+                    to="/super-admin"
+                    onClick={() => setSuperAdminTab('revenue')}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isRouteActive('/super-admin') && superAdminTab === 'revenue'
+                        ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                        : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                    }`}
+                  >
+                    Revenue
                   </Link>
                   <Link
                     to="/sms/salary"
@@ -3467,6 +3648,11 @@ function AppContent() {
                     <LessonPlanTool
                       currentUser={currentUser}
                       onRequestSignIn={() => openAuthModal('signin')}
+                      onBeforeGenerate={
+                        isAffiliatedUser
+                          ? () => ensureFeatureAllowed('ai_lesson_planner', 'AI Lesson Planner')
+                          : undefined
+                      }
                     />
                   </ProtectedRoute>
                 }
@@ -3479,7 +3665,13 @@ function AppContent() {
                     access={routeAccessContext}
                     allowedRoles={['admin', 'principal', 'teacher', 'general']}
                   >
-                    <QuestionPaperTool />
+                    <QuestionPaperTool
+                      onBeforeGenerate={
+                        isAffiliatedUser
+                          ? () => ensureFeatureAllowed('ai_question_paper', 'AI Question Paper Maker')
+                          : undefined
+                      }
+                    />
                   </ProtectedRoute>
                 }
               />

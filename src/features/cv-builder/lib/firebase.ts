@@ -18,7 +18,8 @@ setLogLevel('silent');
 
 export const CV_FIRESTORE_DATABASE_ID =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_FIRESTORE_DATABASE_ID) ||
-  'ai-studio-bfe80d53-2c6c-47c4-a6ba-3a0042829551';
+  firebaseAppletConfig.firestoreDatabaseId ||
+  '(default)';
 
 const app = getApp();
 

@@ -35,8 +35,15 @@ const serverEnv = parseServerEnv(process.env);
 const app = express();
 const PORT = 3000;
 
-// Security Audit Rule 3: Restrict JSON payload size to prevent DoS memory exhaustion
-app.use(express.json({ limit: '256kb' }));
+// Security Audit Rule 3: Restrict JSON payload size & preserve rawBody for webhook HMAC verification
+app.use(
+  express.json({
+    limit: '256kb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  })
+);
 
 // Security headers middleware
 app.use((_req, res, next) => {
@@ -457,6 +464,27 @@ app.post('/api/generate-question-paper', async (req, res) => {
 
 // CV Builder AI Endpoint (/api/build-cv)
 registerCvBuilderEndpoints(app, serverEnv.geminiApiKey, serverEnv.fallbackModel);
+
+// SaaS Billing Payment Gateway Endpoints (Safepay Primary + Legacy /api/billing-checkout & verify)
+app.post('/api/create-payment', async (req, res) => {
+  const { default: createPaymentHandler } = await import('./api/create-payment');
+  return createPaymentHandler(req, res);
+});
+
+app.post('/api/payment-webhook', async (req, res) => {
+  const { default: webhookHandler } = await import('./api/payment-webhook');
+  return webhookHandler(req, res);
+});
+
+app.post('/api/billing-checkout', async (req, res) => {
+  const { default: checkoutHandler } = await import('./api/billing-checkout');
+  return checkoutHandler(req, res);
+});
+
+app.post('/api/billing-verify', async (req, res) => {
+  const { default: verifyHandler } = await import('./api/billing-verify');
+  return verifyHandler(req, res);
+});
 
 // Strict JSON 404 guard so unmatched /api/* routes NEVER fall through to index.html (<!doctype html>)
 app.all('/api/*', (req, res) => {

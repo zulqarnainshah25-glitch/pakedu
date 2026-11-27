@@ -14,6 +14,7 @@ import {
   X,
   AlertCircle,
   Lock,
+  Crown,
 } from 'lucide-react';
 import { auth } from '../../../firebase';
 import { useSms } from '../context/SmsContext';
@@ -52,6 +53,10 @@ export const SmsLessonPlansSection: React.FC<SmsLessonPlansSectionProps> = ({ is
     deleteSchoolLessonPlan,
     isSuperAdmin,
     isReadOnlyImpersonation,
+    activeSchoolPlanAccess,
+    ensureFeatureAllowed,
+    openBillingCheckout,
+    canManageSchoolBilling,
   } = useSms();
 
   if (isSuperAdmin || isReadOnlyImpersonation || !canAccessSchoolAiContent) {
@@ -283,6 +288,7 @@ export const SmsLessonPlansSection: React.FC<SmsLessonPlansSectionProps> = ({ is
   const handleGenerateAndSaveLessonPlan = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    if (!ensureFeatureAllowed('ai_lesson_planner', 'AI Lesson Planner')) return;
 
     if (!selectedClassObj) {
       setFeedback({
@@ -479,6 +485,30 @@ export const SmsLessonPlansSection: React.FC<SmsLessonPlansSectionProps> = ({ is
 
   return (
     <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
+      {!activeSchoolPlanAccess.canUseAiLessonPlanner && (
+        <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-amber-950">
+            <Crown className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" />
+            <div>
+              <div className="text-xs font-bold">
+                AI Lesson Planner Locked ({activeSchoolPlanAccess.planName} Plan)
+              </div>
+              <div className="text-[11px] opacity-90 mt-0.5">
+                {activeSchoolPlanAccess.checkFeature('ai_lesson_planner').reason}
+              </div>
+            </div>
+          </div>
+          {canManageSchoolBilling && (
+            <button
+              type="button"
+              onClick={() => openBillingCheckout('basic')}
+              className="px-3.5 py-1.5 rounded-lg bg-[#3F1014] text-white text-xs font-bold shrink-0 cursor-pointer"
+            >
+              Upgrade Plan
+            </button>
+          )}
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)]">
         <div className="flex items-start gap-3">

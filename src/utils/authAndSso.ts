@@ -1,10 +1,10 @@
 /**
  * Authentication, Security Diagnostics, Rate-Limiting & Cross-Platform SSO Utilities
  * Unifies PakEdu & Gov Portal (Allforu) with AtlierCV (https://atlier-cv.vercel.app/)
- * on shared Firebase project: rising-safeguard-8bcxw
+ * on shared Firebase project: pakedu-portal
  */
 
-export const UNIFIED_FIREBASE_PROJECT_ID = 'rising-safeguard-8bcxw';
+export const UNIFIED_FIREBASE_PROJECT_ID = 'pakedu-portal';
 export const ATLIER_CV_LIVE_URL = 'https://atlier-cv.vercel.app/';
 export const ALLFORU_BLOG_URL = 'https://www.allfaru.dpdns.org/';
 

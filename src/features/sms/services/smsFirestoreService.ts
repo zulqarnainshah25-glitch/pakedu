@@ -52,6 +52,9 @@ import {
   PayrollSettings,
   SchoolLessonPlan,
   SchoolQuestionPaper,
+  SubscriptionPlan,
+  SchoolSubscription,
+  BillingPaymentRecord,
 } from '../types';
 import type { SyllabusPreset } from '../../../data/syllabusPresets';
 
@@ -2982,4 +2985,163 @@ export async function syncOfflineQueueItemToFirestore(
       retryable: classified.isOffline,
     };
   }
+}
+
+// =========================================================================
+// SaaS Billing & Subscription Persistence (/platform/plans/items & /schools/{id}/subscription|payments)
+// =========================================================================
+
+export async function fetchSubscriptionPlansFromFirestore(): Promise<SubscriptionPlan[]> {
+  try {
+    const snap = await getDocs(collection(db, 'platform', 'plans', 'items'));
+    return snap.docs.map((d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as SubscriptionPlan);
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchSubscriptionPlans', 'platform/plans/items');
+  }
+}
+
+export async function saveSubscriptionPlanToFirestore(plan: SubscriptionPlan): Promise<void> {
+  if (!plan.id) {
+    throw new FirestoreSyncError('Subscription plan requires a valid ID', 'invalid-argument', 'saveSubscriptionPlan');
+  }
+  const path = `platform/plans/items/${plan.id}`;
+  try {
+    const nowIso = new Date().toISOString();
+    const payload: SubscriptionPlan = {
+      ...plan,
+      createdAt: plan.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    await runOnlineFirestoreWrite('saveSubscriptionPlan', path, () =>
+      setDoc(doc(db, 'platform', 'plans', 'items', plan.id), sanitizeFirestoreData(payload), { merge: true })
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveSubscriptionPlan', path);
+  }
+}
+
+export async function deleteSubscriptionPlanFromFirestore(planId: string): Promise<void> {
+  if (!planId) return;
+  const path = `platform/plans/items/${planId}`;
+  try {
+    await runOnlineFirestoreWrite('deleteSubscriptionPlan', path, () =>
+      deleteDoc(doc(db, 'platform', 'plans', 'items', planId))
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'deleteSubscriptionPlan', path);
+  }
+}
+
+export async function fetchSchoolSubscriptionFromFirestore(
+  schoolId: string
+): Promise<SchoolSubscription | null> {
+  if (!schoolId) return null;
+  const path = `schools/${schoolId}/subscription/current`;
+  try {
+    const snap = await getDoc(doc(db, 'schools', schoolId, 'subscription', 'current'));
+    if (!snap.exists()) return null;
+    return normalizeTimestamps({ id: snap.id, ...(snap.data() as any) }) as SchoolSubscription;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchSchoolSubscription', path);
+  }
+}
+
+export async function saveSchoolSubscriptionToFirestore(
+  subscription: SchoolSubscription
+): Promise<void> {
+  if (!subscription.schoolId) {
+    throw new FirestoreSyncError('Subscription requires schoolId', 'invalid-argument', 'saveSchoolSubscription');
+  }
+  const path = `schools/${subscription.schoolId}/subscription/current`;
+  try {
+    const nowIso = new Date().toISOString();
+    const payload: SchoolSubscription = {
+      ...subscription,
+      id: subscription.id || 'current',
+      createdAt: subscription.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    await runOnlineFirestoreWrite('saveSchoolSubscription', path, () =>
+      setDoc(
+        doc(db, 'schools', subscription.schoolId, 'subscription', 'current'),
+        sanitizeFirestoreData(payload),
+        { merge: true }
+      )
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveSchoolSubscription', path);
+  }
+}
+
+export async function fetchSchoolBillingPaymentsFromFirestore(
+  schoolId: string
+): Promise<BillingPaymentRecord[]> {
+  if (!schoolId) return [];
+  const path = `schools/${schoolId}/payments`;
+  try {
+    const snap = await getDocs(collection(db, 'schools', schoolId, 'payments'));
+    return snap.docs
+      .map((d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as BillingPaymentRecord)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchSchoolBillingPayments', path);
+  }
+}
+
+export async function saveSchoolBillingPaymentToFirestore(
+  payment: BillingPaymentRecord
+): Promise<void> {
+  if (!payment.schoolId || !payment.id) {
+    throw new FirestoreSyncError(
+      'Payment record requires schoolId and id',
+      'invalid-argument',
+      'saveSchoolBillingPayment'
+    );
+  }
+  const path = `schools/${payment.schoolId}/payments/${payment.id}`;
+  try {
+    const nowIso = new Date().toISOString();
+    const payload: BillingPaymentRecord = {
+      ...payment,
+      currency: payment.currency || 'PKR',
+      createdAt: payment.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    await runOnlineFirestoreWrite('saveSchoolBillingPayment', path, () =>
+      setDoc(
+        doc(db, 'schools', payment.schoolId, 'payments', payment.id),
+        sanitizeFirestoreData(payload),
+        { merge: true }
+      )
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveSchoolBillingPayment', path);
+  }
+}
+
+export async function fetchAllSchoolsBillingDataFromFirestore(schoolIds: string[]): Promise<{
+  subscriptions: Record<string, SchoolSubscription>;
+  payments: BillingPaymentRecord[];
+}> {
+  const uniqueIds = Array.from(new Set(schoolIds.filter(Boolean)));
+  const subscriptions: Record<string, SchoolSubscription> = {};
+  const payments: BillingPaymentRecord[] = [];
+
+  await Promise.all(
+    uniqueIds.map(async (sid) => {
+      const [subRes, payRes] = await Promise.allSettled([
+        fetchSchoolSubscriptionFromFirestore(sid),
+        fetchSchoolBillingPaymentsFromFirestore(sid),
+      ]);
+      if (subRes.status === 'fulfilled' && subRes.value) {
+        subscriptions[sid] = subRes.value;
+      }
+      if (payRes.status === 'fulfilled' && Array.isArray(payRes.value)) {
+        payments.push(...payRes.value);
+      }
+    })
+  );
+
+  payments.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  return { subscriptions, payments };
 }

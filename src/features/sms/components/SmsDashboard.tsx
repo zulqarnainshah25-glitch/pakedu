@@ -25,6 +25,9 @@ import {
   Copy,
   Check,
   Banknote,
+  Crown,
+  CreditCard,
+  AlertTriangle,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import { SmsLessonPlansSection } from './SmsLessonPlansSection';
@@ -87,6 +90,12 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
     ownTeacherSalaryStructure,
     hasUnreadSalaryStructureUpdate,
     dismissTeacherSalaryNotification,
+    activeSchoolSubscription,
+    activeSchoolSubscriptionStatus,
+    activeSchoolPlanAccess,
+    canManageSchoolBilling,
+    openBillingCheckout,
+    billingPayments,
   } = useSms();
 
   const [dashboardTab, setDashboardTab] = React.useState<'overview' | 'notifications'>(
@@ -369,6 +378,170 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
               This school's portal access is under administrative suspension ({activeSchool.suspendedReason || 'Policy & Compliance Review'}). Attendance submissions and alterations are locked. Contact your District Education Officer or Portal Super Admin.
             </p>
           </div>
+        </div>
+      )}
+
+      {/* SaaS Subscription Expiry, Grace Period & Plan Overview Banner */}
+      {!isReadOnlyImpersonation && activeSchool.id && activeSchool.id !== 'sch_seld_khi_01' && (
+        <div className="space-y-3">
+          {(activeSchoolSubscriptionStatus.isExpiredBeyondGrace ||
+            activeSchoolSubscriptionStatus.isInGracePeriod ||
+            activeSchoolSubscriptionStatus.isExpiringSoon) && (
+            <div
+              role="alert"
+              className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs ${
+                activeSchoolSubscriptionStatus.isExpiredBeyondGrace
+                  ? 'bg-red-50 border-red-300 text-red-950'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle
+                  className={`w-5 h-5 shrink-0 mt-0.5 ${
+                    activeSchoolSubscriptionStatus.isExpiredBeyondGrace
+                      ? 'text-red-700'
+                      : 'text-[#C2410C]'
+                  }`}
+                />
+                <div>
+                  <div className="font-bold text-sm">
+                    {activeSchoolSubscriptionStatus.isExpiredBeyondGrace ||
+                    activeSchoolSubscriptionStatus.isInGracePeriod
+                      ? 'Your subscription has expired. Please renew to continue.'
+                      : `${activeSchoolPlanAccess.planName} Plan Expiring Soon`}
+                  </div>
+                  <p className="text-xs opacity-90 mt-0.5">
+                    {activeSchoolSubscriptionStatus.bannerMessage ||
+                      'Renew your subscription to retain uninterrupted access.'}
+                  </p>
+                </div>
+              </div>
+              {canManageSchoolBilling && (
+                <button
+                  type="button"
+                  onClick={() => openBillingCheckout()}
+                  className="px-4 py-2 rounded-xl bg-[#3F1014] hover:bg-[#58181D] text-white text-xs font-bold shrink-0 inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Crown className="w-3.5 h-3.5 text-[#FED7AA]" />
+                  Renew / Upgrade Plan
+                </button>
+              )}
+            </div>
+          )}
+
+          {isAdmin && (
+            <div className="rounded-2xl bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] p-4 sm:p-5 shadow-xs space-y-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#FFF7ED] border border-[#FED7AA] flex items-center justify-center shrink-0">
+                    <Crown className="w-5 h-5 text-[#C2410C]" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[#1C1917] dark:text-[#FAF8F5]">
+                        {activeSchoolPlanAccess.planName} Subscription
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          activeSchoolSubscriptionStatus.effectiveStatus === 'active'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : activeSchoolSubscriptionStatus.effectiveStatus === 'trial'
+                            ? 'bg-amber-100 text-[#C2410C]'
+                            : 'bg-red-100 text-red-800'
+                        }`}
+                      >
+                        {activeSchoolSubscriptionStatus.effectiveStatus.replace('_', ' ')}
+                      </span>
+                      {activeSchoolSubscription?.expiresAt && (
+                        <span className="text-[11px] text-[#57534E]">
+                          • {activeSchoolSubscriptionStatus.daysRemaining > 0
+                            ? `${activeSchoolSubscriptionStatus.daysRemaining}d left (Expires ${new Date(
+                                activeSchoolSubscription.expiresAt
+                              ).toLocaleDateString()})`
+                            : `Expired ${new Date(activeSchoolSubscription.expiresAt).toLocaleDateString()}`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-[#57534E]">
+                      <span>
+                        Students:{' '}
+                        <strong className="text-[#1C1917]">
+                          {activeSchoolPlanAccess.currentStudents} /{' '}
+                          {activeSchoolPlanAccess.maxStudents === null
+                            ? 'Unlimited'
+                            : activeSchoolPlanAccess.maxStudents}
+                        </strong>
+                      </span>
+                      <span>·</span>
+                      <span>
+                        Teachers:{' '}
+                        <strong className="text-[#1C1917]">
+                          {activeSchoolPlanAccess.currentTeachers} /{' '}
+                          {activeSchoolPlanAccess.maxTeachers === null
+                            ? 'Unlimited'
+                            : activeSchoolPlanAccess.maxTeachers}
+                        </strong>
+                      </span>
+                      <span>·</span>
+                      <span>
+                        AI Tools:{' '}
+                        <strong className="text-[#3F1014]">
+                          {activeSchoolPlanAccess.canUseAiQuestionPaper
+                            ? 'All Unlocked'
+                            : activeSchoolPlanAccess.canUseAiLessonPlanner
+                            ? 'Lesson Planner Only'
+                            : 'Locked (Upgrade)'}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {canManageSchoolBilling && (
+                  <button
+                    type="button"
+                    onClick={() => openBillingCheckout()}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#3F1014] to-[#7F1D1D] text-white text-xs font-bold shadow-sm hover:opacity-95 inline-flex items-center gap-2 shrink-0 cursor-pointer"
+                  >
+                    <CreditCard className="w-4 h-4 text-[#FED7AA]" />
+                    Pay Now / Upgrade Plan
+                  </button>
+                )}
+              </div>
+
+              {billingPayments.filter((p) => p.schoolId === activeSchool.id).length > 0 && (
+                <div className="pt-3 border-t border-[#E7E0D4] dark:border-[rgba(255,253,249,0.10)]">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2">
+                    Recent Subscription Payments
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {billingPayments
+                      .filter((p) => p.schoolId === activeSchool.id)
+                      .slice(0, 4)
+                      .map((p) => (
+                        <div
+                          key={p.id}
+                          className="px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-[11px] flex items-center gap-2"
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              p.status === 'succeeded' ? 'bg-emerald-600' : 'bg-red-600'
+                            }`}
+                          />
+                          <span className="font-bold text-[#1C1917]">{p.planName}</span>
+                          <span className="text-[#57534E]">
+                            Rs. {p.amountPkr.toLocaleString()} ({p.gateway.toUpperCase()})
+                          </span>
+                          <span className="font-mono text-[10px] text-[#78716C]">
+                            {p.status.toUpperCase()}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

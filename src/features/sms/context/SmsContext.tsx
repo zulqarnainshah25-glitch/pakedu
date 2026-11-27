@@ -29,7 +29,26 @@ import {
   PayrollSettings,
   SchoolLessonPlan,
   SchoolQuestionPaper,
+  SubscriptionPlan,
+  SchoolSubscription,
+  BillingPaymentRecord,
+  BillingFeatureKey,
+  PaymentGatewayProvider,
+  PlanDuration,
 } from '../types';
+import {
+  mergeWithDefaultPlans,
+  createTrialSubscriptionForSchool,
+  buildUpdatedSubscription,
+  extendSubscriptionDays,
+  evaluateSubscriptionStatus,
+  evaluatePlanFeatureAccess,
+  computeBillingRevenueMetrics,
+  getPlanPriceForCycle,
+  type PlanFeatureAccess,
+  type SubscriptionStatusEvaluation,
+  type BillingRevenueDashboardMetrics,
+} from '../utils/billingHelpers';
 import {
   filterLessonPlansForRole,
   filterQuestionPapersForRole,
@@ -56,6 +75,9 @@ import {
   INITIAL_MOCK_PAYSLIPS,
   INITIAL_MOCK_SCHOOL_LESSON_PLANS,
   INITIAL_MOCK_SCHOOL_QUESTION_PAPERS,
+  INITIAL_MOCK_SUBSCRIPTION_PLANS,
+  INITIAL_MOCK_SCHOOL_SUBSCRIPTIONS,
+  INITIAL_MOCK_BILLING_PAYMENTS,
 } from '../data/mockSmsData';
 import {
   FirestoreSyncError,
@@ -142,6 +164,14 @@ import {
   saveSchoolQuestionPaperToFirestore,
   fetchSchoolQuestionPapersFromFirestore,
   deleteSchoolQuestionPaperFromFirestore,
+  fetchSubscriptionPlansFromFirestore,
+  saveSubscriptionPlanToFirestore,
+  deleteSubscriptionPlanFromFirestore,
+  fetchSchoolSubscriptionFromFirestore,
+  saveSchoolSubscriptionToFirestore,
+  fetchSchoolBillingPaymentsFromFirestore,
+  saveSchoolBillingPaymentToFirestore,
+  fetchAllSchoolsBillingDataFromFirestore,
 } from '../services/smsFirestoreService';
 import {
   ApprovedSchoolEmployee,
@@ -167,6 +197,8 @@ import {
   type SyncItemResult,
 } from '../../../services/offlineSyncService';
 import { OfflineSyncCenterModal } from '../components/OfflineSyncCenterModal';
+import { UpgradeRequiredModal } from '../components/UpgradeRequiredModal';
+import { BillingCheckoutModal } from '../components/BillingCheckoutModal';
 import { useAuth } from '../../../context/AuthContext';
 import { hasAdminCapabilities } from '../../../utils/smartRouting';
 
@@ -471,6 +503,47 @@ interface SmsContextType {
   deleteGlobalNotice: (noticeId: string) => Promise<boolean>;
   markNoticeAsRead: (noticeId: string) => Promise<boolean>;
 
+  // Platform SaaS Billing, Plans & Subscriptions
+  subscriptionPlans: SubscriptionPlan[];
+  schoolSubscriptionsBySchool: Record<string, SchoolSubscription>;
+  billingPayments: BillingPaymentRecord[];
+  activeSchoolSubscription: SchoolSubscription | null;
+  activeSchoolSubscriptionStatus: SubscriptionStatusEvaluation;
+  activeSchoolPlanAccess: PlanFeatureAccess;
+  billingRevenueMetrics: BillingRevenueDashboardMetrics;
+  canManageSchoolBilling: boolean;
+  isSubscriptionReadOnlyLocked: boolean;
+  openUpgradeModal: (
+    featureKey: BillingFeatureKey,
+    featureLabel?: string,
+    customReason?: string
+  ) => void;
+  openBillingCheckout: (suggestedPlanId?: string) => void;
+  ensureFeatureAllowed: (
+    featureKey: BillingFeatureKey,
+    featureLabel?: string
+  ) => boolean;
+  saveSubscriptionPlan: (plan: SubscriptionPlan) => Promise<boolean>;
+  deleteSubscriptionPlan: (planId: string) => Promise<boolean>;
+  updateSchoolSubscriptionBySuperAdmin: (params: {
+    schoolId: string;
+    planId: string;
+    billingCycle: PlanDuration;
+  }) => Promise<boolean>;
+  extendSchoolTrialDays: (schoolId: string, extraDays: number) => Promise<boolean>;
+  processSchoolSubscriptionPayment: (params: {
+    plan: SubscriptionPlan;
+    billingCycle: 'monthly' | 'yearly';
+    gateway: PaymentGatewayProvider;
+    transactionRef: string;
+    checkoutSessionId?: string;
+    status: 'succeeded' | 'failed';
+    failureReason?: string;
+    customerPhone?: string;
+    schoolIdOverride?: string;
+  }) => Promise<boolean>;
+  loadAllSchoolsBillingData: () => Promise<void>;
+
   // Stats
   stats: {
     totalStudents: number;
@@ -504,6 +577,9 @@ const SMS_PAYSLIPS_STORAGE_KEY = 'pakedu_sms_payslips_v1';
 const SMS_PAYROLL_SETTINGS_STORAGE_KEY = 'pakedu_sms_payroll_settings_v1';
 const SMS_SCHOOL_LESSON_PLANS_STORAGE_KEY = 'pakedu_sms_school_lesson_plans_v1';
 const SMS_SCHOOL_QUESTION_PAPERS_STORAGE_KEY = 'pakedu_sms_school_question_papers_v1';
+const SMS_PLANS_STORAGE_KEY = 'pakedu_sms_subscription_plans_v1';
+const SMS_SUBSCRIPTIONS_STORAGE_KEY = 'pakedu_sms_school_subscriptions_v1';
+const SMS_BILLING_PAYMENTS_STORAGE_KEY = 'pakedu_sms_billing_payments_v1';
 
 const SmsContext = createContext<SmsContextType | undefined>(undefined);
 
@@ -786,6 +862,19 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     'savePayrollSettings',
   ]);
 
+  const BILLING_SAFE_OPERATIONS = new Set([
+    'saveSubscriptionPlan',
+    'deleteSubscriptionPlan',
+    'updateSchoolSubscriptionBySuperAdmin',
+    'extendSchoolTrialDays',
+    'processSchoolSubscriptionPayment',
+    'saveSchoolSubscription',
+    'saveSchoolBillingPayment',
+  ]);
+
+  const subscriptionReadOnlyLockRef = useRef(false);
+  const openBillingLockModalRef = useRef<(() => void) | null>(null);
+
   const blockSchoolMutation = (operation: string): boolean => {
     const isReadOnlyPortalAccount =
       !demoMode &&
@@ -807,6 +896,23 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return true;
     }
+
+    if (
+      subscriptionReadOnlyLockRef.current &&
+      !PLATFORM_SYNC_OPERATIONS.has(operation) &&
+      !BILLING_SAFE_OPERATIONS.has(operation)
+    ) {
+      openBillingLockModalRef.current?.();
+      setSyncError({
+        id: `billing_expired_${Date.now()}`,
+        message: 'Your subscription has expired. Please renew to continue.',
+        reason: 'Subscription expired beyond 7-day grace period (Read-Only Mode).',
+        operation,
+        retry: async () => {},
+      });
+      return true;
+    }
+
     return false;
   };
 
@@ -1498,7 +1604,11 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setOwnTeacherSalaryStructureState(null);
       setSchoolLessonPlans([]);
       setSchoolQuestionPapers([]);
+      setSchoolSubscriptionsBySchool({});
+      setBillingPayments([]);
     }
+    setUpgradeModalState({ isOpen: false, featureName: '', reason: '', requiredPlanName: 'Pro' });
+    setCheckoutModalState({ isOpen: false });
     try {
       localStorage.removeItem(SMS_USER_PROFILE_STORAGE_KEY);
       localStorage.removeItem(SMS_ROLE_STORAGE_KEY);
@@ -2278,6 +2388,417 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // =========================================================================
+  // Platform SaaS Billing, Plans, Subscriptions & Feature Gating State
+  // =========================================================================
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>(() => {
+    try {
+      const saved = localStorage.getItem(SMS_PLANS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeWithDefaultPlans(parsed);
+        }
+      }
+    } catch {
+      // Ignore storage read error
+    }
+    return mergeWithDefaultPlans(INITIAL_MOCK_SUBSCRIPTION_PLANS);
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SMS_PLANS_STORAGE_KEY, JSON.stringify(subscriptionPlans));
+    } catch {
+      // Ignore
+    }
+  }, [subscriptionPlans]);
+
+  const [schoolSubscriptionsBySchool, setSchoolSubscriptionsBySchool] = useState<
+    Record<string, SchoolSubscription>
+  >(() => {
+    try {
+      const isDemo = localStorage.getItem(SMS_DEMO_MODE_STORAGE_KEY) === 'true';
+      const saved = localStorage.getItem(SMS_SUBSCRIPTIONS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          return parsed;
+        }
+      }
+      return isDemo ? { ...INITIAL_MOCK_SCHOOL_SUBSCRIPTIONS } : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SMS_SUBSCRIPTIONS_STORAGE_KEY,
+        JSON.stringify(schoolSubscriptionsBySchool)
+      );
+    } catch {
+      // Ignore
+    }
+  }, [schoolSubscriptionsBySchool]);
+
+  const [billingPayments, setBillingPayments] = useState<BillingPaymentRecord[]>(() => {
+    try {
+      const isDemo = localStorage.getItem(SMS_DEMO_MODE_STORAGE_KEY) === 'true';
+      const saved = localStorage.getItem(SMS_BILLING_PAYMENTS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return isDemo
+            ? parsed
+            : parsed.filter((p: BillingPaymentRecord) => !p.id.startsWith('pay_mock_'));
+        }
+      }
+      return isDemo ? [...INITIAL_MOCK_BILLING_PAYMENTS] : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SMS_BILLING_PAYMENTS_STORAGE_KEY, JSON.stringify(billingPayments));
+    } catch {
+      // Ignore
+    }
+  }, [billingPayments]);
+
+  const [upgradeModalState, setUpgradeModalState] = useState<{
+    isOpen: boolean;
+    featureName: string;
+    reason: string;
+    requiredPlanName: string;
+  }>({
+    isOpen: false,
+    featureName: '',
+    reason: '',
+    requiredPlanName: 'Pro',
+  });
+
+  const [checkoutModalState, setCheckoutModalState] = useState<{
+    isOpen: boolean;
+    initialPlanId?: string;
+  }>({
+    isOpen: false,
+  });
+
+  const activeSchoolSubscription = useMemo<SchoolSubscription | null>(() => {
+    if (!activeSchool.id) return null;
+    return schoolSubscriptionsBySchool[activeSchool.id] || null;
+  }, [activeSchool.id, schoolSubscriptionsBySchool]);
+
+  const activeSchoolSubscriptionStatus = useMemo<SubscriptionStatusEvaluation>(
+    () => evaluateSubscriptionStatus(activeSchoolSubscription),
+    [activeSchoolSubscription]
+  );
+
+  const activeSchoolPlanAccess = useMemo<PlanFeatureAccess>(
+    () =>
+      evaluatePlanFeatureAccess({
+        subscription: activeSchoolSubscription,
+        plans: subscriptionPlans,
+        currentStudents: students.length,
+        currentTeachers: teachers.length,
+      }),
+    [activeSchoolSubscription, subscriptionPlans, students.length, teachers.length]
+  );
+
+  const isSubscriptionReadOnlyLocked = useMemo(() => {
+    if (isSuperAdmin || isImpersonating) return false;
+    if (!activeSchool.id || activeSchool.id === 'sch_seld_khi_01') return false;
+    return Boolean(activeSchoolSubscription && activeSchoolSubscriptionStatus.isReadOnlyLocked);
+  }, [
+    isSuperAdmin,
+    isImpersonating,
+    activeSchool.id,
+    activeSchoolSubscription,
+    activeSchoolSubscriptionStatus.isReadOnlyLocked,
+  ]);
+
+  const canManageSchoolBilling = useMemo(() => {
+    if (isSuperAdmin) return true;
+    if (isImpersonating) return false;
+    const role = currentUserProfile?.role || userRole;
+    return role === 'admin';
+  }, [isSuperAdmin, isImpersonating, currentUserProfile?.role, userRole]);
+
+  const billingRevenueMetrics = useMemo<BillingRevenueDashboardMetrics>(
+    () =>
+      computeBillingRevenueMetrics({
+        schools: registeredSchools,
+        subscriptionsBySchool: schoolSubscriptionsBySchool,
+        payments: billingPayments,
+      }),
+    [registeredSchools, schoolSubscriptionsBySchool, billingPayments]
+  );
+
+  useEffect(() => {
+    subscriptionReadOnlyLockRef.current = isSubscriptionReadOnlyLocked;
+  }, [isSubscriptionReadOnlyLocked]);
+
+  const openUpgradeModal = useCallback(
+    (featureKey: BillingFeatureKey, featureLabel?: string, customReason?: string) => {
+      const check = activeSchoolPlanAccess.checkFeature(featureKey);
+      setUpgradeModalState({
+        isOpen: true,
+        featureName: featureLabel || 'Upgrade Subscription Plan',
+        reason:
+          customReason ||
+          check.reason ||
+          'Upgrade your school subscription plan to unlock this capability.',
+        requiredPlanName: check.requiredPlanName,
+      });
+    },
+    [activeSchoolPlanAccess]
+  );
+
+  useEffect(() => {
+    openBillingLockModalRef.current = () =>
+      openUpgradeModal(
+        'write_school_data',
+        'Workspace Locked — Subscription Expired',
+        activeSchoolSubscriptionStatus.bannerMessage ||
+          'Your subscription has expired. Please renew to continue.'
+      );
+  }, [openUpgradeModal, activeSchoolSubscriptionStatus.bannerMessage]);
+
+  const openBillingCheckout = useCallback((suggestedPlanId?: string) => {
+    setCheckoutModalState({ isOpen: true, initialPlanId: suggestedPlanId });
+  }, []);
+
+  const ensureFeatureAllowed = useCallback(
+    (featureKey: BillingFeatureKey, featureLabel?: string): boolean => {
+      if (isSuperAdmin && !isImpersonating) return true;
+      if (!activeSchool.id || (activeSchool.id === 'sch_seld_khi_01' && !demoMode)) {
+        return true;
+      }
+      const check = activeSchoolPlanAccess.checkFeature(featureKey);
+      if (!check.allowed) {
+        setUpgradeModalState({
+          isOpen: true,
+          featureName: featureLabel || 'Plan Limit / Feature Restricted',
+          reason:
+            check.reason || 'Your current subscription plan does not include this feature.',
+          requiredPlanName: check.requiredPlanName,
+        });
+        return false;
+      }
+      return true;
+    },
+    [isSuperAdmin, isImpersonating, activeSchool.id, demoMode, activeSchoolPlanAccess]
+  );
+
+  const loadAllSchoolsBillingData = useCallback(async () => {
+    if (demoMode || isDeviceOffline()) return;
+    const schoolIds = registeredSchools.map((s) => s.id).filter((id) => id && id !== 'sch_seld_khi_01');
+    if (schoolIds.length === 0) return;
+    try {
+      const { subscriptions, payments } = await fetchAllSchoolsBillingDataFromFirestore(schoolIds);
+      setSchoolSubscriptionsBySchool((prev) => ({ ...prev, ...subscriptions }));
+      setBillingPayments(payments);
+    } catch (err) {
+      console.warn('[Billing] Failed to load fleet billing data:', err);
+    }
+  }, [demoMode, registeredSchools]);
+
+  const saveSubscriptionPlan = useCallback(
+    async (plan: SubscriptionPlan): Promise<boolean> => {
+      if (!isSuperAdmin && !demoMode) return false;
+      const nowIso = new Date().toISOString();
+      const normalized: SubscriptionPlan = {
+        ...plan,
+        createdAt: plan.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      setSubscriptionPlans((prev) => {
+        const exists = prev.some((p) => p.id === normalized.id);
+        const next = exists
+          ? prev.map((p) => (p.id === normalized.id ? normalized : p))
+          : [...prev, normalized];
+        return mergeWithDefaultPlans(next);
+      });
+      if (!demoMode) {
+        return await performSync('saveSubscriptionPlan', () =>
+          saveSubscriptionPlanToFirestore(normalized)
+        );
+      }
+      return true;
+    },
+    [isSuperAdmin, demoMode]
+  );
+
+  const deleteSubscriptionPlan = useCallback(
+    async (planId: string): Promise<boolean> => {
+      if (!isSuperAdmin && !demoMode) return false;
+      setSubscriptionPlans((prev) => prev.filter((p) => p.id !== planId));
+      if (!demoMode) {
+        return await performSync('deleteSubscriptionPlan', () =>
+          deleteSubscriptionPlanFromFirestore(planId)
+        );
+      }
+      return true;
+    },
+    [isSuperAdmin, demoMode]
+  );
+
+  const updateSchoolSubscriptionBySuperAdmin = useCallback(
+    async (params: {
+      schoolId: string;
+      planId: string;
+      billingCycle: PlanDuration;
+    }): Promise<boolean> => {
+      if (!isSuperAdmin && !demoMode) return false;
+      const plan =
+        subscriptionPlans.find((p) => p.id === params.planId) ||
+        subscriptionPlans[0];
+      if (!plan) return false;
+      const nextSub = buildUpdatedSubscription({
+        schoolId: params.schoolId,
+        plan,
+        billingCycle: params.billingCycle,
+        actorUid: currentUserProfile?.uid || authUserUid || 'super_admin',
+        actorName: currentUserProfile?.fullName || 'Portal Super Admin',
+      });
+      setSchoolSubscriptionsBySchool((prev) => ({
+        ...prev,
+        [params.schoolId]: nextSub,
+      }));
+      if (!demoMode) {
+        return await performSync('updateSchoolSubscriptionBySuperAdmin', () =>
+          saveSchoolSubscriptionToFirestore(nextSub)
+        );
+      }
+      return true;
+    },
+    [isSuperAdmin, demoMode, subscriptionPlans, currentUserProfile?.uid, currentUserProfile?.fullName, authUserUid]
+  );
+
+  const extendSchoolTrialDays = useCallback(
+    async (schoolId: string, extraDays: number): Promise<boolean> => {
+      if (!isSuperAdmin && !demoMode) return false;
+      const freeTrialPlan = subscriptionPlans.find((p) => p.tier === 'free_trial');
+      const existingSub =
+        schoolSubscriptionsBySchool[schoolId] ||
+        createTrialSubscriptionForSchool(schoolId, freeTrialPlan);
+      const nextSub = extendSubscriptionDays(
+        existingSub,
+        extraDays,
+        currentUserProfile?.uid || authUserUid || 'super_admin',
+        currentUserProfile?.fullName || 'Portal Super Admin'
+      );
+      setSchoolSubscriptionsBySchool((prev) => ({
+        ...prev,
+        [schoolId]: nextSub,
+      }));
+      if (!demoMode) {
+        return await performSync('extendSchoolTrialDays', () =>
+          saveSchoolSubscriptionToFirestore(nextSub)
+        );
+      }
+      return true;
+    },
+    [
+      isSuperAdmin,
+      demoMode,
+      subscriptionPlans,
+      schoolSubscriptionsBySchool,
+      currentUserProfile?.uid,
+      currentUserProfile?.fullName,
+      authUserUid,
+    ]
+  );
+
+  const processSchoolSubscriptionPayment = useCallback(
+    async (params: {
+      plan: SubscriptionPlan;
+      billingCycle: 'monthly' | 'yearly';
+      gateway: PaymentGatewayProvider;
+      transactionRef: string;
+      checkoutSessionId?: string;
+      status: 'succeeded' | 'failed';
+      failureReason?: string;
+      customerPhone?: string;
+      schoolIdOverride?: string;
+    }): Promise<boolean> => {
+      const targetSchoolId = params.schoolIdOverride || activeSchool.id;
+      if (!targetSchoolId) return false;
+      const targetSchool = registeredSchools.find((s) => s.id === targetSchoolId);
+      const nowIso = new Date().toISOString();
+      const paymentId = `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const amountPkr = getPlanPriceForCycle(params.plan, params.billingCycle);
+
+      const paymentRecord: BillingPaymentRecord = {
+        id: paymentId,
+        schoolId: targetSchoolId,
+        schoolName: targetSchool?.name || activeSchool.name || targetSchoolId,
+        planId: params.plan.id,
+        planName: params.plan.name,
+        tier: params.plan.tier,
+        billingCycle: params.billingCycle,
+        amountPkr,
+        currency: 'PKR',
+        gateway: params.gateway,
+        status: params.status,
+        transactionRef: params.transactionRef,
+        checkoutSessionId: params.checkoutSessionId,
+        customerPhone: params.customerPhone,
+        customerEmail: currentUserProfile?.email,
+        failureReason: params.failureReason,
+        initiatedByUid: currentUserProfile?.uid || authUserUid || undefined,
+        initiatedByName: currentUserProfile?.fullName || undefined,
+        paidAt: params.status === 'succeeded' ? nowIso : undefined,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      setBillingPayments((prev) => [paymentRecord, ...prev]);
+
+      let nextSub: SchoolSubscription | null = null;
+      if (params.status === 'succeeded') {
+        nextSub = buildUpdatedSubscription({
+          schoolId: targetSchoolId,
+          plan: params.plan,
+          billingCycle: params.billingCycle,
+          paymentId,
+          actorUid: currentUserProfile?.uid || authUserUid || undefined,
+          actorName: currentUserProfile?.fullName || undefined,
+        });
+        setSchoolSubscriptionsBySchool((prev) => ({
+          ...prev,
+          [targetSchoolId]: nextSub!,
+        }));
+      }
+
+      if (!demoMode) {
+        const saved = await performSync('processSchoolSubscriptionPayment', async () => {
+          await saveSchoolBillingPaymentToFirestore(paymentRecord);
+          if (nextSub) {
+            await saveSchoolSubscriptionToFirestore(nextSub);
+          }
+        });
+        return saved;
+      }
+
+      return params.status === 'succeeded';
+    },
+    [
+      activeSchool.id,
+      activeSchool.name,
+      registeredSchools,
+      currentUserProfile?.email,
+      currentUserProfile?.uid,
+      currentUserProfile?.fullName,
+      authUserUid,
+      demoMode,
+    ]
+  );
+
   // Sync Schools Directory & Registration Requests on mount / auth state / mode change
   useEffect(() => {
     if (demoMode || isDeviceOffline()) return;
@@ -2336,10 +2857,25 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .catch((err) => console.warn('[Firestore] Notice: School notices fetch error:', err));
     }
 
+    fetchSubscriptionPlansFromFirestore()
+      .then((remotePlans) => {
+        if (!cancelled && remotePlans && remotePlans.length > 0) {
+          setSubscriptionPlans(mergeWithDefaultPlans(remotePlans));
+        }
+      })
+      .catch((err) => console.warn('[Firestore] Notice: Plans fetch error:', err));
+
     return () => {
       cancelled = true;
     };
   }, [demoMode, authUserUid, currentUserProfile?.role, currentUserProfile?.status, isSuperAdmin, activeSchool.id, isOnline, mergeQueueIntoCollection]);
+
+  // Super Admin Fleet Billing & Revenue Sync
+  useEffect(() => {
+    if (demoMode || !isSuperAdmin || isDeviceOffline()) return;
+    if (registeredSchools.length === 0) return;
+    void loadAllSchoolsBillingData();
+  }, [demoMode, isSuperAdmin, registeredSchools, loadAllSchoolsBillingData]);
 
   // Cloud Firestore Sync for active school subcollections when not in demo mode
   useEffect(() => {
@@ -2840,6 +3376,44 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch((err) => console.warn('[Firestore] Notice: Question papers fetch error:', err));
 
+    // 14. Sync School SaaS Subscription & Billing Payments (auto-assign 14-day Free Trial if missing)
+    fetchSchoolSubscriptionFromFirestore(schoolId)
+      .then((remoteSub) => {
+        if (cancelled) return;
+        if (remoteSub) {
+          setSchoolSubscriptionsBySchool((prev) => ({
+            ...prev,
+            [schoolId]: remoteSub,
+          }));
+        } else if (isAdminForSync) {
+          const trialPlan = subscriptionPlans.find((p) => p.tier === 'free_trial');
+          const initialTrial = createTrialSubscriptionForSchool(schoolId, trialPlan);
+          setSchoolSubscriptionsBySchool((prev) => ({
+            ...prev,
+            [schoolId]: initialTrial,
+          }));
+          void saveSchoolSubscriptionToFirestore(initialTrial).catch((e) =>
+            console.warn('[Billing] Auto trial init error:', e)
+          );
+        }
+      })
+      .catch((err) => console.warn('[Firestore] Notice: Subscription fetch error:', err));
+
+    if (isAdminForSync) {
+      fetchSchoolBillingPaymentsFromFirestore(schoolId)
+        .then((remotePayments) => {
+          if (!cancelled && Array.isArray(remotePayments)) {
+            setBillingPayments((prev) => {
+              const otherSchools = prev.filter((p) => p.schoolId !== schoolId);
+              return [...remotePayments, ...otherSchools].sort((a, b) =>
+                (b.createdAt || '').localeCompare(a.createdAt || '')
+              );
+            });
+          }
+        })
+        .catch((err) => console.warn('[Firestore] Notice: Billing payments fetch error:', err));
+    }
+
     return () => {
       cancelled = true;
     };
@@ -2910,11 +3484,19 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUserProfile(newProfile);
     setUserRole(registeringRole);
 
+    const freeTrialPlan = subscriptionPlans.find((p) => p.tier === 'free_trial');
+    const trialSubscription = createTrialSubscriptionForSchool(newSchool.id, freeTrialPlan);
+    setSchoolSubscriptionsBySchool((prev) => ({
+      ...prev,
+      [newSchool.id]: trialSubscription,
+    }));
+
     if (!demoMode) {
       performSync('registerNewSchool', () =>
         Promise.all([
           saveSchoolToFirestore(newSchool),
           saveUserProfileToFirestore(newProfile),
+          saveSchoolSubscriptionToFirestore(trialSubscription),
         ])
       );
     }
@@ -3021,14 +3603,22 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUserProfile(pendingProfile);
     setUserRole('admin');
 
+    const freeTrialPlan = subscriptionPlans.find((p) => p.tier === 'free_trial');
+    const trialSubscription = createTrialSubscriptionForSchool(newSchool.id, freeTrialPlan);
+    setSchoolSubscriptionsBySchool((prev) => ({
+      ...prev,
+      [newSchool.id]: trialSubscription,
+    }));
+
     if (!demoMode && !options?.skipFirestoreSync) {
       performSync('submitSchoolRegistration', async () => {
         // Step 1: Ensure users/{uid} exists first
         await saveUserProfileToFirestore(baseAdminProfile);
-        // Step 2: Create pending_approval school and registration request
+        // Step 2: Create pending_approval school, registration request & initial 14-day Free Trial
         await Promise.all([
           saveSchoolToFirestore(newSchool),
           saveSchoolRegistrationRequestToFirestore(newRequest),
+          saveSchoolSubscriptionToFirestore(trialSubscription),
         ]);
         // Step 3: Link users/{uid} with schoolId, schoolName & semisCode
         await saveUserProfileToFirestore(pendingProfile);
@@ -3116,11 +3706,23 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUserRole('admin');
     }
 
+    const freeTrialPlan = subscriptionPlans.find((p) => p.tier === 'free_trial');
+    const existingSub = schoolSubscriptionsBySchool[target.schoolId];
+    const ensuredTrialSub =
+      existingSub || createTrialSubscriptionForSchool(target.schoolId, freeTrialPlan);
+    if (!existingSub) {
+      setSchoolSubscriptionsBySchool((prev) => ({
+        ...prev,
+        [target.schoolId]: ensuredTrialSub,
+      }));
+    }
+
     if (!demoMode) {
       performSync('approveSchoolRegistration', () =>
         Promise.all([
           saveSchoolRegistrationRequestToFirestore(updatedRequest),
           saveSchoolToFirestore(activatedSchool),
+          !existingSub ? saveSchoolSubscriptionToFirestore(ensuredTrialSub) : Promise.resolve(),
           target.adminUid
             ? saveUserProfileToFirestore({
                 uid: target.adminUid,
@@ -3236,6 +3838,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     assignAsClassTeacherFor?: string
   ) => {
     if (blockSchoolMutation('approveJoinRequest')) return;
+    if (!ensureFeatureAllowed('add_teacher', 'Approve Faculty Member')) return;
     const target = joinRequests.find((r) => r.id === requestId);
     if (!target) return;
 
@@ -3610,6 +4213,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addStudent = (newStudentData: Omit<Student, 'id'>): Student | void => {
     if (blockSchoolMutation('addStudent')) return;
+    if (!ensureFeatureAllowed('add_student', 'Student Admission')) return;
     const id = `std_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
     const inviteCode =
       newStudentData.parentInviteCode || generateParentInviteCode(newStudentData.grNumber);
@@ -6168,6 +6772,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     planInput: Omit<SchoolLessonPlan, 'schoolId'>
   ): Promise<boolean> => {
     if (blockSchoolMutation('saveSchoolLessonPlan')) return false;
+    if (!ensureFeatureAllowed('ai_lesson_planner', 'AI Lesson Planner')) return false;
     if (!canModifyClassAiRecord(planInput.classId)) {
       setSyncError({
         id: `rbac_lp_${Date.now()}`,
@@ -6273,6 +6878,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     paperInput: Omit<SchoolQuestionPaper, 'schoolId'>
   ): Promise<boolean> => {
     if (blockSchoolMutation('saveSchoolQuestionPaper')) return false;
+    if (!ensureFeatureAllowed('ai_question_paper', 'AI Question Paper Maker')) return false;
     if (!canModifyClassAiRecord(paperInput.classId)) {
       setSyncError({
         id: `rbac_qp_${Date.now()}`,
@@ -6657,6 +7263,24 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         publishGlobalNotice,
         deleteGlobalNotice,
         markNoticeAsRead,
+        subscriptionPlans,
+        schoolSubscriptionsBySchool,
+        billingPayments,
+        activeSchoolSubscription,
+        activeSchoolSubscriptionStatus,
+        activeSchoolPlanAccess,
+        billingRevenueMetrics,
+        canManageSchoolBilling,
+        isSubscriptionReadOnlyLocked,
+        openUpgradeModal,
+        openBillingCheckout,
+        ensureFeatureAllowed,
+        saveSubscriptionPlan,
+        deleteSubscriptionPlan,
+        updateSchoolSubscriptionBySuperAdmin,
+        extendSchoolTrialDays,
+        processSchoolSubscriptionPayment,
+        loadAllSchoolsBillingData,
         attendanceRegisters,
         saveAttendance,
         getAttendance,
@@ -6710,6 +7334,32 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         onResolveConflict={resolveSyncConflict}
         onDiscardItem={discardOfflineItem}
         onClearSummary={clearLastSyncSummary}
+      />
+
+      {/* SaaS Billing Plan Upgrade & Checkout Modals */}
+      <UpgradeRequiredModal
+        isOpen={upgradeModalState.isOpen}
+        onClose={() => setUpgradeModalState((prev) => ({ ...prev, isOpen: false }))}
+        onOpenCheckout={(suggestedPlanId) => openBillingCheckout(suggestedPlanId)}
+        featureName={upgradeModalState.featureName}
+        reason={upgradeModalState.reason}
+        currentPlanName={activeSchoolPlanAccess.planName}
+        requiredPlanName={upgradeModalState.requiredPlanName}
+        isReadOnlyLocked={isSubscriptionReadOnlyLocked}
+        canUpgrade={canManageSchoolBilling && !isSuperAdmin}
+      />
+
+      <BillingCheckoutModal
+        isOpen={checkoutModalState.isOpen}
+        onClose={() => setCheckoutModalState({ isOpen: false })}
+        schoolId={activeSchool.id}
+        schoolName={activeSchool.name}
+        payerEmail={currentUserProfile?.email}
+        payerName={currentUserProfile?.fullName}
+        plans={subscriptionPlans}
+        currentSubscription={activeSchoolSubscription}
+        initialPlanId={checkoutModalState.initialPlanId}
+        onPaymentCompleted={processSchoolSubscriptionPayment}
       />
 
       {children}

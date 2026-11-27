@@ -71,6 +71,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
     studentPortalLinks,
     generateStudentInviteForStudent,
     isOnline,
+    ensureFeatureAllowed,
   } = useSms();
 
   const isAdmin = userRole === 'admin' || userRole === 'principal' || userRole === 'super-admin';
@@ -342,6 +343,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
   };
 
   const openAddModal = () => {
+    if (!ensureFeatureAllowed('add_student', 'Student Admission Capacity')) return;
     if (activeSchool?.id) {
       refreshActiveSchoolClasses(activeSchool.id);
     }
