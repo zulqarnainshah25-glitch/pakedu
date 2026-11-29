@@ -15,18 +15,60 @@ let cachedApp: App | null | undefined;
 let cachedDb: Firestore | null | undefined;
 let cachedAuth: Auth | null | undefined;
 
+/**
+ * Normalizes a Firebase service-account private key so escaped `\n` sequences,
+ * space-collapsed newlines (common on Vercel env UI), or surrounding quotes
+ * always produce a canonical RFC 7468 PEM key accepted by Firebase Admin SDK.
+ */
+export function normalizeFirebasePrivateKey(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  let key = raw.trim();
+  if (
+    (key.startsWith('"') && key.endsWith('"')) ||
+    (key.startsWith("'") && key.endsWith("'"))
+  ) {
+    key = key.slice(1, -1).trim();
+  }
+
+  key = key
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\r\n?/g, '\n');
+
+  const pemMatch = key.match(
+    /-----BEGIN ([A-Z0-9 ]+?)-----([\s\S]*?)-----END \1-----/
+  );
+  if (pemMatch) {
+    const label = pemMatch[1].trim();
+    const compactBody = pemMatch[2].replace(/\s+/g, '');
+    const wrappedBody = (compactBody.match(/.{1,64}/g) || []).join('\n');
+    return `-----BEGIN ${label}-----\n${wrappedBody}\n-----END ${label}-----\n`;
+  }
+
+  return key.replace(/ /g, '\n').trim();
+}
+
 function resolveAdminCredential(): Record<string, any> | null {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
   if (rawJson) {
     try {
-      return JSON.parse(rawJson);
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.private_key === 'string') {
+          parsed.private_key = normalizeFirebasePrivateKey(parsed.private_key);
+        }
+        if (typeof parsed.privateKey === 'string') {
+          parsed.privateKey = normalizeFirebasePrivateKey(parsed.privateKey);
+        }
+      }
+      return parsed;
     } catch (err) {
       console.warn('[FirebaseAdmin] Invalid FIREBASE_SERVICE_ACCOUNT_KEY JSON:', err);
     }
   }
 
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
+  const privateKey = normalizeFirebasePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
   const projectId = (
     process.env.FIREBASE_PROJECT_ID ||
     process.env.VITE_FIREBASE_PROJECT_ID ||

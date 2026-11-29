@@ -3544,6 +3544,24 @@ async function runAllUnitTests() {
     assert.equal(enriched.path, 'globalNotices/notice_1');
     assert.equal(enriched.isPermissionDenied, true);
 
+    // 5. normalizeFirebasePrivateKey repairs Vercel space-collapsed, literal \n, and quoted PEM keys
+    const cryptoMod = await import('node:crypto');
+    const { normalizeFirebasePrivateKey } = await import('../../api/_firebaseAdmin');
+    const { privateKey: samplePem } = cryptoMod.generateKeyPairSync('rsa', {
+      modulusLength: 1024,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const spaceCollapsed = samplePem.trim().replace(/\n+/g, ' ');
+    const normalizedFromSpaces = normalizeFirebasePrivateKey(`"${spaceCollapsed}"`);
+    assert.equal(normalizedFromSpaces.startsWith('-----BEGIN PRIVATE KEY-----\n'), true);
+    assert.equal(normalizedFromSpaces.endsWith('\n-----END PRIVATE KEY-----\n'), true);
+    assert.doesNotThrow(() => cryptoMod.createPrivateKey(normalizedFromSpaces));
+
+    const escapedLiteral = samplePem.trim().replace(/\n/g, '\\n');
+    const normalizedFromEscaped = normalizeFirebasePrivateKey(escapedLiteral);
+    assert.doesNotThrow(() => cryptoMod.createPrivateKey(normalizedFromEscaped));
+
     console.log('✅ PASS: Super Admin Claim Bootstrap, Rules Audit & Sync Error Diagnostics Tests');
   }
 
