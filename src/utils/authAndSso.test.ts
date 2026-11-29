@@ -74,6 +74,15 @@ import {
   verifySafepayWebhookSignature,
 } from './billingGateway';
 import {
+  buildDefaultNotificationTemplates,
+  mergeWithDefaultNotificationTemplates,
+  renderNotificationTemplate,
+  normalizePakistaniPhone,
+  buildDefaultParentNotificationPreferences,
+  resolveChannelsAndContactsForParent,
+} from '../features/sms/utils/notificationHelpers';
+import { dispatchSingleNotification } from './notificationProvider';
+import {
   SERVICE_BOOK_DISCLAIMER,
   calculateQualifyingService,
   calculatePensionEstimate,
@@ -3318,6 +3327,165 @@ async function runAllUnitTests() {
     assert.equal(smsDashSrc.includes('Pay Now'), true);
 
     console.log('✅ PASS: SaaS Billing, Plans, Auto-Trial, Safepay/JazzCash Gateway, Feature Gating & Revenue Tests');
+  }
+
+  // 34. Phase A Feature 2: SMS/WhatsApp Templates, Auto-Triggers, Twilio/Zong/TEST_MODE Provider, Queue & Parent Preferences Tests
+  {
+    const root = process.cwd();
+    const templates = mergeWithDefaultNotificationTemplates('sch_test_1', null);
+    assert.equal(templates.length, 4);
+    assert.deepEqual(
+      templates.map((t) => t.type),
+      ['absent_alert', 'fee_reminder', 'result_published', 'custom']
+    );
+
+    const absentTpl = templates.find((t) => t.type === 'absent_alert')!;
+    const renderedAbsent = renderNotificationTemplate(absentTpl.bodyTemplate, {
+      studentName: 'Ayesha Khan',
+      className: 'Class 9 - A',
+      date: '2026-11-29',
+      schoolName: 'GBHS Latifabad',
+    });
+    assert.equal(renderedAbsent.includes('Ayesha Khan'), true);
+    assert.equal(renderedAbsent.includes('2026-11-29'), true);
+    assert.equal(renderedAbsent.includes('GBHS Latifabad'), true);
+
+    assert.equal(normalizePakistaniPhone('0300-1234567'), '+923001234567');
+    assert.equal(normalizePakistaniPhone('923211234567'), '+923211234567');
+    assert.equal(normalizePakistaniPhone('+923331234567'), '+923331234567');
+    assert.equal(normalizePakistaniPhone('N/A'), null);
+
+    const mockStudent: Pick<Student, 'id' | 'fatherName' | 'guardianPhone' | 'parentEmail'> = {
+      id: 'std_101',
+      fatherName: 'Tariq Mahmood',
+      guardianPhone: '0300-5556677',
+      parentEmail: 'parent@example.com',
+    };
+    const defaultPrefs = buildDefaultParentNotificationPreferences({
+      schoolId: 'sch_test_1',
+      student: mockStudent,
+    });
+    const resolvedDefault = resolveChannelsAndContactsForParent({
+      templateType: 'absent_alert',
+      defaultChannel: 'sms',
+      student: mockStudent,
+      preference: {
+        ...defaultPrefs,
+        channels: { sms: true, whatsapp: true, email: true },
+      },
+    });
+    assert.equal(resolvedDefault.length, 3);
+    assert.equal(resolvedDefault[0].phone, '+923005556677');
+
+    // Parent opts out of absent alerts -> zero channels returned
+    const optedOut = resolveChannelsAndContactsForParent({
+      templateType: 'absent_alert',
+      defaultChannel: 'sms',
+      student: mockStudent,
+      preference: {
+        ...defaultPrefs,
+        alerts: { ...defaultPrefs.alerts, absentAlert: false },
+      },
+    });
+    assert.equal(optedOut.length, 0);
+
+    // Mock TEST_MODE dispatch (logs to console without external network call)
+    const mockSent = await dispatchSingleNotification({
+      schoolId: 'sch_test_1',
+      notificationId: 'notif_test_1',
+      channel: 'whatsapp',
+      recipientName: 'Tariq Mahmood',
+      recipientPhone: '0300-5556677',
+      messageBody: renderedAbsent,
+      providerMode: 'mock',
+      testMode: true,
+    });
+    assert.equal(mockSent.ok, true);
+    assert.equal(mockSent.status, 'Sent');
+    assert.equal(mockSent.providerUsed, 'mock');
+    assert.equal(mockSent.testMode, true);
+
+    const mockFail = await dispatchSingleNotification({
+      schoolId: 'sch_test_1',
+      notificationId: 'notif_test_fail',
+      channel: 'sms',
+      recipientPhone: '0300-5556677',
+      messageBody: renderedAbsent,
+      simulateFailure: true,
+    });
+    assert.equal(mockFail.ok, false);
+    assert.equal(mockFail.status, 'Failed');
+
+    // Twilio Live API format check with mocked fetch
+    const prevFetch = globalThis.fetch;
+    const prevSid = process.env.TWILIO_ACCOUNT_SID;
+    const prevTok = process.env.TWILIO_AUTH_TOKEN;
+    const prevWaFrom = process.env.TWILIO_WHATSAPP_FROM;
+    const prevTestEnv = process.env.NOTIFICATION_TEST_MODE;
+    let calledTwilioUrl = '';
+    try {
+      process.env.NOTIFICATION_TEST_MODE = 'false';
+      process.env.TWILIO_ACCOUNT_SID = 'AC_TEST_123';
+      process.env.TWILIO_AUTH_TOKEN = 'auth_tok_xyz';
+      process.env.TWILIO_WHATSAPP_FROM = 'whatsapp:+14155238886';
+      globalThis.fetch = (async (input: any) => {
+        calledTwilioUrl = String(input);
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ sid: 'SM_TWILIO_OK_1' }),
+        } as any;
+      }) as typeof fetch;
+
+      const twilioWa = await dispatchSingleNotification({
+        schoolId: 'sch_test_1',
+        notificationId: 'notif_tw_1',
+        channel: 'whatsapp',
+        recipientName: 'Tariq Mahmood',
+        recipientPhone: '0300-5556677',
+        messageBody: renderedAbsent,
+        providerMode: 'twilio',
+        testMode: false,
+      });
+      assert.equal(
+        calledTwilioUrl,
+        'https://api.twilio.com/2010-04-01/Accounts/AC_TEST_123/Messages.json'
+      );
+      assert.equal(twilioWa.ok, true);
+      assert.equal(twilioWa.status, 'Sent');
+      assert.equal(twilioWa.providerMessageId, 'SM_TWILIO_OK_1');
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevSid === undefined) delete process.env.TWILIO_ACCOUNT_SID;
+      else process.env.TWILIO_ACCOUNT_SID = prevSid;
+      if (prevTok === undefined) delete process.env.TWILIO_AUTH_TOKEN;
+      else process.env.TWILIO_AUTH_TOKEN = prevTok;
+      if (prevWaFrom === undefined) delete process.env.TWILIO_WHATSAPP_FROM;
+      else process.env.TWILIO_WHATSAPP_FROM = prevWaFrom;
+      if (prevTestEnv === undefined) delete process.env.NOTIFICATION_TEST_MODE;
+      else process.env.NOTIFICATION_TEST_MODE = prevTestEnv;
+    }
+
+    // Firestore rules & UI coverage audit
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const sendApiSrc = fs.readFileSync(path.resolve(root, 'api/send-notification.ts'), 'utf-8');
+    const centerSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SmsNotificationCenter.tsx'),
+      'utf-8'
+    );
+    const parentPrefSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/ParentNotificationPreferencesCard.tsx'),
+      'utf-8'
+    );
+    assert.equal(rulesSrc.includes('match /notificationTemplates/{templateId}'), true);
+    assert.equal(rulesSrc.includes('match /notificationQueue/{notificationId}'), true);
+    assert.equal(rulesSrc.includes('match /notificationSettings/{settingId}'), true);
+    assert.equal(rulesSrc.includes('match /parentNotificationPrefs/{studentId}'), true);
+    assert.equal(sendApiSrc.includes('dispatchSingleNotification'), true);
+    assert.equal(centerSrc.includes('TEST_MODE'), true);
+    assert.equal(parentPrefSrc.includes('WhatsApp Alerts'), true);
+
+    console.log('✅ PASS: Phase A Feature 2 SMS/WhatsApp Templates, Auto-Triggers, Provider & Parent Prefs Tests');
   }
 
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');

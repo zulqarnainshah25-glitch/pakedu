@@ -475,6 +475,86 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // Validation Helpers for SMS / WhatsApp Notifications
+    // =========================================================================
+    function isValidNotificationTemplate(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'type', 'name', 'bodyTemplate', 'defaultChannel', 'isEnabled', 'autoTrigger'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'type', 'name', 'bodyTemplate', 'defaultChannel',
+          'isEnabled', 'autoTrigger', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.type in ['absent_alert', 'fee_reminder', 'result_published', 'custom']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.bodyTemplate is string && data.bodyTemplate.size() >= 1 && data.bodyTemplate.size() <= 1000 &&
+        (data.defaultChannel in ['sms', 'whatsapp', 'email']) &&
+        data.isEnabled is bool &&
+        data.autoTrigger is bool;
+    }
+
+    function isValidNotificationSettings(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'enabled', 'providerMode', 'testMode', 'autoFeeReminderEnabled'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'enabled', 'providerMode', 'testMode',
+          'autoFeeReminderEnabled', 'autoFeeReminderDayOfMonth',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]) &&
+        data.id == 'config' &&
+        data.schoolId == schoolId &&
+        data.enabled is bool &&
+        (data.providerMode in ['mock', 'twilio', 'zong']) &&
+        data.testMode is bool &&
+        data.autoFeeReminderEnabled is bool;
+    }
+
+    function isValidNotificationQueueItem(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'templateId', 'templateType', 'triggerSource',
+        'channel', 'recipientName', 'messageBody', 'status', 'attempts', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'templateId', 'templateType', 'triggerSource',
+          'channel', 'recipientName', 'recipientPhone', 'recipientEmail',
+          'studentId', 'studentName', 'grNumber', 'className', 'messageBody',
+          'status', 'providerUsed', 'providerMessageId', 'errorMessage',
+          'attempts', 'dedupeKey', 'createdByUid', 'createdByName',
+          'createdAt', 'sentAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.templateType in ['absent_alert', 'fee_reminder', 'result_published', 'custom']) &&
+        (data.triggerSource in ['attendance_auto', 'fee_manual', 'fee_scheduled', 'exam_auto', 'custom_broadcast']) &&
+        (data.channel in ['sms', 'whatsapp', 'email']) &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 140 &&
+        data.messageBody is string && data.messageBody.size() >= 1 && data.messageBody.size() <= 1200 &&
+        (data.status in ['Pending', 'Sent', 'Failed']) &&
+        data.attempts is number && data.attempts >= 0 &&
+        data.createdAt is string;
+    }
+
+    function isValidParentNotificationPrefs(data, schoolId, studentId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'studentId', 'channels', 'alerts'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'studentId', 'parentUid', 'parentName',
+          'channels', 'alerts', 'smsPhone', 'whatsappPhone', 'email', 'updatedAt'
+        ]) &&
+        data.id == studentId &&
+        data.schoolId == schoolId &&
+        data.studentId == studentId &&
+        data.channels is map &&
+        data.channels.keys().hasAll(['sms', 'whatsapp', 'email']) &&
+        data.alerts is map &&
+        data.alerts.keys().hasAll(['absentAlert', 'feeReminder', 'resultPublished', 'announcements']);
+    }
+
+    // =========================================================================
     // Validation Blueprint for SyllabusLessonPlan
     // =========================================================================
     function isValidSyllabusLessonPlan(data) {
@@ -1087,6 +1167,50 @@ service cloud.firestore {
           isValidBillingPayment(incoming(), schoolId) &&
           (isSuperAdmin() || isSchoolAdmin(schoolId));
         allow delete: if false;
+      }
+
+      // --- Subcollection: Notification Templates (/schools/{schoolId}/notificationTemplates/{templateId}) ---
+      match /notificationTemplates/{templateId} {
+        allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
+        allow create, update: if !isSuperAdmin() &&
+          isSchoolAdmin(schoolId) &&
+          isValidId(templateId) &&
+          isValidNotificationTemplate(incoming(), schoolId);
+        allow delete: if !isSuperAdmin() && isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Notification Settings (/schools/{schoolId}/notificationSettings/{settingId}) ---
+      match /notificationSettings/{settingId} {
+        allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
+        allow create, update: if !isSuperAdmin() &&
+          isSchoolAdmin(schoolId) &&
+          settingId == 'config' &&
+          isValidNotificationSettings(incoming(), schoolId);
+        allow delete: if false;
+      }
+
+      // --- Subcollection: Notification Queue & Logs (/schools/{schoolId}/notificationQueue/{notificationId}) ---
+      match /notificationQueue/{notificationId} {
+        allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
+        allow create, update: if !isSuperAdmin() &&
+          isSchoolMember(schoolId) &&
+          isValidId(notificationId) &&
+          isValidNotificationQueueItem(incoming(), schoolId);
+        allow delete: if !isSuperAdmin() && isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Parent Notification Preferences (/schools/{schoolId}/parentNotificationPrefs/{studentId}) ---
+      match /parentNotificationPrefs/{studentId} {
+        allow get, list: if isSuperAdmin() ||
+          isSchoolMember(schoolId) ||
+          (isSchoolParent(schoolId) && userDoc().get('childStudentId', '') == studentId);
+        allow create, update: if isValidId(studentId) &&
+          isValidParentNotificationPrefs(incoming(), schoolId, studentId) &&
+          (
+            isSchoolAdmin(schoolId) ||
+            (isSchoolParent(schoolId) && userDoc().get('childStudentId', '') == studentId)
+          );
+        allow delete: if isSuperAdmin() || isSchoolAdmin(schoolId);
       }
     }
 

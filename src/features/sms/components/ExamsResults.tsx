@@ -21,6 +21,7 @@ import {
   X,
   Building,
   AlertCircle,
+  Send,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import {
@@ -184,6 +185,7 @@ export const ExamsResults: React.FC<ExamsResultsProps> = ({
     filteredQuestionPapersForUser,
     canAccessSchoolAiContent,
     isReadOnlyImpersonation,
+    triggerResultPublishedNotifications,
   } = useSms();
 
   const [isPaperModalOpen, setIsPaperModalOpen] = useState(false);
@@ -1369,6 +1371,24 @@ export const ExamsResults: React.FC<ExamsResultsProps> = ({
                               >
                                 Report Cards →
                               </button>
+                              {ex.status === 'published' && canManageExams && !isSuperAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await triggerResultPublishedNotifications(ex.id);
+                                    if (res.queued === 0) {
+                                      showToast('Enter student marks for this exam first (or parents already notified).', 'error');
+                                    } else {
+                                      showToast(`Result alerts dispatched (${res.sent} Sent, ${res.failed} Failed).`);
+                                    }
+                                  }}
+                                  className="py-1.5 px-3 bg-[#3F1014] hover:bg-[#58181D] text-white text-xs font-bold rounded-xl transition inline-flex items-center gap-1 cursor-pointer"
+                                  title="Send SMS / WhatsApp Result Alerts to Parents"
+                                >
+                                  <Send className="w-3 h-3 text-[#FED7AA]" />
+                                  <span>Notify Parents</span>
+                                </button>
+                              )}
                               {canAccessSchoolAiContent && !isSuperAdmin && (
                                 <button
                                   type="button"

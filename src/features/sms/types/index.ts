@@ -754,5 +754,106 @@ export interface BillingPaymentRecord {
   updatedAt?: any;
 }
 
+// =============================================================================
+// Phase A - Feature 2: SMS / WhatsApp / Email Notifications System
+// Stored at:
+//   schools/{schoolId}/notificationTemplates/{templateId}
+//   schools/{schoolId}/notificationQueue/{notificationId}
+//   schools/{schoolId}/notificationSettings/config
+//   schools/{schoolId}/parentNotificationPrefs/{studentId}
+// =============================================================================
+export type NotificationTemplateType =
+  | 'absent_alert'
+  | 'fee_reminder'
+  | 'result_published'
+  | 'custom';
+
+export type NotificationChannel = 'sms' | 'whatsapp' | 'email';
+export type NotificationQueueStatus = 'Pending' | 'Sent' | 'Failed';
+export type NotificationProviderMode = 'mock' | 'twilio' | 'zong';
+export type NotificationTriggerSource =
+  | 'attendance_auto'
+  | 'fee_manual'
+  | 'fee_scheduled'
+  | 'exam_auto'
+  | 'custom_broadcast';
+
+export interface NotificationTemplate {
+  id: string;
+  schoolId: string;
+  type: NotificationTemplateType;
+  name: string;
+  bodyTemplate: string;
+  defaultChannel: NotificationChannel;
+  isEnabled: boolean;
+  autoTrigger: boolean;
+  createdAt?: string;
+  updatedAt?: any;
+}
+
+export interface SchoolNotificationSettings {
+  id: string; // 'config'
+  schoolId: string;
+  enabled: boolean;
+  providerMode: NotificationProviderMode;
+  testMode: boolean;
+  autoFeeReminderEnabled: boolean;
+  autoFeeReminderDayOfMonth?: number;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: any;
+}
+
+export interface ParentNotificationPreferences {
+  id: string; // matches studentId
+  schoolId: string;
+  studentId: string;
+  parentUid?: string;
+  parentName?: string;
+  channels: {
+    sms: boolean;
+    whatsapp: boolean;
+    email: boolean;
+  };
+  alerts: {
+    absentAlert: boolean;
+    feeReminder: boolean;
+    resultPublished: boolean;
+    announcements: boolean;
+  };
+  smsPhone?: string;
+  whatsappPhone?: string;
+  email?: string;
+  updatedAt?: any;
+}
+
+export interface NotificationQueueItem {
+  id: string;
+  schoolId: string;
+  templateId: string;
+  templateType: NotificationTemplateType;
+  triggerSource: NotificationTriggerSource;
+  channel: NotificationChannel;
+  recipientName: string;
+  recipientPhone?: string;
+  recipientEmail?: string;
+  studentId?: string;
+  studentName?: string;
+  grNumber?: string;
+  className?: string;
+  messageBody: string;
+  status: NotificationQueueStatus;
+  providerUsed?: NotificationProviderMode;
+  providerMessageId?: string;
+  errorMessage?: string;
+  attempts: number;
+  dedupeKey?: string;
+  createdByUid?: string;
+  createdByName?: string;
+  createdAt: string;
+  sentAt?: string;
+  updatedAt?: any;
+}
+
 
 

@@ -476,6 +476,11 @@ app.post('/api/payment-webhook', async (req, res) => {
   return webhookHandler(req, res);
 });
 
+app.post('/api/send-notification', async (req, res) => {
+  const { default: sendNotificationHandler } = await import('./api/send-notification');
+  return sendNotificationHandler(req, res);
+});
+
 app.post('/api/billing-checkout', async (req, res) => {
   const { default: checkoutHandler } = await import('./api/billing-checkout');
   return checkoutHandler(req, res);

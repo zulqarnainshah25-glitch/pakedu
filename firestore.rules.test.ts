@@ -905,7 +905,110 @@ export async function runFirestoreRulesTests() {
     );
     console.log('  ✅ PASS: SaaS Billing plans, verified upgrades, immutable payments & plan-tier AI rules enforced');
 
-    console.log('\n🎉 ALL 12 FIRESTORE RULES TESTS PASSED SUCCESSFULLY!\n');
+    console.log('\n--- Test 13: SMS/WhatsApp Notification Templates, Queue, Settings & Parent Preferences RBAC ---');
+    // Seed a linked Parent for school_a student std_a_1
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users', 'parent_a_uid'), {
+        uid: 'parent_a_uid',
+        email: 'parent.a@example.com',
+        fullName: 'Father of Ali',
+        role: 'parent',
+        schoolId: 'school_a',
+        childStudentId: 'std_a_1',
+        status: 'active',
+      });
+    });
+    const parentADb2 = testEnv
+      .authenticatedContext('parent_a_uid', { email: 'parent.a@example.com', email_verified: true })
+      .firestore();
+
+    // School A Admin can manage templates & notification settings
+    await assertSucceeds(
+      setDoc(doc(adminADb, 'schools', 'school_a', 'notificationTemplates', 'absent_alert'), {
+        id: 'absent_alert',
+        schoolId: 'school_a',
+        type: 'absent_alert',
+        name: 'Absent Alert',
+        bodyTemplate: 'Dear Parent, {{studentName}} was absent on {{date}}.',
+        defaultChannel: 'sms',
+        isEnabled: true,
+        autoTrigger: true,
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(adminADb, 'schools', 'school_a', 'notificationSettings', 'config'), {
+        id: 'config',
+        schoolId: 'school_a',
+        enabled: true,
+        providerMode: 'mock',
+        testMode: true,
+        autoFeeReminderEnabled: false,
+      })
+    );
+    // Teacher A can read templates and enqueue Absent Alert into notificationQueue
+    await assertSucceeds(
+      getDoc(doc(teacherADb, 'schools', 'school_a', 'notificationTemplates', 'absent_alert'))
+    );
+    await assertSucceeds(
+      setDoc(doc(teacherADb, 'schools', 'school_a', 'notificationQueue', 'notif_abs_1'), {
+        id: 'notif_abs_1',
+        schoolId: 'school_a',
+        templateId: 'absent_alert',
+        templateType: 'absent_alert',
+        triggerSource: 'attendance_auto',
+        channel: 'sms',
+        recipientName: 'Father of Ali',
+        recipientPhone: '+923001234567',
+        studentId: 'std_a_1',
+        messageBody: 'Dear Parent, Ali was absent on 2026-11-29.',
+        status: 'Pending',
+        attempts: 0,
+        createdAt: '2026-11-29T08:00:00.000Z',
+      })
+    );
+    // Teacher CANNOT edit notification templates or settings (Admin only)
+    await assertFails(
+      setDoc(doc(teacherADb, 'schools', 'school_a', 'notificationTemplates', 'absent_alert'), {
+        id: 'absent_alert',
+        schoolId: 'school_a',
+        type: 'absent_alert',
+        name: 'Tampered',
+        bodyTemplate: 'Hack',
+        defaultChannel: 'sms',
+        isEnabled: true,
+        autoTrigger: true,
+      })
+    );
+    // Linked Parent A CAN read/update ONLY their own child's parentNotificationPrefs (std_a_1)
+    await assertSucceeds(
+      setDoc(doc(parentADb2, 'schools', 'school_a', 'parentNotificationPrefs', 'std_a_1'), {
+        id: 'std_a_1',
+        schoolId: 'school_a',
+        studentId: 'std_a_1',
+        parentUid: 'parent_a_uid',
+        channels: { sms: true, whatsapp: true, email: false },
+        alerts: { absentAlert: true, feeReminder: true, resultPublished: true, announcements: false },
+        smsPhone: '0300-1234567',
+        whatsappPhone: '0300-1234567',
+      })
+    );
+    // Linked Parent CANNOT read School notificationQueue or update another student's prefs
+    await assertFails(
+      getDocs(collection(parentADb2, 'schools', 'school_a', 'notificationQueue'))
+    );
+    await assertFails(
+      setDoc(doc(parentADb2, 'schools', 'school_a', 'parentNotificationPrefs', 'std_other_999'), {
+        id: 'std_other_999',
+        schoolId: 'school_a',
+        studentId: 'std_other_999',
+        channels: { sms: true, whatsapp: false, email: false },
+        alerts: { absentAlert: true, feeReminder: true, resultPublished: true, announcements: true },
+      })
+    );
+    console.log('  ✅ PASS: SMS/WhatsApp notification templates, queue, settings & parent preferences RBAC enforced');
+
+    console.log('\n🎉 ALL 13 FIRESTORE RULES TESTS PASSED SUCCESSFULLY!\n');
   } finally {
     if (testEnv) {
       await testEnv.cleanup();

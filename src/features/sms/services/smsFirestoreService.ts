@@ -55,6 +55,10 @@ import {
   SubscriptionPlan,
   SchoolSubscription,
   BillingPaymentRecord,
+  NotificationTemplate,
+  SchoolNotificationSettings,
+  ParentNotificationPreferences,
+  NotificationQueueItem,
 } from '../types';
 import type { SyllabusPreset } from '../../../data/syllabusPresets';
 
@@ -3144,4 +3148,187 @@ export async function fetchAllSchoolsBillingDataFromFirestore(schoolIds: string[
 
   payments.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   return { subscriptions, payments };
+}
+
+// =========================================================================
+// Phase A - Feature 2: SMS / WhatsApp Notification Templates, Queue, Settings & Parent Prefs
+// =========================================================================
+
+export async function fetchNotificationTemplatesFromFirestore(
+  schoolId: string
+): Promise<NotificationTemplate[]> {
+  if (!schoolId) return [];
+  const path = `schools/${schoolId}/notificationTemplates`;
+  try {
+    const snap = await getDocs(collection(db, 'schools', schoolId, 'notificationTemplates'));
+    return snap.docs.map(
+      (d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as NotificationTemplate
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchNotificationTemplates', path);
+  }
+}
+
+export async function saveNotificationTemplateToFirestore(
+  schoolId: string,
+  template: NotificationTemplate
+): Promise<void> {
+  if (!schoolId || !template.id) return;
+  const path = `schools/${schoolId}/notificationTemplates/${template.id}`;
+  const nowIso = new Date().toISOString();
+  const payload: NotificationTemplate = {
+    ...template,
+    schoolId,
+    createdAt: template.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+  await runOnlineFirestoreWrite('saveNotificationTemplate', path, () =>
+    setDoc(
+      doc(db, 'schools', schoolId, 'notificationTemplates', template.id),
+      sanitizeFirestoreData(payload),
+      { merge: true }
+    )
+  );
+}
+
+export async function deleteNotificationTemplateFromFirestore(
+  schoolId: string,
+  templateId: string
+): Promise<void> {
+  if (!schoolId || !templateId) return;
+  const path = `schools/${schoolId}/notificationTemplates/${templateId}`;
+  await runOnlineFirestoreWrite('deleteNotificationTemplate', path, () =>
+    deleteDoc(doc(db, 'schools', schoolId, 'notificationTemplates', templateId))
+  );
+}
+
+export async function fetchNotificationSettingsFromFirestore(
+  schoolId: string
+): Promise<SchoolNotificationSettings | null> {
+  if (!schoolId) return null;
+  const path = `schools/${schoolId}/notificationSettings/config`;
+  try {
+    const snap = await getDoc(doc(db, 'schools', schoolId, 'notificationSettings', 'config'));
+    if (!snap.exists()) return null;
+    return normalizeTimestamps({
+      id: snap.id,
+      ...(snap.data() as any),
+    }) as SchoolNotificationSettings;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchNotificationSettings', path);
+  }
+}
+
+export async function saveNotificationSettingsToFirestore(
+  schoolId: string,
+  settings: SchoolNotificationSettings
+): Promise<void> {
+  if (!schoolId) return;
+  const path = `schools/${schoolId}/notificationSettings/config`;
+  const payload: SchoolNotificationSettings = {
+    ...settings,
+    id: 'config',
+    schoolId,
+    updatedAt: new Date().toISOString(),
+  };
+  await runOnlineFirestoreWrite('saveNotificationSettings', path, () =>
+    setDoc(
+      doc(db, 'schools', schoolId, 'notificationSettings', 'config'),
+      sanitizeFirestoreData(payload),
+      { merge: true }
+    )
+  );
+}
+
+export async function fetchNotificationQueueFromFirestore(
+  schoolId: string
+): Promise<NotificationQueueItem[]> {
+  if (!schoolId) return [];
+  const path = `schools/${schoolId}/notificationQueue`;
+  try {
+    const snap = await getDocs(collection(db, 'schools', schoolId, 'notificationQueue'));
+    return snap.docs
+      .map(
+        (d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as NotificationQueueItem
+      )
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchNotificationQueue', path);
+  }
+}
+
+export async function saveNotificationQueueItemToFirestore(
+  schoolId: string,
+  item: NotificationQueueItem
+): Promise<void> {
+  if (!schoolId || !item.id) return;
+  const path = `schools/${schoolId}/notificationQueue/${item.id}`;
+  const nowIso = new Date().toISOString();
+  const payload: NotificationQueueItem = {
+    ...item,
+    schoolId,
+    createdAt: item.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+  await runOnlineFirestoreWrite('saveNotificationQueueItem', path, () =>
+    setDoc(
+      doc(db, 'schools', schoolId, 'notificationQueue', item.id),
+      sanitizeFirestoreData(payload),
+      { merge: true }
+    )
+  );
+}
+
+export async function fetchAllParentNotificationPrefsFromFirestore(
+  schoolId: string
+): Promise<ParentNotificationPreferences[]> {
+  if (!schoolId) return [];
+  const path = `schools/${schoolId}/parentNotificationPrefs`;
+  try {
+    const snap = await getDocs(collection(db, 'schools', schoolId, 'parentNotificationPrefs'));
+    return snap.docs.map(
+      (d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as ParentNotificationPreferences
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchAllParentNotificationPrefs', path);
+  }
+}
+
+export async function fetchSingleParentNotificationPrefsFromFirestore(
+  schoolId: string,
+  studentId: string
+): Promise<ParentNotificationPreferences | null> {
+  if (!schoolId || !studentId) return null;
+  const path = `schools/${schoolId}/parentNotificationPrefs/${studentId}`;
+  try {
+    const snap = await getDoc(doc(db, 'schools', schoolId, 'parentNotificationPrefs', studentId));
+    if (!snap.exists()) return null;
+    return normalizeTimestamps({
+      id: snap.id,
+      ...(snap.data() as any),
+    }) as ParentNotificationPreferences;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchSingleParentNotificationPrefs', path);
+  }
+}
+
+export async function saveParentNotificationPrefsToFirestore(
+  schoolId: string,
+  prefs: ParentNotificationPreferences
+): Promise<void> {
+  if (!schoolId || !prefs.studentId) return;
+  const path = `schools/${schoolId}/parentNotificationPrefs/${prefs.studentId}`;
+  const payload: ParentNotificationPreferences = {
+    ...prefs,
+    id: prefs.studentId,
+    schoolId,
+    updatedAt: new Date().toISOString(),
+  };
+  await runOnlineFirestoreWrite('saveParentNotificationPrefs', path, () =>
+    setDoc(
+      doc(db, 'schools', schoolId, 'parentNotificationPrefs', prefs.studentId),
+      sanitizeFirestoreData(payload),
+      { merge: true }
+    )
+  );
 }

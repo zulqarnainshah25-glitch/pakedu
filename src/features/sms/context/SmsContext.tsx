@@ -35,7 +35,29 @@ import {
   BillingFeatureKey,
   PaymentGatewayProvider,
   PlanDuration,
+  NotificationTemplate,
+  SchoolNotificationSettings,
+  ParentNotificationPreferences,
+  NotificationQueueItem,
+  NotificationChannel,
+  NotificationTemplateType,
+  NotificationTriggerSource,
 } from '../types';
+import {
+  buildDefaultNotificationTemplates,
+  buildDefaultNotificationSettings,
+  mergeWithDefaultNotificationTemplates,
+  renderNotificationTemplate,
+  resolveChannelsAndContactsForParent,
+  buildDefaultParentNotificationPreferences,
+} from '../utils/notificationHelpers';
+import {
+  computeStudentExamResult,
+} from '../utils/examCalculations';
+import {
+  calculateStudentDiscount,
+  getExpectedClassMonthlyFee,
+} from '../utils/feeCalculations';
 import {
   mergeWithDefaultPlans,
   createTrialSubscriptionForSchool,
@@ -172,6 +194,16 @@ import {
   fetchSchoolBillingPaymentsFromFirestore,
   saveSchoolBillingPaymentToFirestore,
   fetchAllSchoolsBillingDataFromFirestore,
+  fetchNotificationTemplatesFromFirestore,
+  saveNotificationTemplateToFirestore,
+  deleteNotificationTemplateFromFirestore,
+  fetchNotificationSettingsFromFirestore,
+  saveNotificationSettingsToFirestore,
+  fetchNotificationQueueFromFirestore,
+  saveNotificationQueueItemToFirestore,
+  fetchAllParentNotificationPrefsFromFirestore,
+  fetchSingleParentNotificationPrefsFromFirestore,
+  saveParentNotificationPrefsToFirestore,
 } from '../services/smsFirestoreService';
 import {
   ApprovedSchoolEmployee,
@@ -200,6 +232,7 @@ import { OfflineSyncCenterModal } from '../components/OfflineSyncCenterModal';
 import { UpgradeRequiredModal } from '../components/UpgradeRequiredModal';
 import { BillingCheckoutModal } from '../components/BillingCheckoutModal';
 import { useAuth } from '../../../context/AuthContext';
+import { auth } from '../../../firebase';
 import { hasAdminCapabilities } from '../../../utils/smartRouting';
 
 export interface SyncErrorInfo {
@@ -544,6 +577,35 @@ interface SmsContextType {
   }) => Promise<boolean>;
   loadAllSchoolsBillingData: () => Promise<void>;
 
+  // Phase A - Feature 2: SMS / WhatsApp Notification System
+  notificationTemplates: NotificationTemplate[];
+  notificationSettings: SchoolNotificationSettings;
+  notificationQueue: NotificationQueueItem[];
+  parentNotificationPrefsByStudent: Record<string, ParentNotificationPreferences>;
+  ownParentNotificationPrefs: ParentNotificationPreferences | null;
+  saveNotificationTemplate: (template: NotificationTemplate) => Promise<boolean>;
+  deleteNotificationTemplate: (templateId: string) => Promise<boolean>;
+  saveNotificationSettings: (settings: SchoolNotificationSettings) => Promise<boolean>;
+  saveParentNotificationPreferences: (prefs: ParentNotificationPreferences) => Promise<boolean>;
+  sendCustomOrBulkNotifications: (params: {
+    templateType: NotificationTemplateType;
+    customMessage?: string;
+    studentIds: string[];
+    channelOverride?: NotificationChannel;
+    triggerSource?: NotificationTriggerSource;
+    variablesByStudentId?: Record<string, Record<string, string | number | undefined>>;
+    dedupeKeyPrefix?: string;
+    simulateFailure?: boolean;
+  }) => Promise<{ queued: number; sent: number; failed: number }>;
+  sendFeeRemindersToDefaulters: (
+    defaulters: Array<{ student: Student; expectedFee: number }>,
+    monthLabel: string
+  ) => Promise<{ queued: number; sent: number; failed: number }>;
+  triggerResultPublishedNotifications: (
+    examId: string
+  ) => Promise<{ queued: number; sent: number; failed: number }>;
+  retryFailedNotification: (notificationId: string) => Promise<boolean>;
+
   // Stats
   stats: {
     totalStudents: number;
@@ -580,6 +642,10 @@ const SMS_SCHOOL_QUESTION_PAPERS_STORAGE_KEY = 'pakedu_sms_school_question_paper
 const SMS_PLANS_STORAGE_KEY = 'pakedu_sms_subscription_plans_v1';
 const SMS_SUBSCRIPTIONS_STORAGE_KEY = 'pakedu_sms_school_subscriptions_v1';
 const SMS_BILLING_PAYMENTS_STORAGE_KEY = 'pakedu_sms_billing_payments_v1';
+const SMS_NOTIFICATION_TEMPLATES_STORAGE_KEY = 'pakedu_sms_notif_templates_v1';
+const SMS_NOTIFICATION_SETTINGS_STORAGE_KEY = 'pakedu_sms_notif_settings_v1';
+const SMS_NOTIFICATION_QUEUE_STORAGE_KEY = 'pakedu_sms_notif_queue_v1';
+const SMS_PARENT_NOTIF_PREFS_STORAGE_KEY = 'pakedu_sms_parent_notif_prefs_v1';
 
 const SmsContext = createContext<SmsContextType | undefined>(undefined);
 
@@ -1606,6 +1672,10 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSchoolQuestionPapers([]);
       setSchoolSubscriptionsBySchool({});
       setBillingPayments([]);
+      setNotificationTemplates(buildDefaultNotificationTemplates(''));
+      setNotificationSettings(buildDefaultNotificationSettings(''));
+      setNotificationQueue([]);
+      setParentNotificationPrefsByStudent({});
     }
     setUpgradeModalState({ isOpen: false, featureName: '', reason: '', requiredPlanName: 'Pro' });
     setCheckoutModalState({ isOpen: false });
@@ -2799,6 +2869,614 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ]
   );
 
+  // =========================================================================
+  // Phase A - Feature 2: SMS / WhatsApp Notification State, Queue & Auto-Triggers
+  // =========================================================================
+  const [notificationTemplates, setNotificationTemplates] = useState<NotificationTemplate[]>(() => {
+    try {
+      const saved = localStorage.getItem(SMS_NOTIFICATION_TEMPLATES_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeWithDefaultNotificationTemplates('', parsed);
+        }
+      }
+    } catch {}
+    return buildDefaultNotificationTemplates('');
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SMS_NOTIFICATION_TEMPLATES_STORAGE_KEY,
+        JSON.stringify(notificationTemplates)
+      );
+    } catch {}
+  }, [notificationTemplates]);
+
+  const [notificationSettings, setNotificationSettings] = useState<SchoolNotificationSettings>(
+    () => {
+      try {
+        const saved = localStorage.getItem(SMS_NOTIFICATION_SETTINGS_STORAGE_KEY);
+        if (saved) return JSON.parse(saved) as SchoolNotificationSettings;
+      } catch {}
+      return buildDefaultNotificationSettings('');
+    }
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SMS_NOTIFICATION_SETTINGS_STORAGE_KEY,
+        JSON.stringify(notificationSettings)
+      );
+    } catch {}
+  }, [notificationSettings]);
+
+  const [notificationQueue, setNotificationQueue] = useState<NotificationQueueItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(SMS_NOTIFICATION_QUEUE_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const notificationQueueRef = useRef<NotificationQueueItem[]>(notificationQueue);
+  useEffect(() => {
+    notificationQueueRef.current = notificationQueue;
+    try {
+      localStorage.setItem(SMS_NOTIFICATION_QUEUE_STORAGE_KEY, JSON.stringify(notificationQueue));
+    } catch {}
+  }, [notificationQueue]);
+
+  const [parentNotificationPrefsByStudent, setParentNotificationPrefsByStudent] = useState<
+    Record<string, ParentNotificationPreferences>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(SMS_PARENT_NOTIF_PREFS_STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {};
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SMS_PARENT_NOTIF_PREFS_STORAGE_KEY,
+        JSON.stringify(parentNotificationPrefsByStudent)
+      );
+    } catch {}
+  }, [parentNotificationPrefsByStudent]);
+
+  const ownParentNotificationPrefs = useMemo<ParentNotificationPreferences | null>(() => {
+    const childId = currentUserProfile?.childStudentId;
+    if (!childId) return null;
+    if (parentNotificationPrefsByStudent[childId]) {
+      return parentNotificationPrefsByStudent[childId];
+    }
+    const childStudent = students.find((s) => s.id === childId);
+    if (!childStudent) return null;
+    return buildDefaultParentNotificationPreferences({
+      schoolId: activeSchool.id,
+      student: childStudent,
+      parentProfile: currentUserProfile,
+    });
+  }, [
+    currentUserProfile,
+    parentNotificationPrefsByStudent,
+    students,
+    activeSchool.id,
+  ]);
+
+  const saveNotificationTemplate = useCallback(
+    async (template: NotificationTemplate): Promise<boolean> => {
+      if (blockSchoolMutation('saveNotificationTemplate')) return false;
+      const targetSchoolId = activeSchool.id || 'default_school';
+      const nowIso = new Date().toISOString();
+      const fullTemplate: NotificationTemplate = {
+        ...template,
+        schoolId: targetSchoolId,
+        createdAt: template.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      setNotificationTemplates((prev) =>
+        mergeWithDefaultNotificationTemplates(targetSchoolId, [
+          ...prev.filter((t) => t.id !== fullTemplate.id),
+          fullTemplate,
+        ])
+      );
+      if (!demoMode && activeSchool.id) {
+        return await performSync('saveNotificationTemplate', () =>
+          saveNotificationTemplateToFirestore(activeSchool.id, fullTemplate)
+        );
+      }
+      return true;
+    },
+    [activeSchool.id, demoMode]
+  );
+
+  const deleteNotificationTemplate = useCallback(
+    async (templateId: string): Promise<boolean> => {
+      if (blockSchoolMutation('deleteNotificationTemplate')) return false;
+      setNotificationTemplates((prev) => prev.filter((t) => t.id !== templateId));
+      if (!demoMode && activeSchool.id) {
+        return await performSync('deleteNotificationTemplate', () =>
+          deleteNotificationTemplateFromFirestore(activeSchool.id, templateId)
+        );
+      }
+      return true;
+    },
+    [activeSchool.id, demoMode]
+  );
+
+  const saveNotificationSettings = useCallback(
+    async (settings: SchoolNotificationSettings): Promise<boolean> => {
+      if (blockSchoolMutation('saveNotificationSettings')) return false;
+      const targetSchoolId = activeSchool.id || 'default_school';
+      const fullSettings: SchoolNotificationSettings = {
+        ...settings,
+        id: 'config',
+        schoolId: targetSchoolId,
+        updatedByUid: currentUserProfile?.uid || authUserUid || undefined,
+        updatedByName: currentUserProfile?.fullName || undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      setNotificationSettings(fullSettings);
+      if (!demoMode && activeSchool.id) {
+        return await performSync('saveNotificationSettings', () =>
+          saveNotificationSettingsToFirestore(activeSchool.id, fullSettings)
+        );
+      }
+      return true;
+    },
+    [activeSchool.id, currentUserProfile?.uid, currentUserProfile?.fullName, authUserUid, demoMode]
+  );
+
+  const saveParentNotificationPreferences = useCallback(
+    async (prefs: ParentNotificationPreferences): Promise<boolean> => {
+      if (isSuperAdmin || isImpersonating) return false;
+      const targetSchoolId = prefs.schoolId || activeSchool.id;
+      if (!targetSchoolId || !prefs.studentId) return false;
+      const fullPrefs: ParentNotificationPreferences = {
+        ...prefs,
+        id: prefs.studentId,
+        schoolId: targetSchoolId,
+        updatedAt: new Date().toISOString(),
+      };
+      setParentNotificationPrefsByStudent((prev) => ({
+        ...prev,
+        [prefs.studentId]: fullPrefs,
+      }));
+      if (!demoMode) {
+        return await performSync('saveParentNotificationPreferences', () =>
+          saveParentNotificationPrefsToFirestore(targetSchoolId, fullPrefs)
+        );
+      }
+      return true;
+    },
+    [isSuperAdmin, isImpersonating, activeSchool.id, demoMode]
+  );
+
+  const dispatchQueueBatch = useCallback(
+    async (
+      itemsToDispatch: NotificationQueueItem[],
+      options?: { simulateFailure?: boolean }
+    ): Promise<{ sent: number; failed: number }> => {
+      if (itemsToDispatch.length === 0) return { sent: 0, failed: 0 };
+      const targetSchoolId = itemsToDispatch[0].schoolId;
+      const isMockOrTest =
+        notificationSettings.testMode ||
+        notificationSettings.providerMode === 'mock' ||
+        demoMode;
+
+      // Enforce live carrier billing gate when live Twilio / Zong delivery is requested
+      if (!isMockOrTest && !activeSchoolPlanAccess.canUseSmsNotifications) {
+        const failedUpdated = itemsToDispatch.map((item) => ({
+          ...item,
+          status: 'Failed' as const,
+          attempts: item.attempts + 1,
+          errorMessage: 'Pro or Enterprise subscription required for live carrier SMS/WhatsApp delivery.',
+          updatedAt: new Date().toISOString(),
+        }));
+        const failedIds = new Set(failedUpdated.map((f) => f.id));
+        setNotificationQueue((prev) =>
+          prev.map((q) => (failedIds.has(q.id) ? failedUpdated.find((f) => f.id === q.id)! : q))
+        );
+        if (!demoMode && targetSchoolId && !isDeviceOffline()) {
+          await Promise.allSettled(
+            failedUpdated.map((item) => saveNotificationQueueItemToFirestore(targetSchoolId, item))
+          );
+        }
+        return { sent: 0, failed: failedUpdated.length };
+      }
+
+      try {
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+        if (idToken && !isDeviceOffline()) {
+          const resp = await fetch('/api/send-notification', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              schoolId: targetSchoolId,
+              providerMode: notificationSettings.providerMode,
+              testMode: isMockOrTest,
+              simulateFailure: Boolean(options?.simulateFailure),
+              items: itemsToDispatch.map((item) => ({
+                schoolId: item.schoolId,
+                notificationId: item.id,
+                channel: item.channel,
+                recipientName: item.recipientName,
+                recipientPhone: item.recipientPhone,
+                recipientEmail: item.recipientEmail,
+                messageBody: item.messageBody,
+              })),
+            }),
+          });
+
+          const data = await resp.json().catch(() => null);
+          if (resp.ok && Array.isArray(data?.results)) {
+            const byId = new Map<string, any>(
+              data.results.map((r: any) => [String(r.notificationId), r])
+            );
+            const nowIso = new Date().toISOString();
+            const updatedItems = itemsToDispatch.map((item) => {
+              const r = byId.get(item.id);
+              return {
+                ...item,
+                status: (r?.status === 'Sent' ? 'Sent' : 'Failed') as 'Sent' | 'Failed',
+                providerUsed: r?.providerUsed || notificationSettings.providerMode,
+                providerMessageId: r?.providerMessageId,
+                errorMessage: r?.errorMessage,
+                sentAt: r?.sentAt,
+                attempts: item.attempts + 1,
+                updatedAt: nowIso,
+              };
+            });
+            const updatedIds = new Set(updatedItems.map((u) => u.id));
+            setNotificationQueue((prev) =>
+              prev.map((q) => (updatedIds.has(q.id) ? updatedItems.find((u) => u.id === q.id)! : q))
+            );
+            if (!demoMode && targetSchoolId && targetSchoolId !== 'sch_seld_khi_01') {
+              await Promise.allSettled(
+                updatedItems.map((u) => saveNotificationQueueItemToFirestore(targetSchoolId, u))
+              );
+            }
+            return {
+              sent: updatedItems.filter((u) => u.status === 'Sent').length,
+              failed: updatedItems.filter((u) => u.status === 'Failed').length,
+            };
+          }
+        }
+      } catch (err) {
+        console.warn('[Notifications] Server dispatch fallback to TEST_MODE mock:', err);
+      }
+
+      // Console mock fallback when offline/demo or local without serverless auth token
+      const nowIso = new Date().toISOString();
+      const simulatedItems = itemsToDispatch.map((item) => {
+        if (options?.simulateFailure) {
+          return {
+            ...item,
+            status: 'Failed' as const,
+            providerUsed: 'mock' as const,
+            errorMessage: 'Simulated delivery failure (TEST_MODE)',
+            attempts: item.attempts + 1,
+            updatedAt: nowIso,
+          };
+        }
+        console.info(
+          `[TEST_MODE MOCK PROVIDER] channel=${item.channel.toUpperCase()} to=${item.recipientPhone || item.recipientEmail || 'N/A'} (${item.recipientName}) :: "${item.messageBody}"`
+        );
+        return {
+          ...item,
+          status: 'Sent' as const,
+          providerUsed: 'mock' as const,
+          providerMessageId: `mock_${item.channel}_${Date.now().toString(36)}`,
+          sentAt: nowIso,
+          attempts: item.attempts + 1,
+          updatedAt: nowIso,
+        };
+      });
+      const simIds = new Set(simulatedItems.map((s) => s.id));
+      setNotificationQueue((prev) =>
+        prev.map((q) => (simIds.has(q.id) ? simulatedItems.find((s) => s.id === q.id)! : q))
+      );
+      if (!demoMode && targetSchoolId && targetSchoolId !== 'sch_seld_khi_01' && !isDeviceOffline()) {
+        await Promise.allSettled(
+          simulatedItems.map((s) => saveNotificationQueueItemToFirestore(targetSchoolId, s))
+        );
+      }
+      return {
+        sent: simulatedItems.filter((s) => s.status === 'Sent').length,
+        failed: simulatedItems.filter((s) => s.status === 'Failed').length,
+      };
+    },
+    [
+      notificationSettings.testMode,
+      notificationSettings.providerMode,
+      demoMode,
+      activeSchoolPlanAccess.canUseSmsNotifications,
+    ]
+  );
+
+  const sendCustomOrBulkNotifications = useCallback(
+    async (params: {
+      templateType: NotificationTemplateType;
+      customMessage?: string;
+      studentIds: string[];
+      channelOverride?: NotificationChannel;
+      triggerSource?: NotificationTriggerSource;
+      variablesByStudentId?: Record<string, Record<string, string | number | undefined>>;
+      dedupeKeyPrefix?: string;
+      simulateFailure?: boolean;
+    }): Promise<{ queued: number; sent: number; failed: number }> => {
+      if (isSuperAdmin || isImpersonating || !activeSchool.id) {
+        return { queued: 0, sent: 0, failed: 0 };
+      }
+      const isMockOrTest =
+        notificationSettings.testMode || notificationSettings.providerMode === 'mock' || demoMode;
+      const isManualTrigger =
+        params.triggerSource === 'fee_manual' || params.triggerSource === 'custom_broadcast';
+      if (isManualTrigger && !isMockOrTest) {
+        if (!ensureFeatureAllowed('sms_notifications', 'SMS & WhatsApp Notifications')) {
+          return { queued: 0, sent: 0, failed: 0 };
+        }
+      }
+
+      const tpl =
+        notificationTemplates.find((t) => t.type === params.templateType) ||
+        buildDefaultNotificationTemplates(activeSchool.id).find(
+          (t) => t.type === params.templateType
+        )!;
+      if (!tpl || !tpl.isEnabled) {
+        return { queued: 0, sent: 0, failed: 0 };
+      }
+
+      const nowIso = new Date().toISOString();
+      const newItems: NotificationQueueItem[] = [];
+
+      for (const sid of params.studentIds) {
+        const student = students.find((s) => s.id === sid);
+        if (!student) continue;
+        const pref = parentNotificationPrefsByStudent[student.id];
+        const targets = params.channelOverride
+          ? [
+              {
+                channel: params.channelOverride,
+                phone: pref?.whatsappPhone || pref?.smsPhone || student.guardianPhone,
+                email: pref?.email || student.parentEmail,
+              },
+            ]
+          : resolveChannelsAndContactsForParent({
+              templateType: params.templateType,
+              defaultChannel: tpl.defaultChannel,
+              student,
+              preference: pref,
+            });
+
+        const studentVars = {
+          studentName: student.fullName,
+          className: `${student.grade}${student.section ? ` - ${student.section}` : ''}`,
+          schoolName: activeSchool.name,
+          customMessage: params.customMessage || '',
+          ...(params.variablesByStudentId?.[student.id] || {}),
+        };
+        const renderedBody =
+          params.templateType === 'custom' && params.customMessage
+            ? renderNotificationTemplate(tpl.bodyTemplate, studentVars)
+            : renderNotificationTemplate(tpl.bodyTemplate, studentVars);
+
+        targets.forEach((target) => {
+          const dedupeKey = params.dedupeKeyPrefix
+            ? `${params.dedupeKeyPrefix}:${student.id}:${target.channel}`
+            : undefined;
+          if (
+            dedupeKey &&
+            notificationQueueRef.current.some(
+              (existing) =>
+                existing.dedupeKey === dedupeKey && existing.status !== 'Failed'
+            )
+          ) {
+            return;
+          }
+          const notifId = `notif_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+          newItems.push({
+            id: notifId,
+            schoolId: activeSchool.id,
+            templateId: tpl.id,
+            templateType: params.templateType,
+            triggerSource: params.triggerSource || 'custom_broadcast',
+            channel: target.channel,
+            recipientName: pref?.parentName || student.fatherName || 'Parent / Guardian',
+            recipientPhone: target.phone,
+            recipientEmail: target.email,
+            studentId: student.id,
+            studentName: student.fullName,
+            grNumber: student.grNumber,
+            className: `${student.grade}${student.section ? ` - ${student.section}` : ''}`,
+            messageBody: renderedBody,
+            status: 'Pending',
+            attempts: 0,
+            dedupeKey,
+            createdByUid: currentUserProfile?.uid || authUserUid || undefined,
+            createdByName: currentUserProfile?.fullName || undefined,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        });
+      }
+
+      if (newItems.length === 0) return { queued: 0, sent: 0, failed: 0 };
+
+      setNotificationQueue((prev) => [...newItems, ...prev]);
+      if (!demoMode && activeSchool.id !== 'sch_seld_khi_01' && !isDeviceOffline()) {
+        await Promise.allSettled(
+          newItems.map((item) => saveNotificationQueueItemToFirestore(activeSchool.id, item))
+        );
+      }
+
+      const dispatchResult = await dispatchQueueBatch(newItems, {
+        simulateFailure: params.simulateFailure,
+      });
+
+      return {
+        queued: newItems.length,
+        sent: dispatchResult.sent,
+        failed: dispatchResult.failed,
+      };
+    },
+    [
+      isSuperAdmin,
+      isImpersonating,
+      activeSchool.id,
+      activeSchool.name,
+      notificationSettings.testMode,
+      notificationSettings.providerMode,
+      demoMode,
+      ensureFeatureAllowed,
+      notificationTemplates,
+      students,
+      parentNotificationPrefsByStudent,
+      currentUserProfile?.uid,
+      currentUserProfile?.fullName,
+      authUserUid,
+      dispatchQueueBatch,
+    ]
+  );
+
+  const sendFeeRemindersToDefaulters = useCallback(
+    async (
+      defaulters: Array<{ student: Student; expectedFee: number }>,
+      monthLabel: string
+    ): Promise<{ queued: number; sent: number; failed: number }> => {
+      const varsByStudent: Record<string, Record<string, string | number>> = {};
+      defaulters.forEach((d) => {
+        varsByStudent[d.student.id] = {
+          amountDue: (d.expectedFee || 0).toLocaleString(),
+          month: monthLabel,
+        };
+      });
+      return sendCustomOrBulkNotifications({
+        templateType: 'fee_reminder',
+        studentIds: defaulters.map((d) => d.student.id),
+        triggerSource: 'fee_manual',
+        variablesByStudentId: varsByStudent,
+      });
+    },
+    [sendCustomOrBulkNotifications]
+  );
+
+  const triggerResultPublishedNotifications = useCallback(
+    async (examId: string): Promise<{ queued: number; sent: number; failed: number }> => {
+      const exam = exams.find((e) => e.id === examId);
+      if (!exam) return { queued: 0, sent: 0, failed: 0 };
+      const marksForExam = examMarks.filter((m) => m.examId === examId);
+      if (marksForExam.length === 0) return { queued: 0, sent: 0, failed: 0 };
+
+      const varsByStudent: Record<string, Record<string, string | number>> = {};
+      const studentIds: string[] = [];
+      marksForExam.forEach((m) => {
+        const computed = computeStudentExamResult(exam, m.subjectMarks || {}, m.absentSubjects);
+        studentIds.push(m.studentId);
+        varsByStudent[m.studentId] = {
+          examTitle: exam.title,
+          percentage: computed.percentage,
+          grade: computed.overallGrade,
+          resultStatus: computed.resultStatus,
+        };
+      });
+
+      return sendCustomOrBulkNotifications({
+        templateType: 'result_published',
+        studentIds,
+        triggerSource: 'exam_auto',
+        variablesByStudentId: varsByStudent,
+        dedupeKeyPrefix: `result:${exam.id}`,
+      });
+    },
+    [exams, examMarks, sendCustomOrBulkNotifications]
+  );
+
+  const retryFailedNotification = useCallback(
+    async (notificationId: string): Promise<boolean> => {
+      const item = notificationQueueRef.current.find((q) => q.id === notificationId);
+      if (!item) return false;
+      const result = await dispatchQueueBatch([item]);
+      return result.sent > 0;
+    },
+    [dispatchQueueBatch]
+  );
+
+  // Scheduled Automatic Monthly Fee Defaulter Reminder Trigger (idempotent per month/student)
+  const scheduledFeeTriggeredMonthRef = useRef<string | null>(null);
+  useEffect(() => {
+    const isAdminUser = userRole === 'admin' || userRole === 'principal';
+    if (!isAdminUser || isSuperAdmin || isImpersonating) return;
+    if (!activeSchool.id || activeSchool.id === 'sch_seld_khi_01') return;
+    if (!notificationSettings.enabled || !notificationSettings.autoFeeReminderEnabled) return;
+
+    const now = new Date();
+    const targetDay = notificationSettings.autoFeeReminderDayOfMonth || 10;
+    if (now.getDate() < targetDay) return;
+
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    if (scheduledFeeTriggeredMonthRef.current === `${activeSchool.id}:${monthKey}`) return;
+    if (students.length === 0 || feeStructures.length === 0) return;
+
+    scheduledFeeTriggeredMonthRef.current = `${activeSchool.id}:${monthKey}`;
+    const unpaidDefaulters = students
+      .filter((s) => s.status === 'active')
+      .map((student) => {
+        const feeCalc = getExpectedClassMonthlyFee(student.classId, feeStructures);
+        const discountCalc = calculateStudentDiscount(
+          student,
+          feeCalc.grossMonthlyFee,
+          feeConcessions
+        );
+        const expected = Math.max(0, feeCalc.grossMonthlyFee - discountCalc.discountAmount);
+        const paid = feePayments.some(
+          (p) => p.studentId === student.id && p.month === monthKey && p.status === 'paid'
+        );
+        return { student, expectedFee: expected, paid };
+      })
+      .filter((row) => !row.paid && row.expectedFee > 0);
+
+    if (unpaidDefaulters.length > 0) {
+      const varsByStudent: Record<string, Record<string, string | number>> = {};
+      unpaidDefaulters.forEach((d) => {
+        varsByStudent[d.student.id] = {
+          amountDue: d.expectedFee.toLocaleString(),
+          month: monthKey,
+        };
+      });
+      void sendCustomOrBulkNotifications({
+        templateType: 'fee_reminder',
+        studentIds: unpaidDefaulters.map((d) => d.student.id),
+        triggerSource: 'fee_scheduled',
+        variablesByStudentId: varsByStudent,
+        dedupeKeyPrefix: `fee_auto:${monthKey}`,
+      });
+    }
+  }, [
+    userRole,
+    isSuperAdmin,
+    isImpersonating,
+    activeSchool.id,
+    notificationSettings.enabled,
+    notificationSettings.autoFeeReminderEnabled,
+    notificationSettings.autoFeeReminderDayOfMonth,
+    students,
+    feeStructures,
+    feePayments,
+    feeConcessions,
+    sendCustomOrBulkNotifications,
+  ]);
+
   // Sync Schools Directory & Registration Requests on mount / auth state / mode change
   useEffect(() => {
     if (demoMode || isDeviceOffline()) return;
@@ -3052,6 +3730,20 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPayslips([]);
       setSchoolLessonPlans([]);
       setSchoolQuestionPapers([]);
+      setNotificationQueue([]);
+
+      if (isParentSession && scopedStudentId) {
+        fetchSingleParentNotificationPrefsFromFirestore(schoolId, scopedStudentId)
+          .then((pref) => {
+            if (!cancelled && pref) {
+              setParentNotificationPrefsByStudent((prev) => ({
+                ...prev,
+                [scopedStudentId]: pref,
+              }));
+            }
+          })
+          .catch(() => {});
+      }
 
       return () => {
         cancelled = true;
@@ -3413,6 +4105,41 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })
         .catch((err) => console.warn('[Firestore] Notice: Billing payments fetch error:', err));
     }
+
+    // 15. Sync Notification Templates, Settings, Queue & Parent Preferences
+    fetchNotificationTemplatesFromFirestore(schoolId)
+      .then((remoteTemplates) => {
+        if (!cancelled) {
+          setNotificationTemplates(mergeWithDefaultNotificationTemplates(schoolId, remoteTemplates));
+        }
+      })
+      .catch((err) => console.warn('[Firestore] Notice: Notification templates fetch error:', err));
+
+    fetchNotificationSettingsFromFirestore(schoolId)
+      .then((remoteNotifSettings) => {
+        if (!cancelled) {
+          setNotificationSettings(remoteNotifSettings || buildDefaultNotificationSettings(schoolId));
+        }
+      })
+      .catch((err) => console.warn('[Firestore] Notice: Notification settings fetch error:', err));
+
+    fetchNotificationQueueFromFirestore(schoolId)
+      .then((remoteQueue) => {
+        if (!cancelled) setNotificationQueue(remoteQueue || []);
+      })
+      .catch((err) => console.warn('[Firestore] Notice: Notification queue fetch error:', err));
+
+    fetchAllParentNotificationPrefsFromFirestore(schoolId)
+      .then((remotePrefs) => {
+        if (!cancelled && Array.isArray(remotePrefs)) {
+          const nextMap: Record<string, ParentNotificationPreferences> = {};
+          remotePrefs.forEach((p) => {
+            if (p.studentId) nextMap[p.studentId] = p;
+          });
+          setParentNotificationPrefsByStudent(nextMap);
+        }
+      })
+      .catch((err) => console.warn('[Firestore] Notice: Parent notification prefs fetch error:', err));
 
     return () => {
       cancelled = true;
@@ -4485,6 +5212,34 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ]
       );
     }
+
+    // Automatic Absent Alert Trigger (idempotent per attendance date + student + channel)
+    const absentTemplate = notificationTemplates.find((t) => t.type === 'absent_alert');
+    if (
+      notificationSettings.enabled &&
+      absentTemplate?.isEnabled &&
+      absentTemplate?.autoTrigger
+    ) {
+      const absentStudentIds = Object.entries(attendance.records || {})
+        .filter(([, rec]) => rec?.status === 'absent')
+        .map(([studentId]) => studentId);
+      if (absentStudentIds.length > 0) {
+        const varsByStudent: Record<string, Record<string, string | number>> = {};
+        absentStudentIds.forEach((studentId) => {
+          varsByStudent[studentId] = {
+            date: attendance.date,
+            className: `${attendance.grade}${attendance.section ? ` - ${attendance.section}` : ''}`,
+          };
+        });
+        void sendCustomOrBulkNotifications({
+          templateType: 'absent_alert',
+          studentIds: absentStudentIds,
+          triggerSource: 'attendance_auto',
+          variablesByStudentId: varsByStudent,
+          dedupeKeyPrefix: `absent:${attendance.date}`,
+        });
+      }
+    }
   };
 
   const getAttendance = (date: string, classId: string): DailyClassAttendance | undefined => {
@@ -5126,8 +5881,9 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return [fullExam, ...prev];
     });
 
+    let savedOk = true;
     if (!demoMode && activeSchool.id) {
-      return await performSync(
+      savedOk = await performSync(
         'saveExam',
         () => saveExamToFirestore(activeSchool.id, fullExam),
         [
@@ -5147,7 +5903,21 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ]
       );
     }
-    return true;
+
+    // Auto-notify parents if exam transitioned to published and marks exist
+    const resultTemplate = notificationTemplates.find((t) => t.type === 'result_published');
+    if (
+      savedOk &&
+      fullExam.status === 'published' &&
+      (!existing || existing.status !== 'published') &&
+      notificationSettings.enabled &&
+      resultTemplate?.isEnabled &&
+      resultTemplate?.autoTrigger
+    ) {
+      void triggerResultPublishedNotifications(fullExam.id);
+    }
+
+    return savedOk;
   };
 
   const deleteExam = async (examId: string): Promise<boolean> => {
@@ -7281,6 +8051,19 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         extendSchoolTrialDays,
         processSchoolSubscriptionPayment,
         loadAllSchoolsBillingData,
+        notificationTemplates,
+        notificationSettings,
+        notificationQueue,
+        parentNotificationPrefsByStudent,
+        ownParentNotificationPrefs,
+        saveNotificationTemplate,
+        deleteNotificationTemplate,
+        saveNotificationSettings,
+        saveParentNotificationPreferences,
+        sendCustomOrBulkNotifications,
+        sendFeeRemindersToDefaulters,
+        triggerResultPublishedNotifications,
+        retryFailedNotification,
         attendanceRegisters,
         saveAttendance,
         getAttendance,

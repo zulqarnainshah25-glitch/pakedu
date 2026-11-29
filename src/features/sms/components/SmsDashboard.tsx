@@ -28,9 +28,11 @@ import {
   Crown,
   CreditCard,
   AlertTriangle,
+  MessageSquare,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import { SmsLessonPlansSection } from './SmsLessonPlansSection';
+import { SmsNotificationCenter } from './SmsNotificationCenter';
 
 interface SmsDashboardProps {
   onNavigateToClasses: () => void;
@@ -96,9 +98,10 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
     canManageSchoolBilling,
     openBillingCheckout,
     billingPayments,
+    notificationQueue,
   } = useSms();
 
-  const [dashboardTab, setDashboardTab] = React.useState<'overview' | 'notifications'>(
+  const [dashboardTab, setDashboardTab] = React.useState<'overview' | 'notifications' | 'sms_alerts'>(
     requestedTab || 'overview'
   );
 
@@ -108,9 +111,11 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
     }
   }, [requestedTab]);
 
-  const selectDashboardTab = (tab: 'overview' | 'notifications') => {
+  const selectDashboardTab = (tab: 'overview' | 'notifications' | 'sms_alerts') => {
     setDashboardTab(tab);
-    onTabChange?.(tab);
+    if (tab === 'overview' || tab === 'notifications') {
+      onTabChange?.(tab);
+    }
   };
   const [copiedStudentCodeId, setCopiedStudentCodeId] = React.useState<string | null>(null);
   const [isBulkGeneratingInvites, setIsBulkGeneratingInvites] = React.useState(false);
@@ -280,10 +285,31 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
             </span>
           )}
         </button>
+
+        {isAdmin && !isReadOnlyImpersonation && (
+          <button
+            type="button"
+            onClick={() => selectDashboardTab('sms_alerts')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
+              dashboardTab === 'sms_alerts'
+                ? 'bg-[#3F1014] text-white shadow-xs'
+                : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>SMS / WhatsApp &amp; Logs</span>
+            {notificationQueue.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-[#C2410C] text-white text-[10px] font-bold">
+                {notificationQueue.length}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
-      {/* NOTIFICATIONS TAB */}
-      {dashboardTab === 'notifications' ? (
+      {dashboardTab === 'sms_alerts' && isAdmin && !isReadOnlyImpersonation ? (
+        <SmsNotificationCenter />
+      ) : dashboardTab === 'notifications' ? (
         <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] pb-3">
             <div>

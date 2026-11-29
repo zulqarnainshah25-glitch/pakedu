@@ -33,6 +33,7 @@ import {
   Wallet,
   FileCheck2,
   Edit2,
+  Send,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import {
@@ -223,6 +224,7 @@ export const FeeManagement: React.FC<FeeManagementProps> = ({
     isSuperAdmin,
     demoMode,
     isOnline,
+    sendFeeRemindersToDefaulters,
   } = useSms();
 
   const canAccessReports = isSuperAdmin || canManageFeeStructure || canAdmitStudents;
@@ -1101,6 +1103,8 @@ export const FeeManagement: React.FC<FeeManagementProps> = ({
   const [defaulterClassFilter, setDefaulterClassFilter] = useState<string>('ALL');
   const [defaulterViewMode, setDefaulterViewMode] = useState<'defaulters' | 'paid'>('defaulters');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isSendingReminders, setIsSendingReminders] = useState(false);
+  const [reminderNotice, setReminderNotice] = useState<string | null>(null);
 
   // Active students filtered by class
   const activeStudentsForAnalytics = useMemo(() => {
@@ -3493,8 +3497,46 @@ export const FeeManagement: React.FC<FeeManagementProps> = ({
                   className="w-full bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl pl-8 pr-3 py-1.5 text-xs text-[#1C1917] dark:text-[#FAF8F5] focus:outline-hidden"
                 />
               </div>
+
+              {defaulterViewMode === 'defaulters' && defaultersList.length > 0 && !isSuperAdmin && (
+                <button
+                  type="button"
+                  disabled={isSendingReminders}
+                  onClick={async () => {
+                    setIsSendingReminders(true);
+                    setReminderNotice(null);
+                    try {
+                      const res = await sendFeeRemindersToDefaulters(
+                        defaultersList.map(({ student, expectedFee }) => ({ student, expectedFee })),
+                        currentMonthLabel
+                      );
+                      setReminderNotice(
+                        `Fee Reminders queued (${res.queued}): ${res.sent} Sent, ${res.failed} Failed.`
+                      );
+                      setTimeout(() => setReminderNotice(null), 5000);
+                    } finally {
+                      setIsSendingReminders(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#3F1014] hover:bg-[#58181D] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 shadow-xs"
+                >
+                  <Send className="w-3.5 h-3.5 text-[#FED7AA]" />
+                  <span>
+                    {isSendingReminders
+                      ? 'Sending Reminders...'
+                      : `Send Fee Reminders (${defaultersList.length})`}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
+
+          {reminderNotice && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-900 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+              <span>{reminderNotice}</span>
+            </div>
+          )}
 
           {/* Table: Defaulters View */}
           {defaulterViewMode === 'defaulters' && (
@@ -3565,14 +3607,36 @@ export const FeeManagement: React.FC<FeeManagementProps> = ({
                             )}
                           </td>
                           <td className="py-3.5 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleQuickCollectForStudent(student)}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 ml-auto cursor-pointer shadow-xs"
-                            >
-                              <CreditCard className="w-3.5 h-3.5" />
-                              <span>Collect Fee</span>
-                            </button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              {!isSuperAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await sendFeeRemindersToDefaulters(
+                                      [{ student, expectedFee }],
+                                      currentMonthLabel
+                                    );
+                                    setReminderNotice(
+                                      `Reminder for ${student.fullName}: ${res.sent} Sent, ${res.failed} Failed.`
+                                    );
+                                    setTimeout(() => setReminderNotice(null), 4000);
+                                  }}
+                                  className="px-2.5 py-1.5 bg-[#FFF7ED] hover:bg-amber-100 text-[#C2410C] border border-[#FED7AA] rounded-lg text-xs font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                                  title="Send SMS / WhatsApp Fee Reminder"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  <span>Remind</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleQuickCollectForStudent(student)}
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                              >
+                                <CreditCard className="w-3.5 h-3.5" />
+                                <span>Collect Fee</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                         );

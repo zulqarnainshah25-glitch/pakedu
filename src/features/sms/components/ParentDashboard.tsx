@@ -31,6 +31,7 @@ import {
   ReportCardPrintModal,
   TimetableAndHomeworkSection,
 } from './StudentAcademicSections';
+import { ParentNotificationPreferencesCard } from './ParentNotificationPreferencesCard';
 
 interface ParentDashboardProps {
   onBack?: () => void;
@@ -642,6 +643,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = () => {
           studentId={childStudent.id}
           onSelectExamForPrint={setReportExamForPrint}
         />
+
+        <ParentNotificationPreferencesCard student={childStudent} />
       </div>
 
       {reportExamForPrint && (
