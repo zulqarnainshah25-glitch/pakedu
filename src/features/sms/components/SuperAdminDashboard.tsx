@@ -76,6 +76,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     rejectSchoolRegistration,
     globalNotices,
     publishGlobalNotice,
+    syncError,
+    clearSyncError,
+    superAdminSyncStatus,
+    retrySuperAdminSync,
     deleteGlobalNotice,
     schoolSubscriptionsBySchool,
     billingRevenueMetrics,
@@ -374,6 +378,71 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2 shadow-xs animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{statusNotice}</span>
+        </div>
+      )}
+
+      {/* Super Admin Cloud Authorization & Sync Diagnostic Banner */}
+      {(!demoMode && (superAdminSyncStatus?.syncState === 'missing_claim' || syncError)) && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/80 text-rose-900 dark:text-rose-100 text-xs space-y-2 shadow-xs"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-1 min-w-0">
+                <div className="font-bold text-sm">
+                  {syncError
+                    ? `Cloud Sync Diagnostic (${syncError.operation})`
+                    : 'Super Admin Cloud Authorization Needs Sync'}
+                </div>
+                {syncError ? (
+                  <p className="text-xs leading-relaxed break-words">
+                    {syncError.reason}
+                    {syncError.code ? ` · Code: ${syncError.code}` : ''}
+                  </p>
+                ) : null}
+                {(syncError?.authDiagnostic || superAdminSyncStatus?.diagnosticMessage) && (
+                  <p className="text-[11px] font-mono text-rose-800/90 dark:text-rose-200/90 break-words">
+                    {syncError?.authDiagnostic || superAdminSyncStatus?.diagnosticMessage}
+                  </p>
+                )}
+                {superAdminSyncStatus?.lastError && (
+                  <p className="text-[11px] text-rose-700 dark:text-rose-300 break-words">
+                    Bootstrap status: {superAdminSyncStatus.lastError}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  const synced = await retrySuperAdminSync();
+                  if (synced) {
+                    clearSyncError();
+                    setStatusNotice('Super Admin Firebase claim and Firestore profile synchronized.');
+                    setTimeout(() => setStatusNotice(null), 5000);
+                  }
+                }}
+                disabled={superAdminSyncStatus?.syncState === 'syncing'}
+                className="px-3.5 py-2 rounded-xl bg-[#7F1D1D] hover:bg-[#58181D] disabled:opacity-60 text-white text-xs font-bold transition cursor-pointer"
+              >
+                {superAdminSyncStatus?.syncState === 'syncing'
+                  ? 'Syncing Claims...'
+                  : 'Sync Super Admin Privileges'}
+              </button>
+              {syncError && (
+                <button
+                  type="button"
+                  onClick={() => syncError.retry()}
+                  className="px-3 py-2 rounded-xl bg-white dark:bg-[#2C1215] border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-semibold hover:bg-rose-100/60 transition cursor-pointer"
+                >
+                  Retry Write
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

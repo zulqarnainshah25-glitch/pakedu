@@ -22,12 +22,22 @@ import {
 export { determineSmartRoute, hasAdminCapabilities };
 export type { SmartRouteResult, ActiveToolId };
 
+export interface SuperAdminSyncStatus {
+  hasCustomClaim: boolean;
+  hasFirestoreRole: boolean;
+  syncState: 'not_applicable' | 'synced' | 'syncing' | 'missing_claim';
+  diagnosticMessage?: string;
+  lastError?: string;
+}
+
 export interface AuthContextType {
   currentUser: User | null;
   currentUserProfile: UserProfile | null;
   authLoading: boolean;
   smartRoute: SmartRouteResult | null;
   postLoginRedirectPath: string | null;
+  superAdminSyncStatus: SuperAdminSyncStatus;
+  retrySuperAdminSync: () => Promise<boolean>;
   consumePostLoginRedirect: () => string | null;
   determineSmartRoute: typeof determineSmartRoute;
   refreshUserProfile: () => Promise<UserProfile | null>;
@@ -57,6 +67,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [postLoginRedirectPath, setPostLoginRedirectPath] = useState<string | null>(() =>
     getPostLoginRedirectPath()
   );
+  const [superAdminSyncStatus, setSuperAdminSyncStatus] = useState<SuperAdminSyncStatus>({
+    hasCustomClaim: false,
+    hasFirestoreRole: false,
+    syncState: 'not_applicable',
+  });
+
+  const requestSuperAdminBootstrap = useCallback(
+    async (user: User): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const idToken = await user.getIdToken();
+        const response = await fetch('/api/bootstrap-super-admin', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            fullName: user.displayName || 'Portal Super Administrator',
+          }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data?.bootstrapped) {
+          return {
+            ok: false,
+            error:
+              data?.error ||
+              `Serverless claim bootstrap returned HTTP ${response.status}.`,
+          };
+        }
+        await user.getIdToken(true);
+        return { ok: true };
+      } catch (err: any) {
+        return {
+          ok: false,
+          error: err?.message || 'Unable to reach /api/bootstrap-super-admin endpoint.',
+        };
+      }
+    },
+    []
+  );
 
   const consumePostLoginRedirect = useCallback(() => {
     const saved = consumePostLoginRedirectPath();
@@ -69,6 +119,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(null);
       setCurrentUserProfile(null);
       setSmartRoute(null);
+      setSuperAdminSyncStatus({
+        hasCustomClaim: false,
+        hasFirestoreRole: false,
+        syncState: 'not_applicable',
+      });
       try {
         localStorage.removeItem('sms_current_user_profile');
         localStorage.removeItem('sms_user_role');
@@ -88,11 +143,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSmartRoute((prev) => (prev && currentUser?.uid === user.uid ? prev : null));
     try {
       // Read Firebase token claims (superAdmin custom claim)
-      const tokenResult = await user.getIdTokenResult();
+      let tokenResult = await user.getIdTokenResult();
       const userEmail = (user.email || '').trim().toLowerCase();
-      const hasTokenSuperAdminClaim = Boolean(tokenResult.claims.superAdmin);
+      let hasTokenSuperAdminClaim = Boolean(
+        tokenResult.claims.superAdmin || tokenResult.claims.role === 'super-admin'
+      );
       const isOwner = userEmail === 'owner@pakedu.com';
       const isSuperAdminClaim = hasTokenSuperAdminClaim || isOwner;
+      let bootstrapLastError: string | undefined;
+
+      if (isOwner && !hasTokenSuperAdminClaim) {
+        setSuperAdminSyncStatus({
+          hasCustomClaim: false,
+          hasFirestoreRole: false,
+          syncState: 'syncing',
+        });
+        const bootRes = await requestSuperAdminBootstrap(user);
+        if (bootRes.ok) {
+          tokenResult = await user.getIdTokenResult(true);
+          hasTokenSuperAdminClaim = Boolean(
+            tokenResult.claims.superAdmin || tokenResult.claims.role === 'super-admin'
+          );
+        } else {
+          bootstrapLastError = bootRes.error;
+          console.warn(
+            '[AuthContext] Super Admin claim bootstrap did not complete automatically:',
+            bootRes.error
+          );
+        }
+      }
 
       // 1. Fetch live profile from Firestore
       let profile = await fetchUserProfileFromFirestore(user.uid);
@@ -103,40 +182,93 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (!profile) {
-        // Self-heal missing Firestore user document immediately with a rule-compliant baseline profile
-        // so logged-in users / newly signed-up accounts never remain without a `users/{uid}` document.
-        const basicProfile: UserProfile = hasTokenSuperAdminClaim
-          ? {
-              uid: user.uid,
-              email: user.email || '',
-              fullName: user.displayName || 'Portal Super Admin',
-              role: 'super-admin',
-              status: 'active',
-              assignedClassIds: [],
-              isSuperAdmin: true,
-              createdAt: new Date().toISOString(),
+        if (hasTokenSuperAdminClaim || isOwner) {
+          const superProfile: UserProfile = {
+            uid: user.uid,
+            email: user.email || '',
+            fullName: user.displayName || 'Portal Super Administrator',
+            role: 'super-admin',
+            status: 'active',
+            assignedClassIds: [],
+            isSuperAdmin: true,
+            isAdmissionIncharge: false,
+            createdAt: new Date().toISOString(),
+          };
+          if (hasTokenSuperAdminClaim) {
+            try {
+              await saveUserProfileToFirestore(superProfile);
+            } catch (createErr) {
+              console.error('[AuthContext] Auto-create Super Admin profile failed:', createErr);
             }
-          : {
-              uid: user.uid,
-              email: user.email || '',
-              fullName: user.displayName || 'Educator',
-              role: 'teacher',
-              status: 'none',
-              assignedClassIds: [],
-              isSuperAdmin: false,
-              isAdmissionIncharge: false,
-              createdAt: new Date().toISOString(),
-            };
-        try {
-          await saveUserProfileToFirestore(basicProfile);
-        } catch (createErr) {
-          console.error('[AuthContext] Auto-create basic profile failed:', createErr);
+          }
+          profile = superProfile;
+        } else {
+          // Self-heal missing Firestore user document immediately with a rule-compliant baseline profile
+          // so logged-in users / newly signed-up accounts never remain without a `users/{uid}` document.
+          const basicProfile: UserProfile = {
+            uid: user.uid,
+            email: user.email || '',
+            fullName: user.displayName || 'Educator',
+            role: 'teacher',
+            status: 'none',
+            assignedClassIds: [],
+            isSuperAdmin: false,
+            isAdmissionIncharge: false,
+            createdAt: new Date().toISOString(),
+          };
+          try {
+            await saveUserProfileToFirestore(basicProfile);
+          } catch (createErr) {
+            console.error('[AuthContext] Auto-create basic profile failed:', createErr);
+          }
+          profile = basicProfile;
         }
-        profile = basicProfile;
-      } else if (hasTokenSuperAdminClaim || profile.isSuperAdmin || profile.role === 'super-admin') {
+      } else if (hasTokenSuperAdminClaim || profile.isSuperAdmin || profile.role === 'super-admin' || isOwner) {
+        const hasFirestoreRole =
+          Boolean(profile.isSuperAdmin) ||
+          (profile.role === 'super-admin' && (profile.status || 'active') === 'active');
+        const needsFirestoreRepair =
+          profile.role !== 'super-admin' ||
+          !profile.isSuperAdmin ||
+          profile.status !== 'active';
+
         profile.role = 'super-admin';
         profile.isSuperAdmin = true;
         profile.status = 'active';
+
+        if (needsFirestoreRepair && (hasTokenSuperAdminClaim || hasFirestoreRole)) {
+          try {
+            await saveUserProfileToFirestore(profile);
+          } catch (repairErr) {
+            console.warn('[AuthContext] Repair Super Admin profile failed:', repairErr);
+          }
+        }
+      }
+
+      const effectiveFirestoreRole = Boolean(
+        hasTokenSuperAdminClaim ||
+          (profile && (profile.isSuperAdmin || (profile.role === 'super-admin' && (profile.status || 'active') === 'active')))
+      );
+
+      if (isSuperAdminClaim || profile.role === 'super-admin' || profile.isSuperAdmin) {
+        const synced = Boolean(hasTokenSuperAdminClaim || effectiveFirestoreRole);
+        setSuperAdminSyncStatus({
+          hasCustomClaim: hasTokenSuperAdminClaim,
+          hasFirestoreRole: effectiveFirestoreRole,
+          syncState: synced ? 'synced' : 'missing_claim',
+          lastError: bootstrapLastError,
+          diagnosticMessage: synced
+            ? undefined
+            : 'Firestore security rules require custom claim superAdmin=true or users/' +
+              user.uid +
+              ' with isSuperAdmin=true / role="super-admin" (status="active").',
+        });
+      } else {
+        setSuperAdminSyncStatus({
+          hasCustomClaim: false,
+          hasFirestoreRole: false,
+          syncState: 'not_applicable',
+        });
       }
 
       // 2. Fetch schools for verification
@@ -216,18 +348,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return profile;
     } catch (err) {
       console.warn('[AuthContext] Error in profile routing:', err);
-      const fallbackProfile: UserProfile = {
-        uid: user.uid,
-        email: user.email || '',
-        fullName: user.displayName || 'Educator',
-        role: 'teacher',
-        status: 'none',
-        assignedClassIds: [],
-        isSuperAdmin: false,
-        isAdmissionIncharge: false,
-      };
-      // Attempt best-effort self-heal so missing user doc is created cleanly
-      saveUserProfileToFirestore(fallbackProfile).catch(() => {});
+      const userEmail = (user.email || '').trim().toLowerCase();
+      const isOwner = userEmail === 'owner@pakedu.com';
+      const fallbackProfile: UserProfile = isOwner
+        ? {
+            uid: user.uid,
+            email: user.email || '',
+            fullName: user.displayName || 'Portal Super Administrator',
+            role: 'super-admin',
+            status: 'active',
+            assignedClassIds: [],
+            isSuperAdmin: true,
+            isAdmissionIncharge: false,
+          }
+        : {
+            uid: user.uid,
+            email: user.email || '',
+            fullName: user.displayName || 'Educator',
+            role: 'teacher',
+            status: 'none',
+            assignedClassIds: [],
+            isSuperAdmin: false,
+            isAdmissionIncharge: false,
+          };
+      // Attempt best-effort self-heal for standard accounts without overwriting Super Admin docs as 'teacher'
+      if (!isOwner) {
+        saveUserProfileToFirestore(fallbackProfile).catch(() => {});
+      }
       const fallbackRoute = determineSmartRoute(user, fallbackProfile, []);
       setCurrentUserProfile(fallbackProfile);
       setSmartRoute(fallbackRoute);
@@ -236,7 +383,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setAuthLoading(false);
     }
-  }, []);
+  }, [requestSuperAdminBootstrap]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -252,6 +399,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return null;
   }, [fetchProfileAndCalculateRoute]);
 
+  const retrySuperAdminSync = useCallback(async (): Promise<boolean> => {
+    const user = auth.currentUser;
+    if (!user) return false;
+    setSuperAdminSyncStatus((prev) => ({
+      ...prev,
+      syncState: 'syncing',
+      lastError: undefined,
+    }));
+    const bootRes = await requestSuperAdminBootstrap(user);
+    await fetchProfileAndCalculateRoute(user);
+    if (!bootRes.ok && bootRes.error) {
+      setSuperAdminSyncStatus((prev) => ({
+        ...prev,
+        lastError: bootRes.error,
+      }));
+    }
+    return bootRes.ok;
+  }, [requestSuperAdminBootstrap, fetchProfileAndCalculateRoute]);
+
   const signOutUser = useCallback(async () => {
     try {
       await signOut(auth);
@@ -262,6 +428,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUserProfile(null);
     setSmartRoute(null);
     setPostLoginRedirectPath(null);
+    setSuperAdminSyncStatus({
+      hasCustomClaim: false,
+      hasFirestoreRole: false,
+      syncState: 'not_applicable',
+    });
     try {
       localStorage.removeItem('sms_current_user_profile');
       localStorage.removeItem('sms_user_role');
@@ -290,6 +461,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authLoading,
         smartRoute,
         postLoginRedirectPath,
+        superAdminSyncStatus,
+        retrySuperAdminSync,
         consumePostLoginRedirect,
         determineSmartRoute,
         refreshUserProfile,

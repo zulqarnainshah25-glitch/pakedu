@@ -45,6 +45,7 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isSignedIn() && (
         request.auth.token.get('superAdmin', false) == true ||
+        request.auth.token.get('role', '') == 'super-admin' ||
         (hasUserDoc() && (
           userDoc().get('isSuperAdmin', false) == true ||
           (userDoc().get('role', '') == 'super-admin' && userDoc().get('status', 'active') == 'active')
@@ -766,8 +767,8 @@ service cloud.firestore {
         )
       );
 
-      // No delete allowed on school records
-      allow delete: if false;
+      // Only Super Admin can remove deprecated/duplicate school records
+      allow delete: if isSuperAdmin();
 
       // --- Subcollection: Classes (/schools/{schoolId}/classes/{classId}) ---
       match /classes/{classId} {
@@ -1354,15 +1355,17 @@ service cloud.firestore {
     // 3. School Registration Requests (/schoolRegistrationRequests/{id})
     // =========================================================================
     match /schoolRegistrationRequests/{id} {
-      // Authenticated user can create their own request (status 'pending')
-      allow create: if isSignedIn() &&
+      // Authenticated user can create their own request (status 'pending'), or Super Admin can record one directly
+      allow create: if isSuperAdmin() || (
+        isSignedIn() &&
         isValidId(id) &&
         (
           incoming().get('adminUid', '') == request.auth.uid ||
           incoming().get('uid', '') == request.auth.uid ||
           incoming().get('userId', '') == request.auth.uid
         ) &&
-        incoming().get('status', '') == 'pending';
+        incoming().get('status', '') == 'pending'
+      );
 
       // Super Admin can read all; creator can read their own request
       allow get, list: if isSuperAdmin() || (

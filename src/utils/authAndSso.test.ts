@@ -3488,6 +3488,65 @@ async function runAllUnitTests() {
     console.log('✅ PASS: Phase A Feature 2 SMS/WhatsApp Templates, Auto-Triggers, Provider & Parent Prefs Tests');
   }
 
+  // 35. Super Admin Claim Bootstrap, Rules Audit & Sync Error Diagnostics Tests
+  {
+    const root = process.cwd();
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const authCtxSrc = fs.readFileSync(path.resolve(root, 'src/context/AuthContext.tsx'), 'utf-8');
+    const smsCtxSrc = fs.readFileSync(path.resolve(root, 'src/features/sms/context/SmsContext.tsx'), 'utf-8');
+    const superAdminSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SuperAdminDashboard.tsx'),
+      'utf-8'
+    );
+    const firebaseAdminSrc = fs.readFileSync(path.resolve(root, 'api/_firebaseAdmin.ts'), 'utf-8');
+    const bootstrapApiSrc = fs.readFileSync(
+      path.resolve(root, 'api/bootstrap-super-admin.ts'),
+      'utf-8'
+    );
+
+    const { classifyFirestoreError, FirestoreSyncError } = await import(
+      '../features/sms/utils/firestoreErrors'
+    );
+
+    // 1. firestore.rules supports custom claims + users/{uid} fallback & platform/school/user ops
+    assert.equal(rulesSrc.includes("request.auth.token.get('superAdmin', false) == true"), true);
+    assert.equal(rulesSrc.includes("request.auth.token.get('role', '') == 'super-admin'"), true);
+    assert.equal(rulesSrc.includes("userDoc().get('isSuperAdmin', false) == true"), true);
+    assert.equal(
+      rulesSrc.includes("(userDoc().get('role', '') == 'super-admin' && userDoc().get('status', 'active') == 'active')"),
+      true
+    );
+    assert.equal(rulesSrc.includes('allow delete: if isSuperAdmin();'), true);
+
+    // 2. Serverless Admin SDK bootstrap endpoint & AuthContext claim/profile repair
+    assert.equal(firebaseAdminSrc.includes('bootstrapSuperAdminInFirebase'), true);
+    assert.equal(firebaseAdminSrc.includes('setCustomUserClaims'), true);
+    assert.equal(bootstrapApiSrc.includes('authenticateRequest'), true);
+    assert.equal(bootstrapApiSrc.includes('bootstrapSuperAdminInFirebase'), true);
+    assert.equal(authCtxSrc.includes('/api/bootstrap-super-admin'), true);
+    assert.equal(authCtxSrc.includes('superAdminSyncStatus'), true);
+    assert.equal(authCtxSrc.includes('retrySuperAdminSync'), true);
+    assert.equal(authCtxSrc.includes('Repair Super Admin profile'), true);
+
+    // 3. SmsContext allows Super Admin billing ops in PLATFORM_SYNC_OPERATIONS and surfaces operation/path diagnostics
+    assert.equal(smsCtxSrc.includes("'saveSubscriptionPlan'"), true);
+    assert.equal(smsCtxSrc.includes("'updateSchoolSubscriptionBySuperAdmin'"), true);
+    assert.equal(smsCtxSrc.includes("'extendSchoolTrialDays'"), true);
+    assert.equal(smsCtxSrc.includes('approveSchoolRegistration:activateAdminUser'), true);
+    assert.equal(smsCtxSrc.includes('[op: ${failedOperation} | path: ${failedPath}]'), true);
+    assert.equal(superAdminSrc.includes('Sync Super Admin Privileges'), true);
+    assert.equal(superAdminSrc.includes('Cloud Sync Diagnostic'), true);
+
+    // 4. classifyFirestoreError preserves operation and backfills path on FirestoreSyncError
+    const baseErr = new FirestoreSyncError('Permission denied', 'permission-denied', 'publishGlobalNotice');
+    const enriched = classifyFirestoreError(baseErr, 'outerOp', 'globalNotices/notice_1');
+    assert.equal(enriched.operation, 'publishGlobalNotice');
+    assert.equal(enriched.path, 'globalNotices/notice_1');
+    assert.equal(enriched.isPermissionDenied, true);
+
+    console.log('✅ PASS: Super Admin Claim Bootstrap, Rules Audit & Sync Error Diagnostics Tests');
+  }
+
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');
 }
 

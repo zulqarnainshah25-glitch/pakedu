@@ -231,7 +231,7 @@ import {
 import { OfflineSyncCenterModal } from '../components/OfflineSyncCenterModal';
 import { UpgradeRequiredModal } from '../components/UpgradeRequiredModal';
 import { BillingCheckoutModal } from '../components/BillingCheckoutModal';
-import { useAuth } from '../../../context/AuthContext';
+import { useAuth, type SuperAdminSyncStatus } from '../../../context/AuthContext';
 import { auth } from '../../../firebase';
 import { hasAdminCapabilities } from '../../../utils/smartRouting';
 
@@ -240,6 +240,10 @@ export interface SyncErrorInfo {
   message: string;
   reason: string;
   operation: string;
+  path?: string;
+  code?: string;
+  rawMessage?: string;
+  authDiagnostic?: string;
   retry: () => Promise<void>;
 }
 
@@ -299,6 +303,8 @@ interface SmsContextType {
   
   // Super Admin & Multi-Tenant Management
   isSuperAdmin: boolean;
+  superAdminSyncStatus: SuperAdminSyncStatus;
+  retrySuperAdminSync: () => Promise<boolean>;
   isImpersonating: boolean;
   impersonateSchool: (schoolId: string) => void;
   exitImpersonation: () => void;
@@ -679,10 +685,18 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Synchronize with AuthContext when available
   let authUserUid: string | null = null;
   let authRefreshFn: (() => Promise<UserProfile | null>) | null = null;
+  let superAdminSyncStatus: SuperAdminSyncStatus = {
+    hasCustomClaim: false,
+    hasFirestoreRole: false,
+    syncState: 'not_applicable',
+  };
+  let retrySuperAdminSyncFn: (() => Promise<boolean>) | null = null;
   try {
     const authCtx = useAuth();
     authUserUid = authCtx.currentUser?.uid || null;
     authRefreshFn = authCtx.refreshUserProfile;
+    superAdminSyncStatus = authCtx.superAdminSyncStatus;
+    retrySuperAdminSyncFn = authCtx.retrySuperAdminSync;
     useEffect(() => {
       if (authCtx.currentUserProfile) {
         setCurrentUserProfile(authCtx.currentUserProfile);
@@ -920,6 +934,10 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     'publishGlobalNotice',
     'deleteGlobalNotice',
     'markNoticeAsRead',
+    'saveSubscriptionPlan',
+    'deleteSubscriptionPlan',
+    'updateSchoolSubscriptionBySuperAdmin',
+    'extendSchoolTrialDays',
     'saveSalaryStructure',
     'deleteSalaryStructure',
     'savePayslip',
@@ -1554,7 +1572,11 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return true;
     } catch (err: any) {
-      const classified = classifyFirestoreError(err, operation);
+      const classified = classifyFirestoreError(
+        err,
+        operation,
+        queueEntries?.[0]?.docPath
+      );
       const isOfflineError =
         classified.isOffline ||
         isDeviceOffline() ||
@@ -1569,19 +1591,79 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         setIsPendingSyncState(true);
       } else {
-        console.error(`[SmsContext] Sync error during ${operation}:`, err);
-        const errorReason =
-          classified.isPermissionDenied
-            ? 'Permission denied by institutional security policy'
-            : classified.message || 'Institutional cloud write failed';
+        const failedOperation = classified.operation || operation;
+        const failedPath = classified.path || queueEntries?.[0]?.docPath || 'unspecified-path';
+        const firebaseCode = (classified.originalError as any)?.code || classified.code || 'unknown';
+        const rawMessage = (classified.originalError as any)?.message || classified.message || String(err);
+
+        let tokenClaimSuperAdmin: boolean | undefined;
+        let tokenClaimRole: unknown;
+        try {
+          const currentFbUser = auth.currentUser;
+          if (currentFbUser) {
+            const tokenRes = await currentFbUser.getIdTokenResult();
+            tokenClaimSuperAdmin = Boolean(tokenRes.claims?.superAdmin);
+            tokenClaimRole = tokenRes.claims?.role;
+          }
+        } catch {
+          // Ignore token diagnostic read error
+        }
+
+        const isSuperAdminClaimMissing =
+          isSuperAdmin &&
+          classified.isPermissionDenied &&
+          !tokenClaimSuperAdmin &&
+          tokenClaimRole !== 'super-admin' &&
+          !currentUserProfile?.isSuperAdmin &&
+          currentUserProfile?.role !== 'super-admin';
+
+        console.error(
+          `[SmsContext] Cloud sync FAILED [op=${failedOperation}] [path=${failedPath}] [code=${firebaseCode}]`,
+          {
+            operation: failedOperation,
+            parentOperation: operation,
+            path: failedPath,
+            code: firebaseCode,
+            rawMessage,
+            uid: auth.currentUser?.uid || authUserUid,
+            email: auth.currentUser?.email || currentUserProfile?.email,
+            profileRole: currentUserProfile?.role,
+            profileStatus: currentUserProfile?.status,
+            profileIsSuperAdmin: currentUserProfile?.isSuperAdmin,
+            isSuperAdminUiFlag: isSuperAdmin,
+            tokenClaimSuperAdmin,
+            tokenClaimRole,
+            superAdminSyncState: superAdminSyncStatus.syncState,
+            error: err,
+          }
+        );
+
+        const authDiagnostic = isSuperAdmin && classified.isPermissionDenied
+          ? superAdminSyncStatus.syncState === 'missing_claim' || isSuperAdminClaimMissing
+            ? 'Super Admin custom claim (superAdmin: true) or Firestore users/{uid} super-admin role is not synced on this project yet.'
+            : `Auth state: uid=${auth.currentUser?.uid || authUserUid || 'none'}, claim=${String(Boolean(tokenClaimSuperAdmin))}, docRole=${currentUserProfile?.role || 'missing'}.`
+          : undefined;
+
+        const baseReason = classified.isPermissionDenied
+          ? 'Permission denied by institutional security policy'
+          : classified.message || 'Institutional cloud write failed';
+
+        const errorReason = `${baseReason} [op: ${failedOperation} | path: ${failedPath}]`;
 
         setSyncError({
-          id: `${operation}_${Date.now()}`,
+          id: `${failedOperation}_${Date.now()}`,
           message: `Cloud sync failed: ${errorReason}. Your change is NOT saved.`,
           reason: errorReason,
-          operation,
+          operation: failedOperation,
+          path: failedPath,
+          code: firebaseCode,
+          rawMessage,
+          authDiagnostic,
           retry: async () => {
             setSyncError(null);
+            if (isSuperAdmin && classified.isPermissionDenied && retrySuperAdminSyncFn) {
+              await retrySuperAdminSyncFn();
+            }
             await performSync(operation, syncFn, queueEntries);
           },
         });
@@ -2672,8 +2754,17 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const { subscriptions, payments } = await fetchAllSchoolsBillingDataFromFirestore(schoolIds);
       setSchoolSubscriptionsBySchool((prev) => ({ ...prev, ...subscriptions }));
       setBillingPayments(payments);
-    } catch (err) {
-      console.warn('[Billing] Failed to load fleet billing data:', err);
+    } catch (err: any) {
+      const classified = classifyFirestoreError(err, 'loadAllSchoolsBillingData', 'schools/*/subscription|payments');
+      console.error('[SmsContext][Billing] Failed to load fleet billing data:', {
+        operation: classified.operation,
+        path: classified.path,
+        code: classified.code,
+        uid: auth.currentUser?.uid || authUserUid,
+        email: auth.currentUser?.email || currentUserProfile?.email,
+        isSuperAdmin,
+        error: err,
+      });
     }
   }, [demoMode, registeredSchools]);
 
@@ -3492,7 +3583,15 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: School fetch error:', err));
+      .catch((err) =>
+        console.error('[Firestore][fetchSchools] School directory fetch error:', {
+          path: 'schools',
+          code: (err as any)?.code,
+          uid: auth.currentUser?.uid || authUserUid,
+          isSuperAdmin,
+          err,
+        })
+      );
 
     fetchSchoolRegistrationRequestsFromFirestore()
       .then((remoteReqs) => {
@@ -3501,7 +3600,15 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSchoolRegistrationRequests(remoteReqs);
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: School requests fetch error:', err));
+      .catch((err) =>
+        console.error('[Firestore][fetchSchoolRegistrationRequests] School requests fetch error:', {
+          path: 'schoolRegistrationRequests',
+          code: (err as any)?.code,
+          uid: auth.currentUser?.uid || authUserUid,
+          isSuperAdmin,
+          err,
+        })
+      );
 
     if (isSuperAdmin) {
       fetchAllGlobalNoticesFromFirestore()
@@ -3512,7 +3619,15 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             );
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: Global notices fetch error:', err));
+        .catch((err) =>
+          console.error('[Firestore][fetchAllGlobalNotices] Global notices fetch error:', {
+            path: 'globalNotices',
+            code: (err as any)?.code,
+            uid: auth.currentUser?.uid || authUserUid,
+            isSuperAdmin,
+            err,
+          })
+        );
     } else if (
       activeSchool.id &&
       activeSchool.id !== 'sch_seld_khi_01' &&
@@ -4445,27 +4560,54 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (!demoMode) {
+      const tagStep = async <T,>(stepName: string, docPath: string, fn: () => Promise<T>): Promise<T> => {
+        try {
+          return await fn();
+        } catch (err) {
+          throw classifyFirestoreError(err, stepName, docPath);
+        }
+      };
+
       performSync('approveSchoolRegistration', () =>
         Promise.all([
-          saveSchoolRegistrationRequestToFirestore(updatedRequest),
-          saveSchoolToFirestore(activatedSchool),
-          !existingSub ? saveSchoolSubscriptionToFirestore(ensuredTrialSub) : Promise.resolve(),
+          tagStep(
+            'approveSchoolRegistration:saveRequest',
+            `schoolRegistrationRequests/${updatedRequest.id}`,
+            () => saveSchoolRegistrationRequestToFirestore(updatedRequest)
+          ),
+          tagStep(
+            'approveSchoolRegistration:saveSchool',
+            `schools/${activatedSchool.id}`,
+            () => saveSchoolToFirestore(activatedSchool)
+          ),
+          !existingSub
+            ? tagStep(
+                'approveSchoolRegistration:saveTrialSubscription',
+                `schools/${ensuredTrialSub.schoolId}/subscription/${ensuredTrialSub.id || 'current'}`,
+                () => saveSchoolSubscriptionToFirestore(ensuredTrialSub)
+              )
+            : Promise.resolve(),
           target.adminUid
-            ? saveUserProfileToFirestore({
-                uid: target.adminUid,
-                email: target.adminEmail,
-                fullName: target.adminName,
-                role: 'admin',
-                schoolId: target.schoolId,
-                schoolName: target.schoolName,
-                semisCode: target.semisCode,
-                primaryAdminType: target.primaryAdminType || 'principal',
-                status: 'active',
-                designation: target.adminDesignation || 'Principal / Headmaster',
-                phone: target.adminPhone,
-                assignedClassIds: [],
-                createdAt: target.requestedAt,
-              })
+            ? tagStep(
+                'approveSchoolRegistration:activateAdminUser',
+                `users/${target.adminUid}`,
+                () =>
+                  saveUserProfileToFirestore({
+                    uid: target.adminUid,
+                    email: target.adminEmail,
+                    fullName: target.adminName,
+                    role: 'admin',
+                    schoolId: target.schoolId,
+                    schoolName: target.schoolName,
+                    semisCode: target.semisCode,
+                    primaryAdminType: target.primaryAdminType || 'principal',
+                    status: 'active',
+                    designation: target.adminDesignation || 'Principal / Headmaster',
+                    phone: target.adminPhone,
+                    assignedClassIds: [],
+                    createdAt: target.requestedAt,
+                  })
+              )
             : Promise.resolve(true),
         ])
       );
@@ -7899,6 +8041,9 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         syncError,
         clearSyncError,
+        superAdminSyncStatus,
+        retrySuperAdminSync: async () =>
+          retrySuperAdminSyncFn ? await retrySuperAdminSyncFn() : false,
         isPendingSync,
         isOnline,
         offlineQueue,
@@ -8077,12 +8222,21 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           role="alert"
           className="fixed top-4 left-1/2 -translate-x-1/2 z-[9999] max-w-2xl w-[94%] bg-red-600 text-white px-5 py-3.5 rounded-xl shadow-2xl border border-red-500/50 flex items-center justify-between gap-4 text-sm font-medium animate-in fade-in slide-in-from-top-2 duration-200"
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <AlertCircle className="w-5 h-5 shrink-0 text-red-200" />
-            <div className="truncate">
-              <span className="font-bold">Cloud sync failed: </span>
-              <span className="text-red-100">{syncError.reason}. </span>
-              <span className="font-bold underline decoration-red-300">Your change is NOT saved.</span>
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertCircle className="w-5 h-5 shrink-0 text-red-200 mt-0.5" />
+            <div className="min-w-0 space-y-1">
+              <div className="break-words">
+                <span className="font-bold">Cloud sync failed: </span>
+                <span className="text-red-100">{syncError.reason}. </span>
+                <span className="font-bold underline decoration-red-300">Your change is NOT saved.</span>
+              </div>
+              {(syncError.code || syncError.authDiagnostic) && (
+                <div className="text-[11px] text-red-100/90 font-mono break-words">
+                  {syncError.code ? `Code: ${syncError.code}` : ''}
+                  {syncError.code && syncError.authDiagnostic ? ' · ' : ''}
+                  {syncError.authDiagnostic || ''}
+                </div>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">

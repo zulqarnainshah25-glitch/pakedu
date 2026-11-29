@@ -1,4 +1,5 @@
 import { initializeApp, getApps, cert, type App } from 'firebase-admin/app';
+import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import {
   DEFAULT_SUBSCRIPTION_PLANS,
@@ -10,7 +11,9 @@ import type {
   SubscriptionPlan,
 } from '../src/features/sms/types';
 
+let cachedApp: App | null | undefined;
 let cachedDb: Firestore | null | undefined;
+let cachedAuth: Auth | null | undefined;
 
 function resolveAdminCredential(): Record<string, any> | null {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
@@ -41,12 +44,12 @@ function resolveAdminCredential(): Record<string, any> | null {
   return null;
 }
 
-export function getAdminFirestoreSafe(): Firestore | null {
-  if (cachedDb !== undefined) return cachedDb;
+export function getAdminAppSafe(): App | null {
+  if (cachedApp !== undefined) return cachedApp;
 
   const serviceAccount = resolveAdminCredential();
   if (!serviceAccount) {
-    cachedDb = null;
+    cachedApp = null;
     return null;
   }
 
@@ -58,35 +61,137 @@ export function getAdminFirestoreSafe(): Firestore | null {
       process.env.VITE_FIREBASE_PROJECT_ID ||
       'pakedu-portal';
 
+    const existing = getApps().find((a) => a.name === 'pakedu-billing-admin');
+    cachedApp = existing
+      ? existing
+      : initializeApp(
+          {
+            credential: cert(serviceAccount as any),
+            projectId,
+          },
+          'pakedu-billing-admin'
+        );
+    return cachedApp;
+  } catch (err) {
+    console.warn('[FirebaseAdmin] App initialization failed:', err);
+    cachedApp = null;
+    return null;
+  }
+}
+
+export function getAdminAuthSafe(): Auth | null {
+  if (cachedAuth !== undefined) return cachedAuth;
+  const app = getAdminAppSafe();
+  if (!app) {
+    cachedAuth = null;
+    return null;
+  }
+  try {
+    cachedAuth = getAuth(app);
+    return cachedAuth;
+  } catch (err) {
+    console.warn('[FirebaseAdmin] Auth initialization failed:', err);
+    cachedAuth = null;
+    return null;
+  }
+}
+
+export function getAdminFirestoreSafe(): Firestore | null {
+  if (cachedDb !== undefined) return cachedDb;
+
+  const app = getAdminAppSafe();
+  if (!app) {
+    cachedDb = null;
+    return null;
+  }
+
+  try {
     const databaseId = (
       process.env.FIREBASE_FIRESTORE_DATABASE_ID ||
       process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
       '(default)'
     ).trim();
 
-    let app: App;
-    const existing = getApps().find((a) => a.name === 'pakedu-billing-admin');
-    if (existing) {
-      app = existing;
-    } else {
-      app = initializeApp(
-        {
-          credential: cert(serviceAccount as any),
-          projectId,
-        },
-        'pakedu-billing-admin'
-      );
-    }
-
     cachedDb = databaseId && databaseId !== '(default)'
       ? getFirestore(app, databaseId)
       : getFirestore(app);
     return cachedDb;
   } catch (err) {
-    console.warn('[FirebaseAdmin] Initialization failed:', err);
+    console.warn('[FirebaseAdmin] Firestore initialization failed:', err);
     cachedDb = null;
     return null;
   }
+}
+
+export function getAllowedSuperAdminEmails(): Set<string> {
+  const configured = (process.env.SUPER_ADMIN_EMAILS || 'owner@pakedu.com')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+  if (!configured.includes('owner@pakedu.com')) {
+    configured.push('owner@pakedu.com');
+  }
+  return new Set(configured);
+}
+
+/**
+ * Grants Firebase Auth `superAdmin: true` custom claim and synchronizes `users/{uid}`
+ * for allowlisted platform owner accounts on newly provisioned Firebase projects.
+ */
+export async function bootstrapSuperAdminInFirebase(params: {
+  uid: string;
+  email: string;
+  fullName?: string;
+}): Promise<{ bootstrapped: boolean; reason?: string }> {
+  const normalizedEmail = (params.email || '').trim().toLowerCase();
+  if (!params.uid || !normalizedEmail) {
+    return { bootstrapped: false, reason: 'Authenticated UID and email are required.' };
+  }
+
+  const allowed = getAllowedSuperAdminEmails();
+  if (!allowed.has(normalizedEmail)) {
+    return { bootstrapped: false, reason: 'Account email is not on the platform Super Admin allowlist.' };
+  }
+
+  const adminAuth = getAdminAuthSafe();
+  const adminDb = getAdminFirestoreSafe();
+  if (!adminAuth || !adminDb) {
+    return {
+      bootstrapped: false,
+      reason: 'Firebase Admin SDK credentials (FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY) are not configured on this server.',
+    };
+  }
+
+  const userRecord = await adminAuth.getUser(params.uid);
+  const existingClaims = userRecord.customClaims || {};
+  if (existingClaims.superAdmin !== true || existingClaims.role !== 'super-admin') {
+    await adminAuth.setCustomUserClaims(params.uid, {
+      ...existingClaims,
+      superAdmin: true,
+      role: 'super-admin',
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const userRef = adminDb.doc(`users/${params.uid}`);
+  const existingDoc = await userRef.get();
+  await userRef.set(
+    {
+      uid: params.uid,
+      email: normalizedEmail,
+      fullName: params.fullName || (existingDoc.exists ? existingDoc.data()?.fullName : undefined) || 'Portal Super Administrator',
+      role: 'super-admin',
+      isSuperAdmin: true,
+      isAdmissionIncharge: false,
+      status: 'active',
+      assignedClassIds: [],
+      createdAt: existingDoc.exists ? existingDoc.data()?.createdAt || nowIso : nowIso,
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+
+  return { bootstrapped: true };
 }
 
 export interface PendingSessionRecord {
