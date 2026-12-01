@@ -87,13 +87,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             fullName: user.displayName || 'Portal Super Administrator',
           }),
         });
-        const data = await response.json().catch(() => ({}));
+        const rawText = await response.text();
+        let data: any = {};
+        try {
+          data = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          data = {};
+        }
         if (!response.ok || !data?.bootstrapped) {
+          const detailParts = [
+            data?.error ||
+              (rawText && !rawText.trim().startsWith('<')
+                ? rawText.trim().slice(0, 220)
+                : `Serverless claim bootstrap returned HTTP ${response.status}.`),
+          ];
+          if (data?.stage) detailParts.push(`stage=${data.stage}`);
+          if (data?.diagnostics?.credentialSource) {
+            detailParts.push(`cred=${data.diagnostics.credentialSource}`);
+          }
+          if (data?.diagnostics?.keyShape && data.diagnostics.credentialSource !== 'missing') {
+            detailParts.push(
+              `pem(begin=${Boolean(data.diagnostics.keyShape.hasBeginMarker)},end=${Boolean(data.diagnostics.keyShape.hasEndMarker)},lines=${data.diagnostics.keyShape.lineCount ?? 0})`
+            );
+          }
           return {
             ok: false,
-            error:
-              data?.error ||
-              `Serverless claim bootstrap returned HTTP ${response.status}.`,
+            error: detailParts.join(' · '),
           };
         }
         await user.getIdToken(true);
@@ -181,6 +200,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return null;
       }
 
+      let hasActualFirestoreSuperAdminDoc = false;
+
       if (!profile) {
         if (hasTokenSuperAdminClaim || isOwner) {
           const superProfile: UserProfile = {
@@ -197,6 +218,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (hasTokenSuperAdminClaim) {
             try {
               await saveUserProfileToFirestore(superProfile);
+              hasActualFirestoreSuperAdminDoc = true;
             } catch (createErr) {
               console.error('[AuthContext] Auto-create Super Admin profile failed:', createErr);
             }
@@ -224,7 +246,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           profile = basicProfile;
         }
       } else if (hasTokenSuperAdminClaim || profile.isSuperAdmin || profile.role === 'super-admin' || isOwner) {
-        const hasFirestoreRole =
+        hasActualFirestoreSuperAdminDoc =
           Boolean(profile.isSuperAdmin) ||
           (profile.role === 'super-admin' && (profile.status || 'active') === 'active');
         const needsFirestoreRepair =
@@ -236,9 +258,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profile.isSuperAdmin = true;
         profile.status = 'active';
 
-        if (needsFirestoreRepair && (hasTokenSuperAdminClaim || hasFirestoreRole)) {
+        if (needsFirestoreRepair && (hasTokenSuperAdminClaim || hasActualFirestoreSuperAdminDoc)) {
           try {
             await saveUserProfileToFirestore(profile);
+            hasActualFirestoreSuperAdminDoc = true;
           } catch (repairErr) {
             console.warn('[AuthContext] Repair Super Admin profile failed:', repairErr);
           }
@@ -246,12 +269,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const effectiveFirestoreRole = Boolean(
-        hasTokenSuperAdminClaim ||
-          (profile && (profile.isSuperAdmin || (profile.role === 'super-admin' && (profile.status || 'active') === 'active')))
+        hasTokenSuperAdminClaim || hasActualFirestoreSuperAdminDoc
       );
 
       if (isSuperAdminClaim || profile.role === 'super-admin' || profile.isSuperAdmin) {
-        const synced = Boolean(hasTokenSuperAdminClaim || effectiveFirestoreRole);
+        const synced = Boolean(hasTokenSuperAdminClaim || hasActualFirestoreSuperAdminDoc);
         setSuperAdminSyncStatus({
           hasCustomClaim: hasTokenSuperAdminClaim,
           hasFirestoreRole: effectiveFirestoreRole,

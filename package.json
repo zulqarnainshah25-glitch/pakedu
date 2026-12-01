@@ -15,6 +15,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:rules": "tsx firestore.rules.test.ts",
+    "set-super-admin": "node scripts/set-super-admin-claim.mjs",
     "electron:dev": "concurrently -k \"npm run dev\" \"electron . --dev\"",
     "electron:build": "vite build --base=./ && electron-builder"
   },

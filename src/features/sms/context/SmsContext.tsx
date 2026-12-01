@@ -1614,8 +1614,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           classified.isPermissionDenied &&
           !tokenClaimSuperAdmin &&
           tokenClaimRole !== 'super-admin' &&
-          !currentUserProfile?.isSuperAdmin &&
-          currentUserProfile?.role !== 'super-admin';
+          !superAdminSyncStatus.hasFirestoreRole;
 
         console.error(
           `[SmsContext] Cloud sync FAILED [op=${failedOperation}] [path=${failedPath}] [code=${firebaseCode}]`,
@@ -1630,6 +1629,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             profileRole: currentUserProfile?.role,
             profileStatus: currentUserProfile?.status,
             profileIsSuperAdmin: currentUserProfile?.isSuperAdmin,
+            firestoreSuperAdminDocVerified: superAdminSyncStatus.hasFirestoreRole,
             isSuperAdminUiFlag: isSuperAdmin,
             tokenClaimSuperAdmin,
             tokenClaimRole,
@@ -1638,10 +1638,11 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         );
 
+        const activeUid = auth.currentUser?.uid || authUserUid || 'none';
         const authDiagnostic = isSuperAdmin && classified.isPermissionDenied
           ? superAdminSyncStatus.syncState === 'missing_claim' || isSuperAdminClaimMissing
-            ? 'Super Admin custom claim (superAdmin: true) or Firestore users/{uid} super-admin role is not synced on this project yet.'
-            : `Auth state: uid=${auth.currentUser?.uid || authUserUid || 'none'}, claim=${String(Boolean(tokenClaimSuperAdmin))}, docRole=${currentUserProfile?.role || 'missing'}.`
+            ? `Super Admin authorization missing in Firebase: uid=${activeUid}, claim=${String(Boolean(tokenClaimSuperAdmin))}, firestoreDocVerified=${String(superAdminSyncStatus.hasFirestoreRole)}. Set claim superAdmin:true or create users/${activeUid} with role="super-admin", isSuperAdmin=true, status="active".`
+            : `Auth state: uid=${activeUid}, claim=${String(Boolean(tokenClaimSuperAdmin))}, firestoreDocVerified=${String(superAdminSyncStatus.hasFirestoreRole)}, uiRole=${currentUserProfile?.role || 'missing'}.`
           : undefined;
 
         const baseReason = classified.isPermissionDenied

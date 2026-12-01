@@ -80,6 +80,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     clearSyncError,
     superAdminSyncStatus,
     retrySuperAdminSync,
+    currentUserProfile,
     deleteGlobalNotice,
     schoolSubscriptionsBySchool,
     billingRevenueMetrics,
@@ -411,6 +412,29 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   <p className="text-[11px] text-rose-700 dark:text-rose-300 break-words">
                     Bootstrap status: {superAdminSyncStatus.lastError}
                   </p>
+                )}
+                {(superAdminSyncStatus?.syncState === 'missing_claim' || syncError?.code === 'permission-denied') && (
+                  <div className="mt-2 p-3 rounded-xl bg-white/80 dark:bg-[#2C1215]/80 border border-rose-200 dark:border-rose-800/70 text-[11px] space-y-1.5 font-mono">
+                    <div className="font-sans font-bold text-rose-900 dark:text-rose-100">
+                      Manual Fallback (CLI Script or Firebase Console)
+                    </div>
+                    <div>
+                      1. Run locally with service account:{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60">
+                        npm run set-super-admin -- {currentUserProfile?.email || 'owner@pakedu.com'}
+                      </code>
+                    </div>
+                    <div className="break-all">
+                      2. Or in Firebase Console &rarr; Firestore &rarr;{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60">
+                        users/{currentUserProfile?.uid || '<YOUR_UID>'}
+                      </code>{' '}
+                      set fields:{' '}
+                      <code className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60">
+                        {`{ role: "super-admin", isSuperAdmin: true, status: "active" }`}
+                      </code>
+                    </div>
+                  </div>
                 )}
               </div>
             </div>

@@ -3503,6 +3503,12 @@ async function runAllUnitTests() {
       path.resolve(root, 'api/bootstrap-super-admin.ts'),
       'utf-8'
     );
+    const healthApiSrc = fs.readFileSync(path.resolve(root, 'api/health.ts'), 'utf-8');
+    const cliScriptSrc = fs.readFileSync(
+      path.resolve(root, 'scripts/set-super-admin-claim.mjs'),
+      'utf-8'
+    );
+    const pkgJsonSrc = fs.readFileSync(path.resolve(root, 'package.json'), 'utf-8');
 
     const { classifyFirestoreError, FirestoreSyncError } = await import(
       '../features/sms/utils/firestoreErrors'
@@ -3518,14 +3524,22 @@ async function runAllUnitTests() {
     );
     assert.equal(rulesSrc.includes('allow delete: if isSuperAdmin();'), true);
 
-    // 2. Serverless Admin SDK bootstrap endpoint & AuthContext claim/profile repair
+    // 2. Serverless Admin SDK bootstrap, /api/health, CLI script & AuthContext claim/profile repair
     assert.equal(firebaseAdminSrc.includes('bootstrapSuperAdminInFirebase'), true);
     assert.equal(firebaseAdminSrc.includes('setCustomUserClaims'), true);
+    assert.equal(firebaseAdminSrc.includes('verifyFirebaseAdminHealth'), true);
+    assert.equal(firebaseAdminSrc.includes('getAdminSdkDiagnostics'), true);
     assert.equal(bootstrapApiSrc.includes('authenticateRequest'), true);
     assert.equal(bootstrapApiSrc.includes('bootstrapSuperAdminInFirebase'), true);
+    assert.equal(bootstrapApiSrc.includes('diagnostics'), true);
+    assert.equal(healthApiSrc.includes('verifyFirebaseAdminHealth'), true);
+    assert.equal(cliScriptSrc.includes('setCustomUserClaims'), true);
+    assert.equal(cliScriptSrc.includes('owner@pakedu.com'), true);
+    assert.equal(pkgJsonSrc.includes('"set-super-admin"'), true);
     assert.equal(authCtxSrc.includes('/api/bootstrap-super-admin'), true);
     assert.equal(authCtxSrc.includes('superAdminSyncStatus'), true);
     assert.equal(authCtxSrc.includes('retrySuperAdminSync'), true);
+    assert.equal(authCtxSrc.includes('hasActualFirestoreSuperAdminDoc'), true);
     assert.equal(authCtxSrc.includes('Repair Super Admin profile'), true);
 
     // 3. SmsContext allows Super Admin billing ops in PLATFORM_SYNC_OPERATIONS and surfaces operation/path diagnostics
@@ -3536,6 +3550,7 @@ async function runAllUnitTests() {
     assert.equal(smsCtxSrc.includes('[op: ${failedOperation} | path: ${failedPath}]'), true);
     assert.equal(superAdminSrc.includes('Sync Super Admin Privileges'), true);
     assert.equal(superAdminSrc.includes('Cloud Sync Diagnostic'), true);
+    assert.equal(superAdminSrc.includes('npm run set-super-admin'), true);
 
     // 4. classifyFirestoreError preserves operation and backfills path on FirestoreSyncError
     const baseErr = new FirestoreSyncError('Permission denied', 'permission-denied', 'publishGlobalNotice');
@@ -3544,9 +3559,11 @@ async function runAllUnitTests() {
     assert.equal(enriched.path, 'globalNotices/notice_1');
     assert.equal(enriched.isPermissionDenied, true);
 
-    // 5. normalizeFirebasePrivateKey repairs Vercel space-collapsed, literal \n, and quoted PEM keys
+    // 5. normalizeFirebasePrivateKey & getAdminSdkDiagnostics handle JSON, quoted escaped \n, and space-collapsed keys
     const cryptoMod = await import('node:crypto');
-    const { normalizeFirebasePrivateKey } = await import('../../api/_firebaseAdmin');
+    const { normalizeFirebasePrivateKey, getAdminSdkDiagnostics } = await import(
+      '../../api/_firebaseAdmin'
+    );
     const { privateKey: samplePem } = cryptoMod.generateKeyPairSync('rsa', {
       modulusLength: 1024,
       privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
@@ -3559,8 +3576,42 @@ async function runAllUnitTests() {
     assert.doesNotThrow(() => cryptoMod.createPrivateKey(normalizedFromSpaces));
 
     const escapedLiteral = samplePem.trim().replace(/\n/g, '\\n');
-    const normalizedFromEscaped = normalizeFirebasePrivateKey(escapedLiteral);
+    const normalizedFromEscaped = normalizeFirebasePrivateKey(`"${escapedLiteral}"`);
     assert.doesNotThrow(() => cryptoMod.createPrivateKey(normalizedFromEscaped));
+
+    const prevSa = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+    const prevEmail = process.env.FIREBASE_CLIENT_EMAIL;
+    const prevKey = process.env.FIREBASE_PRIVATE_KEY;
+    const prevProj = process.env.FIREBASE_PROJECT_ID;
+    try {
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+      process.env.FIREBASE_PROJECT_ID = '"pakedu-portal"';
+      process.env.FIREBASE_CLIENT_EMAIL = '"firebase-adminsdk-fbsvc@pakedu-portal.iam.gserviceaccount.com"';
+      process.env.FIREBASE_PRIVATE_KEY = `"${escapedLiteral}"`;
+      const envDiag = getAdminSdkDiagnostics();
+      assert.equal(envDiag.credentialSource, 'env_vars');
+      assert.equal(envDiag.projectId, 'pakedu-portal');
+      assert.equal(envDiag.keyShape.hasBeginMarker, true);
+      assert.equal(envDiag.keyShape.hasEndMarker, true);
+
+      process.env.FIREBASE_SERVICE_ACCOUNT_KEY = JSON.stringify({
+        project_id: 'pakedu-portal',
+        client_email: 'firebase-adminsdk-fbsvc@pakedu-portal.iam.gserviceaccount.com',
+        private_key: escapedLiteral,
+      });
+      const jsonDiag = getAdminSdkDiagnostics();
+      assert.equal(jsonDiag.credentialSource, 'service_account_json');
+      assert.equal(jsonDiag.keyShape.hasBeginMarker, true);
+    } finally {
+      if (prevSa === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+      else process.env.FIREBASE_SERVICE_ACCOUNT_KEY = prevSa;
+      if (prevEmail === undefined) delete process.env.FIREBASE_CLIENT_EMAIL;
+      else process.env.FIREBASE_CLIENT_EMAIL = prevEmail;
+      if (prevKey === undefined) delete process.env.FIREBASE_PRIVATE_KEY;
+      else process.env.FIREBASE_PRIVATE_KEY = prevKey;
+      if (prevProj === undefined) delete process.env.FIREBASE_PROJECT_ID;
+      else process.env.FIREBASE_PROJECT_ID = prevProj;
+    }
 
     console.log('✅ PASS: Super Admin Claim Bootstrap, Rules Audit & Sync Error Diagnostics Tests');
   }
