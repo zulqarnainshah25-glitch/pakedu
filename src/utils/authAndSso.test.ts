@@ -3616,6 +3616,204 @@ async function runAllUnitTests() {
     console.log('✅ PASS: Super Admin Claim Bootstrap, Rules Audit & Sync Error Diagnostics Tests');
   }
 
+  // 36. Phase A Feature 3: Bulk Import (Smart Column Mapping, CSV/XLSX Parsing, Validation, Batching & RBAC) Tests
+  {
+    const root = process.cwd();
+    const XLSXMod = await import('xlsx');
+    const {
+      detectSmartColumnMappings,
+      parseCsvText,
+      parseWorkbookArrayBuffer,
+      parseFlexibleDate,
+      normalizeGender,
+      resolveClassMatch,
+      validateStudentImportRows,
+      validateTeacherImportRows,
+      chunkArray,
+      buildImportErrorReportCsv,
+    } = await import('../features/sms/utils/bulkImportHelpers');
+
+    // 1. Smart Column Mapping across English, Urdu/SELD aliases, Fuse fuzzy matches & saved school overrides
+    const weirdHeaders = [
+      'Talib-e-ilm',
+      'Walid ka Naam',
+      'GR #',
+      'Jamaat',
+      'DOB',
+      'MobNo',
+      'Sex',
+      'Custom Unrecognized Column',
+    ];
+    const autoMapped = detectSmartColumnMappings(weirdHeaders, 'students', null);
+    const byHeader = Object.fromEntries(autoMapped.map((m) => [m.sourceHeader, m.targetField]));
+    assert.equal(byHeader['Talib-e-ilm'], 'fullName');
+    assert.equal(byHeader['Walid ka Naam'], 'fatherName');
+    assert.equal(byHeader['GR #'], 'grNumber');
+    assert.equal(byHeader['Jamaat'], 'className');
+    assert.equal(byHeader['DOB'], 'dob');
+    assert.equal(byHeader['MobNo'], 'guardianPhone');
+    assert.equal(byHeader['Sex'], 'gender');
+    assert.equal(byHeader['Custom Unrecognized Column'], 'ignore');
+
+    // Saved school mapping overrides any header name automatically on subsequent imports
+    const savedOverride = detectSmartColumnMappings(['Custom Unrecognized Column', 'StuName'], 'students', {
+      id: 'students',
+      schoolId: 'sch_1',
+      entityType: 'students',
+      columnMap: { 'Custom Unrecognized Column': 'address' },
+    });
+    assert.equal(savedOverride[0].targetField, 'address');
+    assert.equal(savedOverride[0].matchSource, 'saved');
+    assert.equal(savedOverride[1].targetField, 'fullName'); // Fuzzy matched StuName -> Student Name
+
+    // 2. Date & Gender & Class normalizers
+    assert.equal(parseFlexibleDate('15/08/2012').isoDate, '2012-08-15');
+    assert.equal(parseFlexibleDate('08-25-2013').isoDate, '2013-08-25');
+    assert.equal(parseFlexibleDate('2014-02-19').isoDate, '2014-02-19');
+    assert.equal(parseFlexibleDate(41136).valid, true);
+    assert.equal(parseFlexibleDate('not-a-date').valid, false);
+    assert.equal(normalizeGender('M').gender, 'Male');
+    assert.equal(normalizeGender('larki').gender, 'Female');
+    assert.equal(normalizeGender('unknown_xyz').valid, false);
+
+    const mockClasses = [
+      {
+        id: 'cls_9_a',
+        grade: 'Class 9',
+        section: 'A',
+        medium: 'English' as const,
+        academicYear: '2025-2026',
+        classTeacherId: 't_1',
+        classTeacherName: 'Teacher 1',
+        totalStudents: 12,
+        createdAt: '2025-01-01',
+      },
+    ];
+    assert.equal(resolveClassMatch('9-A', '', mockClasses)?.id, 'cls_9_a');
+    assert.equal(resolveClassMatch('IX A', '', mockClasses)?.id, 'cls_9_a');
+    assert.equal(resolveClassMatch('Class 12 - Z', '', mockClasses), null);
+
+    // 3. CSV & Excel Workbook round-trip parsing + validation (existing GR, duplicate GR, missing class, valid rows)
+    const sampleCsv = [
+      'Student Name,Father Name,GR No,Class,Gender,DOB,Phone',
+      '  Ayesha   Khan , Tariq Khan , GR-1001 , 9-A , F , 15/08/2012 , 0300-1112233 ',
+      'Existing Student,Father X,GR-9999,Class 9 - A,Male,2011-05-05,0300-9998887',
+      'Duplicate In Batch,Father Y,GR-1001,Class 9 - A,M,01/01/2012,0300-2223344',
+      'Bad Class Student,Father Z,GR-1002,Class 12 - B,Male,01/01/2012,0300-3334455',
+    ].join('\n');
+    const csvParsed = parseCsvText(sampleCsv);
+    assert.equal(csvParsed.rows.length, 4);
+
+    // Also test SheetJS .xlsx arrayBuffer parsing
+    const ws = XLSXMod.utils.json_to_sheet(csvParsed.rows);
+    const wb = XLSXMod.utils.book_new();
+    XLSXMod.utils.book_append_sheet(wb, ws, 'Students');
+    const xlsxBuf = XLSXMod.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const xlsxParsed = parseWorkbookArrayBuffer(xlsxBuf);
+    assert.equal(xlsxParsed.data.rows.length, 4);
+
+    const existingStudents: any[] = [
+      {
+        id: 'std_existing',
+        grNumber: 'GR-9999',
+        fullName: 'Existing',
+        fatherName: 'F',
+        gender: 'Male',
+        classId: 'cls_9_a',
+        grade: 'Class 9',
+        section: 'A',
+        dob: '2011-01-01',
+        admissionDate: '2025-01-01',
+        guardianPhone: '0300-0000000',
+        status: 'active',
+      },
+    ];
+    const studentMapList = detectSmartColumnMappings(xlsxParsed.data.headers, 'students');
+    const studentMap = Object.fromEntries(studentMapList.map((m) => [m.sourceHeader, m.targetField]));
+    const validatedStudents = validateStudentImportRows({
+      rows: xlsxParsed.data.rows,
+      columnMap: studentMap,
+      existingStudents,
+      schoolClasses: mockClasses,
+    });
+    assert.equal(validatedStudents.validCount, 1);
+    assert.equal(validatedStudents.invalidCount, 3);
+    assert.equal(validatedStudents.results[0].record?.fullName, 'Ayesha Khan');
+    assert.equal(validatedStudents.results[0].record?.dob, '2012-08-15');
+    assert.equal(validatedStudents.results[0].record?.gender, 'Female');
+
+    // 4. Teacher validation & duplicate email detection
+    const teacherValidation = validateTeacherImportRows({
+      rows: [
+        { 'Teacher Name': 'Bilal Soomro', Designation: 'HST', Email: 'bilal@seld.gos.pk', 'Assigned Classes': 'Class 9 - A' },
+        { 'Teacher Name': 'Dup Teacher', Designation: 'PST', Email: 'bilal@seld.gos.pk', 'Assigned Classes': 'Class 9 - A' },
+      ],
+      columnMap: {
+        'Teacher Name': 'fullName',
+        Designation: 'designation',
+        Email: 'email',
+        'Assigned Classes': 'assignedClasses',
+      },
+      existingTeachers: [],
+      schoolClasses: mockClasses,
+    });
+    assert.equal(teacherValidation.validCount, 1);
+    assert.equal(teacherValidation.invalidCount, 1);
+    assert.deepEqual(teacherValidation.results[0].record?.assignedClasses, ['cls_9_a']);
+
+    // 5. Batch chunking (max 500 per Firestore batch) & CSV Error Report generation
+    const chunks = chunkArray(Array.from({ length: 1250 }, (_, i) => i), 500);
+    assert.deepEqual(
+      chunks.map((c) => c.length),
+      [500, 500, 250]
+    );
+    const errorCsv = buildImportErrorReportCsv(
+      validatedStudents.results
+        .filter((r) => !r.isValid)
+        .map((r) => ({ rowNumber: r.rowNumber, rawRow: r.rawRow, reasons: r.errors }))
+    );
+    assert.equal(errorCsv.includes('Sheet Row #'), true);
+    assert.equal(errorCsv.includes('Error Reasons'), true);
+
+    // 6. RBAC, Firestore Rules & Component Integration Audit
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const serviceSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/services/smsFirestoreService.ts'),
+      'utf-8'
+    );
+    const smsCtxSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/context/SmsContext.tsx'),
+      'utf-8'
+    );
+    const studentDirSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/StudentDirectory.tsx'),
+      'utf-8'
+    );
+    const teacherMgmtSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/TeacherManagement.tsx'),
+      'utf-8'
+    );
+    const modalSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/BulkImportModal.tsx'),
+      'utf-8'
+    );
+
+    assert.equal(rulesSrc.includes('match /importMappings/{mappingId}'), true);
+    assert.equal(rulesSrc.includes("mappingId == 'students'"), true);
+    assert.equal(serviceSrc.includes('writeBatch(db)'), true);
+    assert.equal(serviceSrc.includes('batchWriteStudentsToFirestore'), true);
+    assert.equal(serviceSrc.includes('batchWriteTeachersToFirestore'), true);
+    assert.equal(smsCtxSrc.includes('bulkImportStudents'), true);
+    assert.equal(smsCtxSrc.includes('bulkImportTeachers'), true);
+    assert.equal(studentDirSrc.includes('Bulk Import Students'), true);
+    assert.equal(teacherMgmtSrc.includes('Bulk Import Teachers'), true);
+    assert.equal(teacherMgmtSrc.includes('canBulkImportTeachers'), true);
+    assert.equal(modalSrc.includes('.csv,.xlsx,.xls'), true);
+    assert.equal(modalSrc.includes('Download Error Report (CSV)'), true);
+
+    console.log('✅ PASS: Phase A Feature 3 Bulk Import Smart Mapping, Validation, Batching & RBAC Tests');
+  }
+
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');
 }
 

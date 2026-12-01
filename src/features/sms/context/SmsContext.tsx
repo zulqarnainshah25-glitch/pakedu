@@ -42,6 +42,11 @@ import {
   NotificationChannel,
   NotificationTemplateType,
   NotificationTriggerSource,
+  BulkImportEntityType,
+  BulkImportFieldKey,
+  BulkImportProgress,
+  BulkImportExecutionResult,
+  SavedColumnMappingProfile,
 } from '../types';
 import {
   buildDefaultNotificationTemplates,
@@ -204,7 +209,12 @@ import {
   fetchAllParentNotificationPrefsFromFirestore,
   fetchSingleParentNotificationPrefsFromFirestore,
   saveParentNotificationPrefsToFirestore,
+  fetchBulkImportMappingsFromFirestore,
+  saveBulkImportMappingToFirestore,
+  batchWriteStudentsToFirestore,
+  batchWriteTeachersToFirestore,
 } from '../services/smsFirestoreService';
+import { chunkArray } from '../utils/bulkImportHelpers';
 import {
   ApprovedSchoolEmployee,
   EMPLOYEE_NOT_FOUND_IN_SCHOOL_ERROR,
@@ -393,6 +403,21 @@ interface SmsContextType {
   updateTeacherProfile: (teacherId: string, updates: Partial<TeacherInfo>) => void;
   toggleAdmissionIncharge: (teacherId: string) => void;
   canAdmitStudents: boolean;
+
+  // Phase A Feature 3: Bulk Import (Students & Teachers)
+  bulkImportMappings: Partial<Record<BulkImportEntityType, SavedColumnMappingProfile>>;
+  saveBulkImportMapping: (
+    entityType: BulkImportEntityType,
+    columnMap: Record<string, BulkImportFieldKey>
+  ) => Promise<void>;
+  bulkImportStudents: (
+    items: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<Student, 'id'> }>,
+    onProgress?: (progress: BulkImportProgress) => void
+  ) => Promise<BulkImportExecutionResult>;
+  bulkImportTeachers: (
+    items: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<TeacherInfo, 'id'> }>,
+    onProgress?: (progress: BulkImportProgress) => void
+  ) => Promise<BulkImportExecutionResult>;
 
   // Attendance
   attendanceRegisters: Record<string, DailyClassAttendance>;
@@ -652,6 +677,7 @@ const SMS_NOTIFICATION_TEMPLATES_STORAGE_KEY = 'pakedu_sms_notif_templates_v1';
 const SMS_NOTIFICATION_SETTINGS_STORAGE_KEY = 'pakedu_sms_notif_settings_v1';
 const SMS_NOTIFICATION_QUEUE_STORAGE_KEY = 'pakedu_sms_notif_queue_v1';
 const SMS_PARENT_NOTIF_PREFS_STORAGE_KEY = 'pakedu_sms_parent_notif_prefs_v1';
+const SMS_BULK_IMPORT_MAPPINGS_STORAGE_KEY = 'pakedu_sms_bulk_import_mappings_v1';
 
 const SmsContext = createContext<SmsContextType | undefined>(undefined);
 
@@ -4257,6 +4283,23 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch((err) => console.warn('[Firestore] Notice: Parent notification prefs fetch error:', err));
 
+    const isAdmissionInchargeForSync = Boolean(currentUserProfile?.isAdmissionIncharge);
+    if (isAdminForSync || isAdmissionInchargeForSync) {
+      fetchBulkImportMappingsFromFirestore(schoolId)
+        .then((remoteMappings) => {
+          if (!cancelled && remoteMappings && Object.keys(remoteMappings).length > 0) {
+            setBulkImportMappingsBySchool((prev) => ({
+              ...prev,
+              [schoolId]: {
+                ...(prev[schoolId] || {}),
+                ...remoteMappings,
+              },
+            }));
+          }
+        })
+        .catch((err) => console.warn('[Firestore] Notice: Import mappings fetch error:', err));
+    }
+
     return () => {
       cancelled = true;
     };
@@ -5163,6 +5206,273 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
     return newStudent;
+  };
+
+  // Phase A Feature 3: Saved Bulk Import Mappings & Batch Import Actions
+  const [bulkImportMappingsBySchool, setBulkImportMappingsBySchool] = useState<
+    Record<string, Partial<Record<BulkImportEntityType, SavedColumnMappingProfile>>>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(SMS_BULK_IMPORT_MAPPINGS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SMS_BULK_IMPORT_MAPPINGS_STORAGE_KEY,
+        JSON.stringify(bulkImportMappingsBySchool)
+      );
+    } catch {}
+  }, [bulkImportMappingsBySchool]);
+
+  const bulkImportMappings = useMemo(
+    () => (activeSchool.id ? bulkImportMappingsBySchool[activeSchool.id] || {} : {}),
+    [bulkImportMappingsBySchool, activeSchool.id]
+  );
+
+  const saveBulkImportMapping = async (
+    entityType: BulkImportEntityType,
+    columnMap: Record<string, BulkImportFieldKey>
+  ): Promise<void> => {
+    if (!activeSchool.id) return;
+    if (entityType === 'teachers') {
+      const isSchoolAdminActor =
+        !isSuperAdmin &&
+        !isImpersonating &&
+        (effectiveRole === 'admin' || effectiveRole === 'principal');
+      if (!isSchoolAdminActor) return;
+    } else if (!(canAdmitStudents || (!isSuperAdmin && !isImpersonating && (effectiveRole === 'admin' || effectiveRole === 'principal')))) {
+      return;
+    }
+
+    const profile: SavedColumnMappingProfile = {
+      id: entityType,
+      schoolId: activeSchool.id,
+      entityType,
+      columnMap,
+      updatedByUid: authUserUid || undefined,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setBulkImportMappingsBySchool((prev) => ({
+      ...prev,
+      [activeSchool.id]: {
+        ...(prev[activeSchool.id] || {}),
+        [entityType]: profile,
+      },
+    }));
+
+    if (!demoMode && !isDeviceOffline()) {
+      void saveBulkImportMappingToFirestore(activeSchool.id, profile).catch((err) =>
+        console.warn('[BulkImport] Failed to persist school mapping:', err)
+      );
+    }
+  };
+
+  const bulkImportStudents = async (
+    items: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<Student, 'id'> }>,
+    onProgress?: (progress: BulkImportProgress) => void
+  ): Promise<BulkImportExecutionResult> => {
+    const isAllowed =
+      !isSuperAdmin &&
+      !isImpersonating &&
+      (effectiveRole === 'admin' || effectiveRole === 'principal' || canAdmitStudents);
+
+    if (!isAllowed || blockSchoolMutation('bulkImportStudents')) {
+      throw new Error(
+        'Access Denied: Only School Admin or designated Admission Incharge can bulk import students.'
+      );
+    }
+    if (!ensureFeatureAllowed('add_student', 'Bulk Student Import')) {
+      throw new Error('Subscription plan limit reached for adding students.');
+    }
+    if (
+      activeSchoolPlanAccess.maxStudents !== null &&
+      students.length + items.length > activeSchoolPlanAccess.maxStudents
+    ) {
+      openUpgradeModal(
+        'add_student',
+        'Bulk Student Capacity Exceeded',
+        `Your current ${activeSchoolPlanAccess.planName} plan allows up to ${activeSchoolPlanAccess.maxStudents} students (${students.length} enrolled, attempting to add ${items.length}). Upgrade your plan to import this batch.`
+      );
+      throw new Error(
+        `Student capacity exceeded (max ${activeSchoolPlanAccess.maxStudents} on ${activeSchoolPlanAccess.planName} plan).`
+      );
+    }
+
+    const batchSeed = Date.now().toString(36);
+    const prepared = items.map((item, idx) => {
+      const id = `std_${batchSeed}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+      const rec = item.record;
+      const parentInviteCode = rec.parentInviteCode || generateParentInviteCode(rec.grNumber);
+      const studentInviteCode = rec.studentInviteCode || generateStudentInviteCode(rec.grNumber);
+
+      const student: Student = {
+        ...rec,
+        id,
+        parentInviteCode,
+        parentEmail: rec.parentEmail?.trim().toLowerCase() || undefined,
+        studentInviteCode,
+        studentEmail: rec.studentEmail?.trim().toLowerCase() || undefined,
+      };
+      return {
+        rowNumber: item.rowNumber,
+        rawRow: item.rawRow,
+        student,
+      };
+    });
+
+    if (demoMode || !activeSchool.id) {
+      const batches = chunkArray(prepared, 500);
+      const deltas: Record<string, number> = {};
+      prepared.forEach(({ student }) => {
+        deltas[student.classId] = (deltas[student.classId] || 0) + 1;
+      });
+      setStudents((prev) => [...prepared.map((p) => p.student), ...prev]);
+      setClasses((prev) =>
+        prev.map((c) =>
+          deltas[c.id] ? { ...c, totalStudents: (c.totalStudents || 0) + deltas[c.id] } : c
+        )
+      );
+      onProgress?.({
+        processed: prepared.length,
+        total: prepared.length,
+        imported: prepared.length,
+        failed: 0,
+        batchIndex: batches.length || 1,
+        totalBatches: batches.length || 1,
+      });
+      return {
+        entityType: 'students',
+        totalRows: prepared.length,
+        validCount: prepared.length,
+        importedCount: prepared.length,
+        failedCount: 0,
+        failedRows: [],
+        classCountDeltas: deltas,
+      };
+    }
+
+    const { importedStudents, failedRows, classCountDeltas } =
+      await batchWriteStudentsToFirestore({
+        schoolId: activeSchool.id,
+        items: prepared,
+        existingClasses: classes,
+        onProgress,
+      });
+
+    if (importedStudents.length > 0) {
+      setStudents((prev) => [...importedStudents, ...prev]);
+      setClasses((prev) =>
+        prev.map((c) =>
+          classCountDeltas[c.id]
+            ? { ...c, totalStudents: (c.totalStudents || 0) + classCountDeltas[c.id] }
+            : c
+        )
+      );
+    }
+
+    return {
+      entityType: 'students',
+      totalRows: prepared.length,
+      validCount: prepared.length,
+      importedCount: importedStudents.length,
+      failedCount: failedRows.length,
+      failedRows,
+      classCountDeltas,
+    };
+  };
+
+  const bulkImportTeachers = async (
+    items: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<TeacherInfo, 'id'> }>,
+    onProgress?: (progress: BulkImportProgress) => void
+  ): Promise<BulkImportExecutionResult> => {
+    const isSchoolAdminOnly =
+      !isSuperAdmin &&
+      !isImpersonating &&
+      (effectiveRole === 'admin' || effectiveRole === 'principal');
+
+    if (!isSchoolAdminOnly || blockSchoolMutation('bulkImportTeachers')) {
+      throw new Error('Access Denied: Only School Admin can bulk import teachers.');
+    }
+    if (!ensureFeatureAllowed('add_teacher', 'Bulk Faculty Import')) {
+      throw new Error('Subscription plan limit reached for adding teachers.');
+    }
+    if (
+      activeSchoolPlanAccess.maxTeachers !== null &&
+      teachers.length + items.length > activeSchoolPlanAccess.maxTeachers
+    ) {
+      openUpgradeModal(
+        'add_teacher',
+        'Bulk Faculty Capacity Exceeded',
+        `Your current ${activeSchoolPlanAccess.planName} plan allows up to ${activeSchoolPlanAccess.maxTeachers} teachers (${teachers.length} active, attempting to add ${items.length}). Upgrade your plan to import this batch.`
+      );
+      throw new Error(
+        `Teacher capacity exceeded (max ${activeSchoolPlanAccess.maxTeachers} on ${activeSchoolPlanAccess.planName} plan).`
+      );
+    }
+
+    const batchSeed = Date.now().toString(36);
+    const prepared = items.map((item, idx) => {
+      const id = `t_${batchSeed}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+      const teacher: TeacherInfo = {
+        ...item.record,
+        id,
+      };
+      return {
+        rowNumber: item.rowNumber,
+        rawRow: item.rawRow,
+        teacher,
+      };
+    });
+
+    if (demoMode || !activeSchool.id) {
+      const batches = chunkArray(prepared, 500);
+      setTeachers((prev) => [...prepared.map((p) => p.teacher), ...prev]);
+      onProgress?.({
+        processed: prepared.length,
+        total: prepared.length,
+        imported: prepared.length,
+        failed: 0,
+        batchIndex: batches.length || 1,
+        totalBatches: batches.length || 1,
+      });
+      return {
+        entityType: 'teachers',
+        totalRows: prepared.length,
+        validCount: prepared.length,
+        importedCount: prepared.length,
+        failedCount: 0,
+        failedRows: [],
+        classCountDeltas: {},
+      };
+    }
+
+    const { importedTeachers, failedRows } = await batchWriteTeachersToFirestore({
+      schoolId: activeSchool.id,
+      items: prepared,
+      onProgress,
+    });
+
+    if (importedTeachers.length > 0) {
+      setTeachers((prev) => [...importedTeachers, ...prev]);
+    }
+
+    return {
+      entityType: 'teachers',
+      totalRows: prepared.length,
+      validCount: prepared.length,
+      importedCount: importedTeachers.length,
+      failedCount: failedRows.length,
+      failedRows,
+      classCountDeltas: {},
+    };
   };
 
   const updateStudent = (id: string, updated: Partial<Student>) => {
@@ -8102,6 +8412,10 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateTeacherProfile,
         toggleAdmissionIncharge,
         canAdmitStudents,
+        bulkImportMappings,
+        saveBulkImportMapping,
+        bulkImportStudents,
+        bulkImportTeachers,
         feeStructures,
         feePayments,
         feeConcessions,

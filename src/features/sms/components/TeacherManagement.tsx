@@ -20,10 +20,12 @@ import {
   Calendar,
   Search,
   FileText,
+  Upload,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import { TeacherJoinRequest, TeacherInfo } from '../types';
 import { AppointmentLetterModal } from './AppointmentLetterModal';
+import { BulkImportModal } from './BulkImportModal';
 
 export const TeacherManagement: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const {
@@ -36,7 +38,17 @@ export const TeacherManagement: React.FC<{ onBack: () => void }> = ({ onBack }) 
     toggleAdmissionIncharge,
     activeSchool,
     ensureFeatureAllowed,
+    userRole,
+    isSuperAdmin,
+    isImpersonating,
   } = useSms();
+
+  const canBulkImportTeachers =
+    !isSuperAdmin &&
+    !isImpersonating &&
+    (userRole === 'admin' || userRole === 'principal');
+
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'roster' | 'profiles' | 'requests'>('roster');
   const [selectedRequest, setSelectedRequest] = useState<TeacherJoinRequest | null>(null);
@@ -168,7 +180,17 @@ export const TeacherManagement: React.FC<{ onBack: () => void }> = ({ onBack }) 
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canBulkImportTeachers && (
+              <button
+                type="button"
+                onClick={() => setIsBulkImportOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#7F1D1D] hover:bg-[#651414] text-white text-xs font-semibold rounded-xl shadow-xs transition cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Bulk Import Teachers</span>
+              </button>
+            )}
             <span className="px-3 py-1.5 rounded-xl bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E] dark:text-[#E7E0D4] text-xs font-semibold">
               Total Faculty: {teachers.length}
             </span>
@@ -858,6 +880,14 @@ export const TeacherManagement: React.FC<{ onBack: () => void }> = ({ onBack }) 
               .join(', ') || 'General Faculty Duties'
           }
           school={activeSchool}
+        />
+      )}
+
+      {isBulkImportOpen && canBulkImportTeachers && (
+        <BulkImportModal
+          isOpen={isBulkImportOpen}
+          onClose={() => setIsBulkImportOpen(false)}
+          entityType="teachers"
         />
       )}
     </div>

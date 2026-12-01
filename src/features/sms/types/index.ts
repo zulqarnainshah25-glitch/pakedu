@@ -855,5 +855,99 @@ export interface NotificationQueueItem {
   updatedAt?: any;
 }
 
+// =========================================================================
+// Phase A Feature 3: Bulk Import (Students & Teachers) with Smart Mapping
+// =========================================================================
+export type BulkImportEntityType = 'students' | 'teachers';
+
+export type StudentImportFieldKey =
+  | 'fullName'
+  | 'fatherName'
+  | 'grNumber'
+  | 'className'
+  | 'section'
+  | 'gender'
+  | 'dob'
+  | 'admissionDate'
+  | 'guardianPhone'
+  | 'bFormNumber'
+  | 'address'
+  | 'parentEmail'
+  | 'studentEmail'
+  | 'status';
+
+export type TeacherImportFieldKey =
+  | 'fullName'
+  | 'fatherName'
+  | 'designation'
+  | 'email'
+  | 'phone'
+  | 'cnic'
+  | 'joiningDate'
+  | 'assignedClasses'
+  | 'status';
+
+export type BulkImportFieldKey = StudentImportFieldKey | TeacherImportFieldKey | 'ignore';
+
+export interface ImportFieldDefinition {
+  key: Exclude<BulkImportFieldKey, 'ignore'>;
+  label: string;
+  required: boolean;
+  aliases: string[];
+  example?: string;
+}
+
+export interface ColumnMappingMatch {
+  sourceHeader: string;
+  targetField: BulkImportFieldKey;
+  confidence: number;
+  matchSource: 'saved' | 'exact' | 'synonym' | 'fuzzy' | 'manual' | 'unmatched';
+}
+
+export interface SavedColumnMappingProfile {
+  id: BulkImportEntityType;
+  schoolId: string;
+  entityType: BulkImportEntityType;
+  columnMap: Record<string, BulkImportFieldKey>;
+  updatedByUid?: string;
+  updatedAt?: string;
+}
+
+export interface ParsedImportRowResult<T> {
+  rowNumber: number; // 1-based sheet row number (2+ for data rows)
+  rawRow: Record<string, any>;
+  mappedValues: Record<string, string>;
+  isValid: boolean;
+  errors: string[];
+  warnings: string[];
+  record?: T;
+}
+
+export interface BulkImportProgress {
+  processed: number;
+  total: number;
+  imported: number;
+  failed: number;
+  batchIndex: number;
+  totalBatches: number;
+}
+
+export interface BulkImportFailedRow {
+  rowNumber: number;
+  rawRow: Record<string, any>;
+  reasons: string[];
+}
+
+export interface BulkImportExecutionResult {
+  entityType: BulkImportEntityType;
+  totalRows: number;
+  validCount: number;
+  importedCount: number;
+  failedCount: number;
+  failedRows: BulkImportFailedRow[];
+  classCountDeltas: Record<string, number>;
+}
+
+
 
 

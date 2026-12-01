@@ -10,6 +10,7 @@ import {
   where,
   onSnapshot,
   serverTimestamp,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { sanitizeFirestoreData } from '../../../utils/firestoreSanitizer';
@@ -59,7 +60,12 @@ import {
   SchoolNotificationSettings,
   ParentNotificationPreferences,
   NotificationQueueItem,
+  BulkImportEntityType,
+  BulkImportProgress,
+  BulkImportFailedRow,
+  SavedColumnMappingProfile,
 } from '../types';
+import { chunkArray } from '../utils/bulkImportHelpers';
 import type { SyllabusPreset } from '../../../data/syllabusPresets';
 import {
   type FirestoreServiceErrorCode,
@@ -3260,4 +3266,258 @@ export async function saveParentNotificationPrefsToFirestore(
       { merge: true }
     )
   );
+}
+
+// =========================================================================
+// Phase A Feature 3: Bulk Import Column Mappings & Firestore Batch Writers
+// =========================================================================
+
+export async function fetchBulkImportMappingsFromFirestore(
+  schoolId: string
+): Promise<Partial<Record<BulkImportEntityType, SavedColumnMappingProfile>>> {
+  if (!schoolId) return {};
+  const path = `schools/${schoolId}/importMappings`;
+  try {
+    const snap = await getDocs(collection(db, 'schools', schoolId, 'importMappings'));
+    const mappings: Partial<Record<BulkImportEntityType, SavedColumnMappingProfile>> = {};
+    snap.forEach((d) => {
+      if (!d.exists()) return;
+      const data = normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as SavedColumnMappingProfile;
+      if (data.entityType === 'students' || data.entityType === 'teachers') {
+        mappings[data.entityType] = data;
+      }
+    });
+    return mappings;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchBulkImportMappings', path);
+  }
+}
+
+export async function saveBulkImportMappingToFirestore(
+  schoolId: string,
+  profile: SavedColumnMappingProfile
+): Promise<void> {
+  if (!schoolId || !profile.entityType) return;
+  const path = `schools/${schoolId}/importMappings/${profile.entityType}`;
+  try {
+    const payload: SavedColumnMappingProfile = {
+      ...profile,
+      id: profile.entityType,
+      schoolId,
+      updatedAt: new Date().toISOString(),
+    };
+    await runOnlineFirestoreWrite('saveBulkImportMapping', path, () =>
+      setDoc(
+        doc(db, 'schools', schoolId, 'importMappings', profile.entityType),
+        sanitizeFirestoreData(payload),
+        { merge: true }
+      )
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveBulkImportMapping', path);
+  }
+}
+
+export async function batchWriteStudentsToFirestore(params: {
+  schoolId: string;
+  items: Array<{ rowNumber: number; rawRow: Record<string, any>; student: Student }>;
+  existingClasses: ClassSection[];
+  onProgress?: (progress: BulkImportProgress) => void;
+}): Promise<{
+  importedStudents: Student[];
+  failedRows: BulkImportFailedRow[];
+  classCountDeltas: Record<string, number>;
+}> {
+  const { schoolId, items, existingClasses, onProgress } = params;
+  if (!schoolId) {
+    throw new FirestoreSyncError('School ID is required for bulk import', 'invalid-argument', 'bulkImportStudents');
+  }
+  if (isDeviceOffline()) {
+    throw new FirestoreSyncError('Cannot run Firestore bulk batch import while offline', 'offline', 'bulkImportStudents', {
+      path: `schools/${schoolId}/students`,
+    });
+  }
+
+  const batches = chunkArray(items, 500);
+  const importedStudents: Student[] = [];
+  const failedRows: BulkImportFailedRow[] = [];
+  const classCountDeltas: Record<string, number> = {};
+  let processed = 0;
+
+  for (let bIdx = 0; bIdx < batches.length; bIdx += 1) {
+    const chunk = batches[bIdx];
+    const batch = writeBatch(db);
+    chunk.forEach(({ student }) => {
+      const ref = doc(db, 'schools', schoolId, 'students', student.id);
+      batch.set(
+        ref,
+        sanitizeFirestoreData({
+          ...student,
+          updatedAt: serverTimestamp(),
+        }),
+        { merge: true }
+      );
+    });
+
+    try {
+      await batch.commit();
+      chunk.forEach(({ student }) => {
+        importedStudents.push(student);
+        classCountDeltas[student.classId] = (classCountDeltas[student.classId] || 0) + 1;
+      });
+    } catch (err) {
+      const classified = classifyFirestoreError(
+        err,
+        'bulkImportStudents',
+        `schools/${schoolId}/students`
+      );
+      chunk.forEach((item) => {
+        failedRows.push({
+          rowNumber: item.rowNumber,
+          rawRow: item.rawRow,
+          reasons: [classified.message || 'Firestore batch write rejected'],
+        });
+      });
+    }
+
+    processed += chunk.length;
+    onProgress?.({
+      processed,
+      total: items.length,
+      imported: importedStudents.length,
+      failed: failedRows.length,
+      batchIndex: bIdx + 1,
+      totalBatches: batches.length,
+    });
+  }
+
+  // Update class totalStudents counts in separate batches (<= 500 classes per batch)
+  const affectedClassIds = Object.keys(classCountDeltas);
+  if (affectedClassIds.length > 0 && importedStudents.length > 0) {
+    const classBatches = chunkArray(affectedClassIds, 500);
+    for (const classChunk of classBatches) {
+      try {
+        const classBatch = writeBatch(db);
+        let hasWrites = false;
+        classChunk.forEach((cid) => {
+          const cls = existingClasses.find((c) => c.id === cid);
+          if (!cls) return;
+          const nextCount = (cls.totalStudents || 0) + (classCountDeltas[cid] || 0);
+          const classRef = doc(db, 'schools', schoolId, 'classes', cid);
+          classBatch.set(
+            classRef,
+            sanitizeFirestoreData({
+              ...cls,
+              totalStudents: nextCount,
+              updatedAt: serverTimestamp(),
+            }),
+            { merge: true }
+          );
+          hasWrites = true;
+        });
+        if (hasWrites) {
+          await classBatch.commit();
+        }
+      } catch (classErr) {
+        console.warn('[Firestore][BulkImport] Class count update notice:', classErr);
+      }
+    }
+  }
+
+  if (importedStudents.length > 0) {
+    void recordServerBaselinesBatch(
+      importedStudents.map((s) => ({
+        docPath: `schools/${schoolId}/students/${s.id}`,
+        snapshot: s,
+      }))
+    );
+  }
+
+  return {
+    importedStudents,
+    failedRows,
+    classCountDeltas,
+  };
+}
+
+export async function batchWriteTeachersToFirestore(params: {
+  schoolId: string;
+  items: Array<{ rowNumber: number; rawRow: Record<string, any>; teacher: TeacherInfo }>;
+  onProgress?: (progress: BulkImportProgress) => void;
+}): Promise<{
+  importedTeachers: TeacherInfo[];
+  failedRows: BulkImportFailedRow[];
+}> {
+  const { schoolId, items, onProgress } = params;
+  if (!schoolId) {
+    throw new FirestoreSyncError('School ID is required for teacher bulk import', 'invalid-argument', 'bulkImportTeachers');
+  }
+  if (isDeviceOffline()) {
+    throw new FirestoreSyncError('Cannot run Firestore bulk batch import while offline', 'offline', 'bulkImportTeachers', {
+      path: `schools/${schoolId}/teachers`,
+    });
+  }
+
+  const batches = chunkArray(items, 500);
+  const importedTeachers: TeacherInfo[] = [];
+  const failedRows: BulkImportFailedRow[] = [];
+  let processed = 0;
+
+  for (let bIdx = 0; bIdx < batches.length; bIdx += 1) {
+    const chunk = batches[bIdx];
+    const batch = writeBatch(db);
+    chunk.forEach(({ teacher }) => {
+      const ref = doc(db, 'schools', schoolId, 'teachers', teacher.id);
+      batch.set(
+        ref,
+        sanitizeFirestoreData({
+          ...teacher,
+          updatedAt: serverTimestamp(),
+        }),
+        { merge: true }
+      );
+    });
+
+    try {
+      await batch.commit();
+      chunk.forEach(({ teacher }) => importedTeachers.push(teacher));
+    } catch (err) {
+      const classified = classifyFirestoreError(
+        err,
+        'bulkImportTeachers',
+        `schools/${schoolId}/teachers`
+      );
+      chunk.forEach((item) => {
+        failedRows.push({
+          rowNumber: item.rowNumber,
+          rawRow: item.rawRow,
+          reasons: [classified.message || 'Firestore batch write rejected'],
+        });
+      });
+    }
+
+    processed += chunk.length;
+    onProgress?.({
+      processed,
+      total: items.length,
+      imported: importedTeachers.length,
+      failed: failedRows.length,
+      batchIndex: bIdx + 1,
+      totalBatches: batches.length,
+    });
+  }
+
+  if (importedTeachers.length > 0) {
+    void recordServerBaselinesBatch(
+      importedTeachers.map((t) => ({
+        docPath: `schools/${schoolId}/teachers/${t.id}`,
+        snapshot: t,
+      }))
+    );
+  }
+
+  return {
+    importedTeachers,
+    failedRows,
+  };
 }

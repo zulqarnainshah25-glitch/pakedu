@@ -34,6 +34,7 @@ import {
 import { useSms } from '../context/SmsContext';
 import { Student } from '../types';
 import { calculateStudentFeeLedger } from '../utils/feeCalculations';
+import { BulkImportModal } from './BulkImportModal';
 
 interface StudentDirectoryProps {
   onBack: () => void;
@@ -72,10 +73,16 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
     generateStudentInviteForStudent,
     isOnline,
     ensureFeatureAllowed,
+    isSuperAdmin,
+    isImpersonating,
   } = useSms();
 
   const isAdmin = userRole === 'admin' || userRole === 'principal' || userRole === 'super-admin';
   const canAdmitOrEdit = isAdmin || canAdmitStudents;
+  const canBulkImportStudents =
+    !isSuperAdmin &&
+    !isImpersonating &&
+    (userRole === 'admin' || userRole === 'principal' || canAdmitStudents);
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -85,6 +92,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
 
   // Modal states
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [viewingStudent, setViewingStudent] = useState<Student | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -576,7 +584,17 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {canBulkImportStudents && (
+              <button
+                type="button"
+                onClick={() => setIsBulkImportOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FAF8F5] dark:bg-[#2C1215] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014] text-[#58181D] dark:text-[#FED7AA] border border-[#D6CCC2] dark:border-[#7F1D1D]/60 text-xs font-semibold rounded-xl shadow-xs transition cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Bulk Import Students</span>
+              </button>
+            )}
             {canAdmitOrEdit ? (
               <button
                 type="button"
@@ -2005,6 +2023,14 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {isBulkImportOpen && canBulkImportStudents && (
+        <BulkImportModal
+          isOpen={isBulkImportOpen}
+          onClose={() => setIsBulkImportOpen(false)}
+          entityType="students"
+        />
       )}
     </div>
   );

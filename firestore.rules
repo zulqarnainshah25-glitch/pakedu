@@ -773,7 +773,14 @@ service cloud.firestore {
       // --- Subcollection: Classes (/schools/{schoolId}/classes/{classId}) ---
       match /classes/{classId} {
         allow get, list: if isSchoolMember(schoolId) || isSchoolParent(schoolId) || isSchoolStudentInClass(schoolId, classId);
-        allow create, update: if isSchoolAdmin(schoolId) && isValidId(classId) && isValidClassSection(incoming());
+        allow create: if isSchoolAdmin(schoolId) && isValidId(classId) && isValidClassSection(incoming());
+        allow update: if isValidId(classId) && isValidClassSection(incoming()) && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('isAdmissionIncharge', false) == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalStudents', 'updatedAt'])
+          )
+        );
         allow delete: if isSchoolAdmin(schoolId);
       }
 
@@ -1212,6 +1219,24 @@ service cloud.firestore {
             (isSchoolParent(schoolId) && userDoc().get('childStudentId', '') == studentId)
           );
         allow delete: if isSuperAdmin() || isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Saved Bulk Import Column Mappings (/schools/{schoolId}/importMappings/{mappingId}) ---
+      match /importMappings/{mappingId} {
+        allow get, list: if !isSuperAdmin() && (
+          isSchoolAdmin(schoolId) ||
+          (isSchoolMember(schoolId) && userDoc().get('isAdmissionIncharge', false) == true)
+        );
+        allow create, update: if !isSuperAdmin() &&
+          isValidId(mappingId) &&
+          (mappingId in ['students', 'teachers']) && (
+            isSchoolAdmin(schoolId) || (
+              mappingId == 'students' &&
+              isSchoolMember(schoolId) &&
+              userDoc().get('isAdmissionIncharge', false) == true
+            )
+          );
+        allow delete: if !isSuperAdmin() && isSchoolAdmin(schoolId);
       }
     }
 
