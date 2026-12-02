@@ -15,6 +15,9 @@ export type ActiveToolId =
   | 'sms-homework'
   | 'sms-certificates'
   | 'sms-payroll'
+  | 'sms-analytics'
+  | 'sms-audit-logs'
+  | 'sms-export'
   | 'sms-parent'
   | 'sms-student-portal'
   | 'super-admin'
@@ -47,6 +50,9 @@ export const TOOL_ROUTE_PATHS: Record<ActiveToolId, string> = {
   'sms-homework': '/sms/homework',
   'sms-certificates': '/sms/certificates',
   'sms-payroll': '/sms/salary',
+  'sms-analytics': '/sms/analytics',
+  'sms-audit-logs': '/sms/audit-logs',
+  'sms-export': '/sms/export',
   'sms-parent': '/parent/dashboard',
   'sms-student-portal': '/student/dashboard',
   'super-admin': '/super-admin',

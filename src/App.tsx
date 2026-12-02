@@ -56,6 +56,9 @@ import {
   Crown,
   CalendarClock,
   Wallet,
+  BarChart3,
+  ScrollText,
+  FolderArchive,
 } from 'lucide-react';
 import {
   ProtectedRoute,
@@ -105,6 +108,9 @@ import { TimetableManager } from './features/sms/components/TimetableManager';
 import { HomeworkManager } from './features/sms/components/HomeworkManager';
 import { CertificatesManager } from './features/sms/components/CertificatesManager';
 import { SalaryPayroll } from './features/sms/components/SalaryPayroll';
+import { AnalyticsDashboardPanel } from './features/sms/components/AnalyticsDashboardPanel';
+import { AuditLogViewerPanel } from './features/sms/components/AuditLogViewerPanel';
+import { DataExportPanel } from './features/sms/components/DataExportPanel';
 
 export type ActiveToolId =
   | 'dashboard'
@@ -121,6 +127,9 @@ export type ActiveToolId =
   | 'sms-homework'
   | 'sms-certificates'
   | 'sms-payroll'
+  | 'sms-analytics'
+  | 'sms-audit-logs'
+  | 'sms-export'
   | 'sms-parent'
   | 'sms-student-portal'
   | 'super-admin'
@@ -253,6 +262,30 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
   },
+  'sms-analytics': {
+    title: 'Advanced Analytics & Custom Reports',
+    subtitle: 'Attendance trends, fee collection charts, enrollment growth, class defaulters & report builder',
+    badge: 'Analytics · Phase B',
+    icon: <BarChart3 className="w-5 h-5" />,
+    iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
+    iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
+  },
+  'sms-audit-logs': {
+    title: 'Immutable Audit Logs & Compliance',
+    subtitle: 'Chronological append-only trail of student, fee, exam, payroll & security events',
+    badge: 'Audit · Security',
+    icon: <ScrollText className="w-5 h-5" />,
+    iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
+    iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
+  },
+  'sms-export': {
+    title: 'Data Backup & Export Center',
+    subtitle: 'Export students, faculty, fees, attendance, exam marks & complete ZIP migration bundles',
+    badge: 'Backup · Export',
+    icon: <FolderArchive className="w-5 h-5" />,
+    iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
+    iconColor: 'text-emerald-600 dark:text-emerald-400',
+  },
   'sms-parent': {
     title: 'Parent Portal & Child Progress',
     subtitle: 'Read-only student attendance, fee ledger, and published A4 exam report cards',
@@ -368,6 +401,15 @@ export function getRouteMetaForPathname(pathname: string): { toolId: ActiveToolI
   }
   if (pathname === '/sms/salary' || pathname === '/sms/payroll') {
     return { toolId: 'sms-payroll', meta: TOOL_METADATA['sms-payroll'] };
+  }
+  if (pathname === '/sms/analytics') {
+    return { toolId: 'sms-analytics', meta: TOOL_METADATA['sms-analytics'] };
+  }
+  if (pathname === '/sms/audit-logs') {
+    return { toolId: 'sms-audit-logs', meta: TOOL_METADATA['sms-audit-logs'] };
+  }
+  if (pathname === '/sms/export') {
+    return { toolId: 'sms-export', meta: TOOL_METADATA['sms-export'] };
   }
   if (pathname === '/parent/dashboard') {
     return { toolId: 'sms-parent', meta: TOOL_METADATA['sms-parent'] };
@@ -711,6 +753,16 @@ function AppContent() {
     currentUserProfile?.role,
     isAffiliatedUser,
   ]);
+
+  const canViewAdminOperations =
+    !isParentUser &&
+    !isStudentUser &&
+    !isSuperAdminActive &&
+    !isImpersonating &&
+    (effectiveRole === 'admin' ||
+      effectiveRole === 'principal' ||
+      userRole === 'admin' ||
+      userRole === 'principal');
 
   const defaultHomePath = useMemo(() => {
     if (isParentUser) return '/parent/dashboard';
@@ -1557,6 +1609,75 @@ function AppContent() {
                     Payroll
                   </span>
                 </Link>
+
+                <Link
+                  to="/sms/analytics"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/sms/analytics')
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <BarChart3 className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/analytics') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">Analytics</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]">
+                        Multi-School Charts &amp; Insights
+                      </span>
+                    </div>
+                  </div>
+                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30">
+                    Phase B
+                  </span>
+                </Link>
+
+                <Link
+                  to="/sms/audit-logs"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/sms/audit-logs')
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <ScrollText className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/audit-logs') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">Audit Logs</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]">
+                        Compliance &amp; Retention
+                      </span>
+                    </div>
+                  </div>
+                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                    Security
+                  </span>
+                </Link>
+
+                <Link
+                  to="/sms/export"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/sms/export')
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <FolderArchive className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/export') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">Data Export</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]">
+                        School Backup &amp; Archives
+                      </span>
+                    </div>
+                  </div>
+                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    Backup
+                  </span>
+                </Link>
               </>
             )}
 
@@ -1913,6 +2034,84 @@ function AppContent() {
                         <span className="block truncate">Salary &amp; Payroll</span>
                         <span className="text-[11px] block truncate text-[#D6CCC2]/75">
                           Structures, Payslips &amp; History
+                        </span>
+                      </div>
+                    </div>
+                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
+                      Admin
+                    </span>
+                  </Link>
+                )}
+
+                {/* Analytics (School Admin & Principal Only) */}
+                {canViewAdminOperations && (
+                  <Link
+                    to="/sms/analytics"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
+                      isRouteActive('/sms/analytics')
+                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                      <BarChart3 className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/analytics') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate">Analytics</span>
+                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
+                          Charts &amp; Custom Reports
+                        </span>
+                      </div>
+                    </div>
+                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
+                      Admin
+                    </span>
+                  </Link>
+                )}
+
+                {/* Audit Logs (School Admin & Principal Only) */}
+                {canViewAdminOperations && (
+                  <Link
+                    to="/sms/audit-logs"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
+                      isRouteActive('/sms/audit-logs')
+                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                      <ScrollText className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/audit-logs') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate">Audit Logs</span>
+                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
+                          Immutable Security Trail
+                        </span>
+                      </div>
+                    </div>
+                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
+                      Admin
+                    </span>
+                  </Link>
+                )}
+
+                {/* Data Export & Backup (School Admin & Principal Only) */}
+                {canViewAdminOperations && (
+                  <Link
+                    to="/sms/export"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
+                      isRouteActive('/sms/export')
+                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                      <FolderArchive className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/export') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate">Data Export</span>
+                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
+                          CSV, Excel &amp; ZIP Backups
                         </span>
                       </div>
                     </div>
@@ -3584,6 +3783,48 @@ function AppContent() {
                     <SalaryPayroll
                       onBack={() => navigate(isSuperAdminActive ? '/super-admin' : '/sms')}
                     />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/sms/analytics"
+                element={
+                  <ProtectedRoute
+                    access={routeAccessContext}
+                    allowedRoles={['admin', 'principal', 'super-admin']}
+                    requireAffiliated={!isSuperAdminActive}
+                    unauthorizedMessage="Access Denied: Analytics Dashboard is restricted to School Administrators, Principals, and Super Admin."
+                  >
+                    <AnalyticsDashboardPanel />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/sms/audit-logs"
+                element={
+                  <ProtectedRoute
+                    access={routeAccessContext}
+                    allowedRoles={['admin', 'principal', 'super-admin']}
+                    requireAffiliated={!isSuperAdminActive}
+                    unauthorizedMessage="Access Denied: Audit Logs are restricted to School Administrators, Principals, and Super Admin."
+                  >
+                    <AuditLogViewerPanel />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/sms/export"
+                element={
+                  <ProtectedRoute
+                    access={routeAccessContext}
+                    allowedRoles={['admin', 'principal', 'super-admin']}
+                    requireAffiliated={!isSuperAdminActive}
+                    unauthorizedMessage="Access Denied: Data Export & Backup is restricted to School Administrators, Principals, and Super Admin."
+                  >
+                    <DataExportPanel />
                   </ProtectedRoute>
                 }
               />

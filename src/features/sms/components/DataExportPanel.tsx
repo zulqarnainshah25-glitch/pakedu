@@ -45,6 +45,9 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
 }) => {
   const {
     activeSchool,
+    registeredSchools,
+    isSuperAdmin,
+    isImpersonating,
     students,
     teachers,
     feePayments,
@@ -60,7 +63,33 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
     importMigrationBackupData,
   } = useSms();
 
-  const school = targetSchool || activeSchool;
+  const isStandaloneSuperAdmin = isSuperAdmin && !isImpersonating && !targetSchool;
+  const effectiveSupportMode = supportMode || isStandaloneSuperAdmin;
+  const [selectedSupportSchoolId, setSelectedSupportSchoolId] = useState<string>(
+    () => registeredSchools[0]?.id || activeSchool.id || ''
+  );
+
+  useEffect(() => {
+    if (
+      isStandaloneSuperAdmin &&
+      registeredSchools.length > 0 &&
+      !registeredSchools.some((s) => s.id === selectedSupportSchoolId)
+    ) {
+      setSelectedSupportSchoolId(registeredSchools[0].id);
+    }
+  }, [isStandaloneSuperAdmin, registeredSchools, selectedSupportSchoolId]);
+
+  const school = useMemo(() => {
+    if (targetSchool) return targetSchool;
+    if (isStandaloneSuperAdmin && registeredSchools.length > 0) {
+      return (
+        registeredSchools.find((s) => s.id === selectedSupportSchoolId) ||
+        registeredSchools[0] ||
+        activeSchool
+      );
+    }
+    return activeSchool;
+  }, [targetSchool, isStandaloneSuperAdmin, registeredSchools, selectedSupportSchoolId, activeSchool]);
   const [schoolScopedHistory, setSchoolScopedHistory] = useState<ExportHistoryRecord[]>([]);
   const [monthFilter, setMonthFilter] = useState<string>(new Date().toISOString().slice(0, 7));
   const [activeExportingType, setActiveExportingType] = useState<ExportDataType | null>(null);
@@ -108,19 +137,19 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
 
   useEffect(() => {
     if (!school?.id) return;
-    if (supportMode || school.id !== activeSchool.id) {
+    if (effectiveSupportMode || school.id !== activeSchool.id) {
       void loadExportHistoryForSchool(school.id).then((list) => {
         setSchoolScopedHistory(list || []);
       });
     }
-  }, [school?.id, activeSchool.id, supportMode, loadExportHistoryForSchool]);
+  }, [school?.id, activeSchool.id, effectiveSupportMode, loadExportHistoryForSchool]);
 
   const displayedHistory = useMemo(() => {
-    if (supportMode && targetSchool && targetSchool.id !== activeSchool.id) {
+    if (effectiveSupportMode && school?.id && school.id !== activeSchool.id) {
       return schoolScopedHistory.length > 0 ? schoolScopedHistory : exportHistory;
     }
     return exportHistory;
-  }, [supportMode, targetSchool, activeSchool.id, schoolScopedHistory, exportHistory]);
+  }, [effectiveSupportMode, school?.id, activeSchool.id, schoolScopedHistory, exportHistory]);
 
   if (!canExportSchoolData) {
     return (
@@ -154,7 +183,7 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
         onProgress: (p) => setProgress(p),
       });
 
-      if (supportMode) {
+      if (effectiveSupportMode) {
         setSchoolScopedHistory((prev) => [record, ...prev.filter((r) => r.id !== record.id)]);
       }
 
@@ -270,21 +299,21 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
       type: 'students',
       title: '1. Student List',
       subtitle: 'Full GR register, guardian phones, B-Form, concessions & portal invite codes',
-      countLabel: supportMode ? 'School Scope' : `${students.length} students`,
+      countLabel: effectiveSupportMode ? 'School Scope' : `${students.length} students`,
       icon: <GraduationCap className="w-4 h-4 text-[#7F1D1D] dark:text-[#FCA5A5]" />,
     },
     {
       type: 'teachers',
       title: '2. Teacher List',
       subtitle: 'Faculty roster, designations, CNIC, joining dates & assigned classes',
-      countLabel: supportMode ? 'School Scope' : `${teachers.length} teachers`,
+      countLabel: effectiveSupportMode ? 'School Scope' : `${teachers.length} teachers`,
       icon: <Users className="w-4 h-4 text-[#7F1D1D] dark:text-[#FCA5A5]" />,
     },
     {
       type: 'fees',
       title: '3. Fee Collection Report',
       subtitle: 'All fee vouchers, payments, partial balances, concessions & receipts',
-      countLabel: supportMode ? 'School Scope' : `${feePayments.length} vouchers`,
+      countLabel: effectiveSupportMode ? 'School Scope' : `${feePayments.length} vouchers`,
       icon: <Banknote className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />,
     },
     {
@@ -298,7 +327,7 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
       type: 'exams',
       title: '5. Exam Results',
       subtitle: 'Complete marks ledger, subject breakdown, percentages, grades & pass/fail',
-      countLabel: supportMode ? 'School Scope' : `${examMarks.length} mark sheets`,
+      countLabel: effectiveSupportMode ? 'School Scope' : `${examMarks.length} mark sheets`,
       icon: <Award className="w-4 h-4 text-amber-700 dark:text-amber-400" />,
     },
     {
@@ -322,7 +351,7 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
                 <FolderArchive className="w-5 h-5 text-[#7F1D1D]" />
                 <span>Data Backup &amp; Export Center</span>
               </h2>
-              {supportMode && (
+              {effectiveSupportMode && (
                 <span className="px-2.5 py-0.5 rounded-full bg-[#FEF2F2] text-[#7F1D1D] border border-[#FECACA] text-[10px] font-bold uppercase">
                   Super Admin Support Export
                 </span>
@@ -333,7 +362,26 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            {isStandaloneSuperAdmin && registeredSchools.length > 0 && (
+              <div className="flex items-center gap-2">
+                <label className="font-semibold text-[#57534E] dark:text-[#D6CCC2] whitespace-nowrap">
+                  Target School:
+                </label>
+                <select
+                  aria-label="Target school for export"
+                  value={school.id}
+                  onChange={(e) => setSelectedSupportSchoolId(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg border border-[#D6CCC2] dark:border-[rgba(255,253,249,0.2)] bg-[#FAF8F5] dark:bg-[#2C1215] text-xs font-bold"
+                >
+                  {registeredSchools.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.district})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <label className="font-semibold text-[#57534E] dark:text-[#D6CCC2] whitespace-nowrap">
               Month Filter:
             </label>

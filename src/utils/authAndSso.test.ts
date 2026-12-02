@@ -4589,6 +4589,80 @@ async function runAllUnitTests() {
     console.log('✅ PASS: Phase B Immutable Audit Logs, Auto-Triggers, Filtering, CSV Export, Retention & RBAC Tests');
   }
 
+  // Test 40: Dedicated Phase B Sidebar Links, React Router Routes & Strict Admin/Super Admin RBAC
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = process.cwd();
+    const { getRoutePathForTool } = await import('./smartRouting');
+    const { evaluateRouteAccess } = await import('../components/ProtectedRoute');
+
+    assert.equal(getRoutePathForTool('sms-analytics'), '/sms/analytics');
+    assert.equal(getRoutePathForTool('sms-audit-logs'), '/sms/audit-logs');
+    assert.equal(getRoutePathForTool('sms-export'), '/sms/export');
+
+    const reqAdminOnly = {
+      allowedRoles: ['admin', 'principal', 'super-admin'] as Array<
+        'admin' | 'principal' | 'super-admin'
+      >,
+      requireAffiliated: true,
+    };
+
+    assert.equal(
+      evaluateRouteAccess(
+        { isAuthenticated: true, effectiveRole: 'admin', isAffiliated: true },
+        reqAdminOnly
+      ).allowed,
+      true
+    );
+    assert.equal(
+      evaluateRouteAccess(
+        { isAuthenticated: true, effectiveRole: 'principal', isAffiliated: true },
+        reqAdminOnly
+      ).allowed,
+      true
+    );
+    assert.equal(
+      evaluateRouteAccess(
+        { isAuthenticated: true, effectiveRole: 'super-admin', isAffiliated: false },
+        { ...reqAdminOnly, requireAffiliated: false }
+      ).allowed,
+      true
+    );
+    for (const deniedRole of ['teacher', 'parent', 'student'] as const) {
+      assert.equal(
+        evaluateRouteAccess(
+          { isAuthenticated: true, effectiveRole: deniedRole, isAffiliated: true },
+          reqAdminOnly
+        ).allowed,
+        false,
+        `Role ${deniedRole} should not access admin Phase B routes`
+      );
+    }
+
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+    const { getRouteMetaForPathname, isRoutePathMatch } = await import('../App');
+    assert.equal(getRouteMetaForPathname('/sms/analytics').toolId, 'sms-analytics');
+    assert.equal(getRouteMetaForPathname('/sms/audit-logs').toolId, 'sms-audit-logs');
+    assert.equal(getRouteMetaForPathname('/sms/export').toolId, 'sms-export');
+    assert.equal(isRoutePathMatch('/sms/analytics', '/sms/analytics'), true);
+    assert.equal(isRoutePathMatch('/sms/audit-logs', '/sms/audit-logs'), true);
+    assert.equal(isRoutePathMatch('/sms/export', '/sms/export'), true);
+
+    assert.equal(appSrc.includes('to="/sms/analytics"'), true);
+    assert.equal(appSrc.includes('to="/sms/audit-logs"'), true);
+    assert.equal(appSrc.includes('to="/sms/export"'), true);
+    assert.equal(appSrc.includes('path="/sms/analytics"'), true);
+    assert.equal(appSrc.includes('path="/sms/audit-logs"'), true);
+    assert.equal(appSrc.includes('path="/sms/export"'), true);
+    assert.equal(appSrc.includes('canViewAdminOperations'), true);
+    assert.equal(appSrc.includes('<AnalyticsDashboardPanel />'), true);
+    assert.equal(appSrc.includes('<AuditLogViewerPanel />'), true);
+    assert.equal(appSrc.includes('<DataExportPanel />'), true);
+
+    console.log('✅ PASS: Phase B Sidebar Links, Dedicated Routes (/sms/analytics, /sms/audit-logs, /sms/export) & RBAC Tests');
+  }
+
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');
 }
 
