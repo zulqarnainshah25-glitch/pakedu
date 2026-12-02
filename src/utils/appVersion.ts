@@ -13,7 +13,7 @@ export interface PortalVersionInfo {
 
 export async function fetchPortalVersion(): Promise<PortalVersionInfo> {
   try {
-    const res = await fetch('/api/version', {
+    const res = await fetch('/api/system?action=version', {
       method: 'GET',
       headers: { Accept: 'application/json' },
     });

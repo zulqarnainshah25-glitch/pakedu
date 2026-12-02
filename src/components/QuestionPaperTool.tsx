@@ -235,14 +235,17 @@ export const QuestionPaperTool: React.FC<QuestionPaperToolProps> = ({
         }
 
         const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
-        const response = await fetch('/api/generate-question-paper', {
+        const response = await fetch('/api/ai?type=question-paper', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
             ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
           },
-          body: JSON.stringify(validation.sanitized),
+          body: JSON.stringify({
+            type: 'question-paper',
+            ...validation.sanitized,
+          }),
         });
 
         const rawText = await response.text();

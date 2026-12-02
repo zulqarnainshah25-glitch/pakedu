@@ -3302,11 +3302,10 @@ async function runAllUnitTests() {
     assert.equal(failVerify.verified, false);
     assert.equal(failVerify.status, 'failed');
 
-    // 7. Safepay Serverless API, Pay Now UI & Firestore Rules audit
+    // 7. Safepay Serverless API (merged into api/billing.ts), Pay Now UI & Firestore Rules audit
     const root = process.cwd();
     const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
-    const createPaySrc = fs.readFileSync(path.resolve(root, 'api/create-payment.ts'), 'utf-8');
-    const webhookSrc = fs.readFileSync(path.resolve(root, 'api/payment-webhook.ts'), 'utf-8');
+    const billingApiSrc = fs.readFileSync(path.resolve(root, 'api/billing.ts'), 'utf-8');
     const billingModalSrc = fs.readFileSync(
       path.resolve(root, 'src/features/sms/components/BillingCheckoutModal.tsx'),
       'utf-8'
@@ -3319,10 +3318,10 @@ async function runAllUnitTests() {
     assert.equal(rulesSrc.includes('match /platform/plans/items/{planId}'), true);
     assert.equal(rulesSrc.includes('match /subscription/{subId}'), true);
     assert.equal(rulesSrc.includes('match /payments/{paymentId}'), true);
-    assert.equal(createPaySrc.includes('createSafepayPaymentSession'), true);
-    assert.equal(webhookSrc.includes('verifySafepayWebhookSignature'), true);
-    assert.equal(webhookSrc.includes('fulfillSafepayWebhookInFirestore'), true);
-    assert.equal(billingModalSrc.includes('/api/create-payment'), true);
+    assert.equal(billingApiSrc.includes('createSafepayPaymentSession'), true);
+    assert.equal(billingApiSrc.includes('verifySafepayWebhookSignature'), true);
+    assert.equal(billingApiSrc.includes('fulfillSafepayWebhookInFirestore'), true);
+    assert.equal(billingModalSrc.includes('/api/billing?action='), true);
     assert.equal(billingModalSrc.includes('Pay Now'), true);
     assert.equal(smsDashSrc.includes('Pay Now'), true);
 
@@ -3499,11 +3498,7 @@ async function runAllUnitTests() {
       'utf-8'
     );
     const firebaseAdminSrc = fs.readFileSync(path.resolve(root, 'api/_firebaseAdmin.ts'), 'utf-8');
-    const bootstrapApiSrc = fs.readFileSync(
-      path.resolve(root, 'api/bootstrap-super-admin.ts'),
-      'utf-8'
-    );
-    const healthApiSrc = fs.readFileSync(path.resolve(root, 'api/health.ts'), 'utf-8');
+    const systemApiSrc = fs.readFileSync(path.resolve(root, 'api/system.ts'), 'utf-8');
     const cliScriptSrc = fs.readFileSync(
       path.resolve(root, 'scripts/set-super-admin-claim.mjs'),
       'utf-8'
@@ -3524,19 +3519,19 @@ async function runAllUnitTests() {
     );
     assert.equal(rulesSrc.includes('allow delete: if isSuperAdmin();'), true);
 
-    // 2. Serverless Admin SDK bootstrap, /api/health, CLI script & AuthContext claim/profile repair
+    // 2. Serverless Admin SDK bootstrap, health, CLI script & AuthContext claim/profile repair (merged in api/system.ts)
     assert.equal(firebaseAdminSrc.includes('bootstrapSuperAdminInFirebase'), true);
     assert.equal(firebaseAdminSrc.includes('setCustomUserClaims'), true);
     assert.equal(firebaseAdminSrc.includes('verifyFirebaseAdminHealth'), true);
     assert.equal(firebaseAdminSrc.includes('getAdminSdkDiagnostics'), true);
-    assert.equal(bootstrapApiSrc.includes('authenticateRequest'), true);
-    assert.equal(bootstrapApiSrc.includes('bootstrapSuperAdminInFirebase'), true);
-    assert.equal(bootstrapApiSrc.includes('diagnostics'), true);
-    assert.equal(healthApiSrc.includes('verifyFirebaseAdminHealth'), true);
+    assert.equal(systemApiSrc.includes('authenticateRequest'), true);
+    assert.equal(systemApiSrc.includes('bootstrapSuperAdminInFirebase'), true);
+    assert.equal(systemApiSrc.includes('diagnostics'), true);
+    assert.equal(systemApiSrc.includes('verifyFirebaseAdminHealth'), true);
     assert.equal(cliScriptSrc.includes('setCustomUserClaims'), true);
     assert.equal(cliScriptSrc.includes('owner@pakedu.com'), true);
     assert.equal(pkgJsonSrc.includes('"set-super-admin"'), true);
-    assert.equal(authCtxSrc.includes('/api/bootstrap-super-admin'), true);
+    assert.equal(authCtxSrc.includes('/api/system?action=bootstrap-super-admin'), true);
     assert.equal(authCtxSrc.includes('superAdminSyncStatus'), true);
     assert.equal(authCtxSrc.includes('retrySuperAdminSync'), true);
     assert.equal(authCtxSrc.includes('hasActualFirestoreSuperAdminDoc'), true);
@@ -5064,8 +5059,20 @@ async function runAllUnitTests() {
     const vercelSrc = fs.readFileSync(path.resolve(root, 'vercel.json'), 'utf-8');
     const publicRobots = fs.readFileSync(path.resolve(root, 'public/robots.txt'), 'utf-8');
     const publicSitemap = fs.readFileSync(path.resolve(root, 'public/sitemap.xml'), 'utf-8');
-    const apiSitemapSrc = fs.readFileSync(path.resolve(root, 'api/sitemap.ts'), 'utf-8');
+    const apiSystemSrc = fs.readFileSync(path.resolve(root, 'api/system.ts'), 'utf-8');
+    const apiAiSrc = fs.readFileSync(path.resolve(root, 'api/ai.ts'), 'utf-8');
+    const apiBillingSrc = fs.readFileSync(path.resolve(root, 'api/billing.ts'), 'utf-8');
     const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+
+    const apiDirFiles = fs
+      .readdirSync(path.resolve(root, 'api'))
+      .filter((f) => (f.endsWith('.ts') || f.endsWith('.js')) && !f.startsWith('_'));
+    assert.equal(apiDirFiles.length <= 12, true, `Vercel Hobby limit requires <= 12 functions, got ${apiDirFiles.length}`);
+    assert.equal(apiDirFiles.length, 5);
+    assert.equal(apiAiSrc.includes('generateLessonPlanWithGemini'), true);
+    assert.equal(apiAiSrc.includes('generateQuestionPaperWithGemini'), true);
+    assert.equal(apiAiSrc.includes('handleCvBuild'), true);
+    assert.equal(apiBillingSrc.includes('createBillingCheckoutSession'), true);
 
     assert.equal(landingSrc.includes('The Intelligent Portal That Plans Your Year With AI'), true);
     assert.equal(landingSrc.includes("Teacher&apos;s AI Studio"), true);
@@ -5086,7 +5093,7 @@ async function runAllUnitTests() {
     assert.equal(vercelSrc.includes('"/sitemap.xml"'), true);
     assert.equal(publicRobots.includes('Sitemap: https://pakedu.vercel.app/sitemap.xml'), true);
     assert.equal(publicSitemap.includes('https://pakedu.vercel.app/blog'), true);
-    assert.equal(apiSitemapSrc.includes("collection('blogPosts')"), true);
+    assert.equal(apiSystemSrc.includes("collection('blogPosts')"), true);
     assert.equal(appSrc.includes("React.lazy(() => import('./components/LandingPage'))"), true);
     assert.equal(appSrc.includes('path="/blog/:slug"'), true);
     assert.equal(appSrc.includes('path="/home"'), true);

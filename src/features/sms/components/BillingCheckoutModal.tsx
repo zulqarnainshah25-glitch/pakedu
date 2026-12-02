@@ -142,7 +142,8 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
       }
 
       const paymentId = `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      const endpoint = gateway === 'safepay' ? '/api/create-payment' : '/api/billing-checkout';
+      const billingAction = gateway === 'safepay' ? 'create-payment' : 'checkout';
+      const endpoint = `/api/billing?action=${billingAction}`;
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -150,6 +151,7 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
           Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
+          action: billingAction,
           schoolId,
           schoolName,
           planId: selectedPlan.id,
@@ -214,13 +216,14 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
           : undefined;
 
       if (idToken) {
-        const verifyResp = await fetch('/api/billing-verify', {
+        const verifyResp = await fetch('/api/billing?action=verify', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
           },
           body: JSON.stringify({
+            action: 'verify',
             schoolId,
             planId: selectedPlan.id,
             gateway: sandboxSession.gateway,

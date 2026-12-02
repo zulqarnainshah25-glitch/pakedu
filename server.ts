@@ -465,15 +465,32 @@ app.post('/api/generate-question-paper', async (req, res) => {
 // CV Builder AI Endpoint (/api/build-cv)
 registerCvBuilderEndpoints(app, serverEnv.geminiApiKey, serverEnv.fallbackModel);
 
-// SaaS Billing Payment Gateway Endpoints (Safepay Primary + Legacy /api/billing-checkout & verify)
+// Consolidated Serverless Endpoints (Billing, AI, System) + Local Dev Compatibility Aliases
+app.all('/api/billing', async (req, res) => {
+  const { default: billingHandler } = await import('./api/billing');
+  return billingHandler(req, res);
+});
+
+app.all('/api/ai', async (req, res) => {
+  const { default: aiHandler } = await import('./api/ai');
+  return aiHandler(req, res);
+});
+
+app.all('/api/system', async (req, res) => {
+  const { default: systemHandler } = await import('./api/system');
+  return systemHandler(req, res);
+});
+
 app.post('/api/create-payment', async (req, res) => {
-  const { default: createPaymentHandler } = await import('./api/create-payment');
-  return createPaymentHandler(req, res);
+  req.query = { ...(req.query || {}), action: 'create-payment' };
+  const { default: billingHandler } = await import('./api/billing');
+  return billingHandler(req, res);
 });
 
 app.post('/api/payment-webhook', async (req, res) => {
-  const { default: webhookHandler } = await import('./api/payment-webhook');
-  return webhookHandler(req, res);
+  req.query = { ...(req.query || {}), action: 'webhook' };
+  const { default: billingHandler } = await import('./api/billing');
+  return billingHandler(req, res);
 });
 
 app.post('/api/send-notification', async (req, res) => {
@@ -482,13 +499,27 @@ app.post('/api/send-notification', async (req, res) => {
 });
 
 app.post('/api/billing-checkout', async (req, res) => {
-  const { default: checkoutHandler } = await import('./api/billing-checkout');
-  return checkoutHandler(req, res);
+  req.query = { ...(req.query || {}), action: 'checkout' };
+  const { default: billingHandler } = await import('./api/billing');
+  return billingHandler(req, res);
 });
 
 app.post('/api/billing-verify', async (req, res) => {
-  const { default: verifyHandler } = await import('./api/billing-verify');
-  return verifyHandler(req, res);
+  req.query = { ...(req.query || {}), action: 'verify' };
+  const { default: billingHandler } = await import('./api/billing');
+  return billingHandler(req, res);
+});
+
+app.post('/api/bootstrap-super-admin', async (req, res) => {
+  req.query = { ...(req.query || {}), action: 'bootstrap-super-admin' };
+  const { default: systemHandler } = await import('./api/system');
+  return systemHandler(req, res);
+});
+
+app.get('/api/health', async (req, res) => {
+  req.query = { ...(req.query || {}), action: 'health' };
+  const { default: systemHandler } = await import('./api/system');
+  return systemHandler(req, res);
 });
 
 // Strict JSON 404 guard so unmatched /api/* routes NEVER fall through to index.html (<!doctype html>)

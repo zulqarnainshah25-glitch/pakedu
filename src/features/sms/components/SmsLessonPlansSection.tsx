@@ -339,7 +339,7 @@ export const SmsLessonPlansSection: React.FC<SmsLessonPlansSectionProps> = ({ is
       if (!generatedContent) {
         try {
           const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
-          const response = await fetch('/api/generate-lesson-plan', {
+          const response = await fetch('/api/ai?type=lesson-plan', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -347,6 +347,7 @@ export const SmsLessonPlansSection: React.FC<SmsLessonPlansSectionProps> = ({ is
               ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
             },
             body: JSON.stringify({
+              type: 'lesson-plan',
               board,
               section: curriculumSection,
               className: canonicalClassName,

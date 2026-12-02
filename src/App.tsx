@@ -889,13 +889,14 @@ function AppContent() {
           params.forEach((v, k) => {
             gatewayParamsObj[k] = v;
           });
-          const resp = await fetch('/api/billing-verify', {
+          const resp = await fetch('/api/billing?action=verify', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${idToken}`,
             },
             body: JSON.stringify({
+              action: 'verify',
               schoolId,
               planId,
               gateway,

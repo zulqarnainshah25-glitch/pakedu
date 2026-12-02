@@ -630,12 +630,12 @@ export const LessonPlanTool: React.FC<LessonPlanToolProps> = ({
         return;
       }
 
-      // Step 3: If not in Firestore or Google Sheet, generate dynamically via Backend AI (/api/generate-lesson-plan)
+      // Step 3: If not in Firestore or Google Sheet, generate dynamically via Backend AI (/api/ai?type=lesson-plan)
       let generatedPlan: LessonPlanContent | null = null;
 
       try {
         const idToken = currentUser ? await currentUser.getIdToken() : '';
-        const response = await fetch('/api/generate-lesson-plan', {
+        const response = await fetch('/api/ai?type=lesson-plan', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -643,6 +643,7 @@ export const LessonPlanTool: React.FC<LessonPlanToolProps> = ({
             ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
           },
           body: JSON.stringify({
+            type: 'lesson-plan',
             board,
             section,
             className,

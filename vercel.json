@@ -48,8 +48,19 @@
     }
   ],
   "rewrites": [
+    { "source": "/api/billing-checkout", "destination": "/api/billing?action=checkout" },
+    { "source": "/api/billing-verify", "destination": "/api/billing?action=verify" },
+    { "source": "/api/create-payment", "destination": "/api/billing?action=create-payment" },
+    { "source": "/api/payment-webhook", "destination": "/api/billing?action=webhook" },
+    { "source": "/api/generate-lesson-plan", "destination": "/api/ai?type=lesson-plan" },
+    { "source": "/api/generate-question-paper", "destination": "/api/ai?type=question-paper" },
+    { "source": "/api/build-cv", "destination": "/api/ai?type=cv" },
+    { "source": "/api/health", "destination": "/api/system?action=health" },
+    { "source": "/api/version", "destination": "/api/system?action=version" },
+    { "source": "/api/sitemap", "destination": "/api/system?action=sitemap" },
+    { "source": "/api/bootstrap-super-admin", "destination": "/api/system?action=bootstrap-super-admin" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    { "source": "/sitemap.xml", "destination": "/api/system?action=sitemap" },
     { "source": "/((?!api/|robots\\.txt|sitemap\\.xml).*)", "destination": "/index.html" }
   ]
 }

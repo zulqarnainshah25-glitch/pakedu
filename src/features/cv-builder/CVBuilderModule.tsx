@@ -340,14 +340,14 @@ export const CVBuilderModule: React.FC<CVBuilderModuleProps> = ({
 
     try {
       const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
-      const response = await fetch('/api/build-cv', {
+      const response = await fetch('/api/ai?type=cv', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
           ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
         },
-        body: JSON.stringify({ cv: formOnlyCV }),
+        body: JSON.stringify({ type: 'cv', cv: formOnlyCV }),
         signal: controller.signal
       });
       window.clearTimeout(timeoutId);

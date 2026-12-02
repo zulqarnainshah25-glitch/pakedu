@@ -79,13 +79,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (user: User): Promise<{ ok: boolean; error?: string }> => {
       try {
         const idToken = await user.getIdToken();
-        const response = await fetch('/api/bootstrap-super-admin', {
+        const response = await fetch('/api/system?action=bootstrap-super-admin', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
           },
           body: JSON.stringify({
+            action: 'bootstrap-super-admin',
             fullName: user.displayName || 'Portal Super Administrator',
           }),
         });
@@ -122,7 +123,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err: any) {
         return {
           ok: false,
-          error: err?.message || 'Unable to reach /api/bootstrap-super-admin endpoint.',
+          error:
+            err?.message || 'Unable to reach /api/system?action=bootstrap-super-admin endpoint.',
         };
       }
     },
