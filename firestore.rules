@@ -555,6 +555,114 @@ service cloud.firestore {
         data.alerts.keys().hasAll(['absentAlert', 'feeReminder', 'resultPublished', 'announcements']);
     }
 
+    function isValidExportHistoryRecord(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'exportType', 'format', 'status',
+        'recordCount', 'fileName', 'fileSize', 'downloadUrl', 'accessToken',
+        'requestedByUid', 'requestedByRole', 'createdAt', 'expiresAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'exportType', 'format', 'status',
+          'recordCount', 'fileName', 'fileSize', 'fileSizeLabel', 'downloadUrl', 'accessToken',
+          'requestedByUid', 'requestedByName', 'requestedByRole',
+          'monthFilter', 'errorMessage', 'createdAt', 'expiresAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.exportType in ['students', 'teachers', 'fees', 'attendance', 'exams', 'complete_backup']) &&
+        (data.format in ['csv', 'xlsx', 'zip']) &&
+        (data.status in ['pending', 'completed', 'failed']) &&
+        data.recordCount is number && data.recordCount >= 0 &&
+        data.fileSize is number && data.fileSize >= 0 &&
+        data.requestedByUid == request.auth.uid;
+    }
+
+    function isValidBackupScheduleSettings(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'enabled', 'frequency', 'exportType', 'format'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'enabled', 'frequency', 'dayOfWeek', 'dayOfMonth',
+          'exportType', 'format', 'recipientEmail', 'lastRunAt', 'nextRunAt',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]) &&
+        data.id == 'config' &&
+        data.schoolId == schoolId &&
+        data.enabled is bool &&
+        (data.frequency in ['daily', 'weekly', 'monthly']) &&
+        (data.exportType in ['students', 'teachers', 'fees', 'attendance', 'exams', 'complete_backup']) &&
+        (data.format in ['csv', 'xlsx', 'zip']);
+    }
+
+    function isValidSchoolAnalyticsSnapshot(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'granularity', 'periodKey', 'periodLabel',
+        'totalStudents', 'activeStudents', 'totalTeachers', 'totalClasses',
+        'maleCount', 'femaleCount', 'attendancePct', 'feeCollected', 'feePending',
+        'feeDefaultersCount', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'granularity', 'periodKey', 'periodLabel',
+          'totalStudents', 'activeStudents', 'totalTeachers', 'totalClasses',
+          'maleCount', 'femaleCount', 'attendancePct', 'attendanceDaysMarked',
+          'feeCollected', 'feePending', 'feeDefaultersCount', 'newAdmissionsCount',
+          'totalHomeworkCount', 'activeHomeworkCount',
+          'classFeeBreakdown', 'classAttendanceBreakdown', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.granularity in ['daily', 'monthly']) &&
+        data.totalStudents is number && data.totalStudents >= 0 &&
+        data.activeStudents is number && data.activeStudents >= 0 &&
+        data.totalTeachers is number && data.totalTeachers >= 0 &&
+        data.totalClasses is number && data.totalClasses >= 0 &&
+        data.maleCount is number && data.maleCount >= 0 &&
+        data.femaleCount is number && data.femaleCount >= 0 &&
+        data.attendancePct is number && data.attendancePct >= 0 && data.attendancePct <= 100 &&
+        data.feeCollected is number && data.feeCollected >= 0 &&
+        data.feePending is number && data.feePending >= 0 &&
+        data.feeDefaultersCount is number && data.feeDefaultersCount >= 0;
+    }
+
+    function isValidAuditLog(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'action', 'description',
+        'performedByUid', 'performedByName', 'performedByRole',
+        'targetId', 'targetType', 'timestamp'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'action', 'description',
+          'performedByUid', 'performedByName', 'performedByRole',
+          'targetId', 'targetType', 'timestamp', 'ipAddress', 'metadata'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.action in [
+          'student_added', 'student_edited', 'student_deleted',
+          'fee_structure_changed', 'fee_collected',
+          'teacher_approved', 'teacher_rejected',
+          'salary_paid', 'exam_created', 'exam_published', 'marks_entered',
+          'subscription_changed', 'login', 'logout'
+        ]) &&
+        data.description is string && data.description.size() >= 3 && data.description.size() <= 1000 &&
+        data.performedByUid is string && data.performedByUid == request.auth.uid &&
+        data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 200 &&
+        (data.performedByRole in ['admin', 'principal', 'teacher', 'super-admin', 'parent', 'student']) &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 200 &&
+        (data.targetType in ['student', 'fee_structure', 'fee', 'teacher', 'salary', 'exam', 'marks', 'subscription', 'auth']) &&
+        data.timestamp == request.time;
+    }
+
+    function isValidAuditRetentionSettings(data, schoolId) {
+      return data.keys().hasAll(['id', 'schoolId', 'retentionDays']) &&
+        data.keys().hasOnly(['id', 'schoolId', 'retentionDays', 'updatedByUid', 'updatedByName', 'updatedAt']) &&
+        data.id == 'config' &&
+        data.schoolId == schoolId &&
+        data.retentionDays is number &&
+        data.retentionDays >= 7 &&
+        data.retentionDays <= 3650;
+    }
+
     // =========================================================================
     // Validation Blueprint for SyllabusLessonPlan
     // =========================================================================
@@ -1237,6 +1345,55 @@ service cloud.firestore {
             )
           );
         allow delete: if !isSuperAdmin() && isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Data Export History (/schools/{schoolId}/exportHistory/{exportId}) ---
+      // Strictly restricted to School Admin and Super Admin (support mode)
+      match /exportHistory/{exportId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if isValidId(exportId) &&
+          isValidExportHistoryRecord(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if isSuperAdmin() || isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Scheduled Backup Settings (/schools/{schoolId}/exportSettings/{settingId}) ---
+      match /exportSettings/{settingId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if settingId == 'config' &&
+          isValidBackupScheduleSettings(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if false;
+      }
+
+      // --- Subcollection: Pre-Calculated Analytics Snapshots (/schools/{schoolId}/analytics/{snapshotId}) ---
+      // Strictly non-PII aggregated counters readable by School Admin (own school) and Super Admin (all schools)
+      match /analytics/{snapshotId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if isValidId(snapshotId) &&
+          isValidSchoolAnalyticsSnapshot(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if isSuperAdmin() || isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Immutable Audit Logs (/schools/{schoolId}/auditLogs/{logId}) ---
+      // Append-only logs: Admins (own school) & Super Admin (all schools) can read; NO updates permitted
+      match /auditLogs/{logId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create: if isValidId(logId) &&
+          isValidAuditLog(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolMember(schoolId));
+        allow update: if false;
+        allow delete: if isSuperAdmin();
+      }
+
+      // --- Subcollection: Audit Log Retention Policy (/schools/{schoolId}/auditSettings/{settingId}) ---
+      match /auditSettings/{settingId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if settingId == 'config' &&
+          isValidAuditRetentionSettings(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if false;
       }
     }
 

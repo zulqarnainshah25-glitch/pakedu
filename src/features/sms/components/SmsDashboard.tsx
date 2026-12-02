@@ -29,10 +29,16 @@ import {
   CreditCard,
   AlertTriangle,
   MessageSquare,
+  FolderArchive,
+  BarChart3,
+  ScrollText,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import { SmsLessonPlansSection } from './SmsLessonPlansSection';
 import { SmsNotificationCenter } from './SmsNotificationCenter';
+import { DataExportPanel } from './DataExportPanel';
+import { AnalyticsDashboardPanel } from './AnalyticsDashboardPanel';
+import { AuditLogViewerPanel } from './AuditLogViewerPanel';
 
 interface SmsDashboardProps {
   onNavigateToClasses: () => void;
@@ -45,8 +51,8 @@ interface SmsDashboardProps {
   onNavigateToHomework?: () => void;
   onNavigateToCertificates?: () => void;
   onNavigateToPayroll?: () => void;
-  requestedTab?: 'overview' | 'notifications';
-  onTabChange?: (tab: 'overview' | 'notifications') => void;
+  requestedTab?: 'overview' | 'notifications' | 'analytics';
+  onTabChange?: (tab: 'overview' | 'notifications' | 'analytics') => void;
 }
 
 export const SmsDashboard: React.FC<SmsDashboardProps> = ({
@@ -101,7 +107,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
     notificationQueue,
   } = useSms();
 
-  const [dashboardTab, setDashboardTab] = React.useState<'overview' | 'notifications' | 'sms_alerts'>(
+  const [dashboardTab, setDashboardTab] = React.useState<'overview' | 'analytics' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'>(
     requestedTab || 'overview'
   );
 
@@ -111,9 +117,9 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
     }
   }, [requestedTab]);
 
-  const selectDashboardTab = (tab: 'overview' | 'notifications' | 'sms_alerts') => {
+  const selectDashboardTab = (tab: 'overview' | 'analytics' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs') => {
     setDashboardTab(tab);
-    if (tab === 'overview' || tab === 'notifications') {
+    if (tab === 'overview' || tab === 'notifications' || tab === 'analytics') {
       onTabChange?.(tab);
     }
   };
@@ -270,6 +276,19 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
 
         <button
           type="button"
+          onClick={() => selectDashboardTab('analytics')}
+          className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
+            dashboardTab === 'analytics'
+              ? 'bg-[#7F1D1D] text-white shadow-xs'
+              : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4" />
+          <span>{isAdmin ? 'Analytics' : 'Class Analytics'}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => selectDashboardTab('notifications')}
           className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
             dashboardTab === 'notifications'
@@ -305,9 +324,45 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
             )}
           </button>
         )}
+
+        {isAdmin && !isReadOnlyImpersonation && (
+          <button
+            type="button"
+            onClick={() => selectDashboardTab('data_export')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
+              dashboardTab === 'data_export'
+                ? 'bg-[#3F1014] text-white shadow-xs'
+                : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+            }`}
+          >
+            <FolderArchive className="w-4 h-4" />
+            <span>Data Export &amp; Backup</span>
+          </button>
+        )}
+
+        {isAdmin && !isReadOnlyImpersonation && (
+          <button
+            type="button"
+            onClick={() => selectDashboardTab('audit_logs')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
+              dashboardTab === 'audit_logs'
+                ? 'bg-[#3F1014] text-white shadow-xs'
+                : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+            }`}
+          >
+            <ScrollText className="w-4 h-4" />
+            <span>Audit Logs</span>
+          </button>
+        )}
       </div>
 
-      {dashboardTab === 'sms_alerts' && isAdmin && !isReadOnlyImpersonation ? (
+      {dashboardTab === 'analytics' ? (
+        <AnalyticsDashboardPanel />
+      ) : dashboardTab === 'audit_logs' && isAdmin && !isReadOnlyImpersonation ? (
+        <AuditLogViewerPanel />
+      ) : dashboardTab === 'data_export' && isAdmin && !isReadOnlyImpersonation ? (
+        <DataExportPanel />
+      ) : dashboardTab === 'sms_alerts' && isAdmin && !isReadOnlyImpersonation ? (
         <SmsNotificationCenter />
       ) : dashboardTab === 'notifications' ? (
         <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-5 shadow-sm space-y-4">

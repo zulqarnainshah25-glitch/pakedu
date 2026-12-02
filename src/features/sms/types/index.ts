@@ -948,6 +948,236 @@ export interface BulkImportExecutionResult {
   classCountDeltas: Record<string, number>;
 }
 
+// =========================================================================
+// Data Backup & Export (Students, Teachers, Fees, Attendance, Exams, ZIP)
+// =========================================================================
+export type ExportDataType =
+  | 'students'
+  | 'teachers'
+  | 'fees'
+  | 'attendance'
+  | 'exams'
+  | 'complete_backup';
+
+export type ExportFileFormat = 'csv' | 'xlsx' | 'zip';
+export type ExportHistoryStatus = 'pending' | 'completed' | 'failed';
+export type BackupScheduleFrequency = 'daily' | 'weekly' | 'monthly';
+
+export interface ExportHistoryRecord {
+  id: string;
+  schoolId: string;
+  schoolName?: string;
+  exportType: ExportDataType;
+  format: ExportFileFormat;
+  status: ExportHistoryStatus;
+  recordCount: number;
+  fileName: string;
+  fileSize: number;
+  fileSizeLabel: string;
+  downloadUrl: string;
+  accessToken: string;
+  requestedByUid: string;
+  requestedByName?: string;
+  requestedByRole: UserRole;
+  monthFilter?: string;
+  errorMessage?: string;
+  createdAt: string;
+  expiresAt: string;
+  updatedAt?: any;
+}
+
+export interface BackupScheduleSettings {
+  id: string; // 'config'
+  schoolId: string;
+  enabled: boolean;
+  frequency: BackupScheduleFrequency;
+  dayOfWeek: number; // 0 (Sun) .. 6 (Sat)
+  dayOfMonth: number; // 1..28
+  exportType: ExportDataType;
+  format: ExportFileFormat;
+  recipientEmail: string;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: string;
+}
+
+export interface ExportProgressState {
+  processed: number;
+  total: number;
+  stage: string;
+  percent: number;
+}
+
+// =========================================================================
+// Phase B: Advanced Analytics Dashboard & Custom Report Builder
+// =========================================================================
+export type AnalyticsDateRangePreset = 'this_month' | 'last_3_months' | 'this_year' | 'custom';
+
+export interface AnalyticsDateRangeFilter {
+  preset: AnalyticsDateRangePreset;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+}
+
+export interface AnalyticsMonthlyMetric {
+  monthKey: string; // YYYY-MM
+  monthLabel: string;
+  attendancePct: number;
+  markedAttendanceCount: number;
+  feeCollected: number;
+  feeExpected: number;
+  feePending: number;
+  totalStudents: number;
+  newAdmissions: number;
+}
+
+export interface AnalyticsGenderMetric {
+  name: 'Male' | 'Female';
+  value: number;
+  percentage: number;
+}
+
+export interface AnalyticsClassFeeDefaulter {
+  classId: string;
+  classLabel: string;
+  studentCount: number;
+  defaultersCount: number;
+  pendingAmount: number;
+  collectedAmount: number;
+}
+
+export interface AnalyticsClassSummaryItem {
+  classId: string;
+  classLabel: string;
+  studentCount: number;
+  attendancePct: number;
+  daysMarked: number;
+  totalHomework: number;
+  activeHomework: number;
+  completedHomework: number;
+  homeworkCompletionPct: number;
+}
+
+export interface SchoolAnalyticsSnapshot {
+  id: string; // 'monthly_YYYY-MM' | 'daily_YYYY-MM-DD'
+  schoolId: string;
+  schoolName?: string;
+  granularity: 'daily' | 'monthly';
+  periodKey: string; // YYYY-MM or YYYY-MM-DD
+  periodLabel: string;
+  totalStudents: number;
+  activeStudents: number;
+  totalTeachers: number;
+  totalClasses: number;
+  maleCount: number;
+  femaleCount: number;
+  attendancePct: number;
+  attendanceDaysMarked: number;
+  feeCollected: number;
+  feePending: number;
+  feeDefaultersCount: number;
+  newAdmissionsCount: number;
+  totalHomeworkCount: number;
+  activeHomeworkCount: number;
+  classFeeBreakdown?: AnalyticsClassFeeDefaulter[];
+  classAttendanceBreakdown?: Array<{
+    classId: string;
+    classLabel: string;
+    studentCount: number;
+    attendancePct: number;
+    totalHomework: number;
+    activeHomework: number;
+  }>;
+  updatedAt: string;
+}
+
+export type CustomReportDataType = 'students' | 'fees' | 'attendance' | 'exams';
+
+export interface CustomReportColumnDef {
+  key: string;
+  label: string;
+  defaultSelected: boolean;
+}
+
+export interface CustomReportFilterState {
+  classId: string;
+  grade: string;
+  feeStatus: 'ALL' | 'paid' | 'pending' | 'partial' | 'unpaid';
+  attendanceBelowPct: number | null;
+  gender: 'ALL' | 'Male' | 'Female';
+  examId: string;
+  resultStatus: 'ALL' | 'Pass' | 'Fail' | 'Pending';
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+// =========================================================================
+// Phase B: Immutable Audit Logs & Retention Policy
+// =========================================================================
+export type AuditLogAction =
+  | 'student_added'
+  | 'student_edited'
+  | 'student_deleted'
+  | 'fee_structure_changed'
+  | 'fee_collected'
+  | 'teacher_approved'
+  | 'teacher_rejected'
+  | 'salary_paid'
+  | 'exam_created'
+  | 'exam_published'
+  | 'marks_entered'
+  | 'subscription_changed'
+  | 'login'
+  | 'logout';
+
+export type AuditLogTargetType =
+  | 'student'
+  | 'fee_structure'
+  | 'fee'
+  | 'teacher'
+  | 'salary'
+  | 'exam'
+  | 'marks'
+  | 'subscription'
+  | 'auth';
+
+export interface AuditLogRecord {
+  id: string;
+  schoolId: string;
+  schoolName?: string;
+  action: AuditLogAction;
+  description: string;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: UserRole;
+  targetId: string;
+  targetType: AuditLogTargetType;
+  timestamp: string;
+  ipAddress?: string;
+  metadata?: Record<string, any>;
+}
+
+export interface AuditLogRetentionSettings {
+  id: string; // 'config'
+  schoolId: string;
+  retentionDays: number; // default 365 (1 year)
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: string;
+}
+
+export interface AuditLogFilterState {
+  action: AuditLogAction | 'ALL';
+  performedByUid: string;
+  schoolId: string;
+  dateFrom?: string;
+  dateTo?: string;
+  searchQuery: string;
+}
+
+
 
 
 

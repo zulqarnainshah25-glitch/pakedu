@@ -47,6 +47,16 @@ import {
   BulkImportProgress,
   BulkImportExecutionResult,
   SavedColumnMappingProfile,
+  ExportDataType,
+  ExportFileFormat,
+  ExportHistoryRecord,
+  BackupScheduleSettings,
+  ExportProgressState,
+  SchoolAnalyticsSnapshot,
+  AuditLogAction,
+  AuditLogRecord,
+  AuditLogRetentionSettings,
+  AuditLogTargetType,
 } from '../types';
 import {
   buildDefaultNotificationTemplates,
@@ -213,8 +223,45 @@ import {
   saveBulkImportMappingToFirestore,
   batchWriteStudentsToFirestore,
   batchWriteTeachersToFirestore,
+  fetchExportHistoryFromFirestore,
+  saveExportHistoryRecordToFirestore,
+  fetchBackupScheduleSettingsFromFirestore,
+  saveBackupScheduleSettingsToFirestore,
+  batchWriteClassesToFirestore,
+  saveSchoolAnalyticsSnapshotToFirestore,
+  fetchSchoolAnalyticsSnapshotsFromFirestore,
+  fetchAllSchoolsAnalyticsSnapshotsFromFirestore,
+  saveAuditLogToFirestore,
+  fetchAuditLogsFromFirestore,
+  fetchAllSchoolsAuditLogsFromFirestore,
+  clearOldAuditLogsInFirestore,
+  fetchAuditRetentionSettingsFromFirestore,
+  saveAuditRetentionSettingsToFirestore,
 } from '../services/smsFirestoreService';
+import { buildSchoolAnalyticsSnapshot } from '../utils/analyticsHelpers';
+import {
+  buildAuditLogEntry,
+  buildDefaultAuditRetentionSettings,
+  canUserClearOldAuditLogs,
+  DEFAULT_AUDIT_RETENTION_DAYS,
+  findExpiredAuditLogs,
+} from '../utils/auditLogHelpers';
 import { chunkArray } from '../utils/bulkImportHelpers';
+import {
+  buildDefaultBackupScheduleSettings,
+  canUserExportOrDownload,
+  computeExportExpiryIso,
+  computeNextScheduledBackupIso,
+  formatBytesLabel,
+  generateExportArtifact,
+  isExportLinkExpired,
+  type SchoolExportDataset,
+} from '../utils/dataExportHelpers';
+import {
+  cacheExportArchiveBlob,
+  getCachedExportArchiveBlob,
+} from '../utils/exportArchiveCache';
+import { saveFileUniversal } from '../../cv-builder/lib/mobileFileSaver';
 import {
   ApprovedSchoolEmployee,
   EMPLOYEE_NOT_FOUND_IN_SCHOOL_ERROR,
@@ -418,6 +465,50 @@ interface SmsContextType {
     items: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<TeacherInfo, 'id'> }>,
     onProgress?: (progress: BulkImportProgress) => void
   ) => Promise<BulkImportExecutionResult>;
+
+  // Data Backup & Export
+  exportHistory: ExportHistoryRecord[];
+  backupScheduleSettings: BackupScheduleSettings;
+  canExportSchoolData: boolean;
+  loadExportHistoryForSchool: (schoolId: string) => Promise<ExportHistoryRecord[]>;
+  saveBackupScheduleSettings: (settings: Partial<BackupScheduleSettings>) => Promise<boolean>;
+  runSchoolDataExport: (params: {
+    targetSchool?: School;
+    exportType: ExportDataType;
+    format: ExportFileFormat;
+    monthFilter?: string;
+    onProgress?: (progress: ExportProgressState) => void;
+  }) => Promise<ExportHistoryRecord>;
+  downloadRecentExport: (record: ExportHistoryRecord) => Promise<{ ok: boolean; reason?: string }>;
+  importMigrationBackupData: (params: {
+    classesToCreate: ClassSection[];
+    studentsToImport: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<Student, 'id'> }>;
+    teachersToImport: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<TeacherInfo, 'id'> }>;
+    onProgress?: (progress: BulkImportProgress) => void;
+  }) => Promise<{
+    classesCreated: number;
+    studentsImported: number;
+    studentsFailed: number;
+    teachersImported: number;
+    teachersFailed: number;
+  }>;
+
+  // Phase B: Advanced Analytics Snapshots (Zero PII)
+  analyticsSnapshotsBySchool: Record<string, SchoolAnalyticsSnapshot[]>;
+  activeSchoolAnalyticsSnapshots: SchoolAnalyticsSnapshot[];
+  loadingAnalyticsSnapshots: boolean;
+  loadAllSchoolsAnalyticsSnapshots: () => Promise<void>;
+  refreshSchoolAnalyticsSnapshot: (targetSchoolId?: string) => Promise<boolean>;
+
+  // Phase B: Immutable Audit Logs & Retention Policy
+  auditLogs: AuditLogRecord[];
+  auditLogsBySchool: Record<string, AuditLogRecord[]>;
+  auditRetentionDays: number;
+  loadingAuditLogs: boolean;
+  loadAuditLogsForSchool: (schoolId?: string) => Promise<AuditLogRecord[]>;
+  loadAllSchoolsAuditLogs: () => Promise<void>;
+  updateAuditRetentionDays: (retentionDays: number, targetSchoolId?: string) => Promise<boolean>;
+  clearOldAuditLogs: (targetSchoolId?: string) => Promise<number>;
 
   // Attendance
   attendanceRegisters: Record<string, DailyClassAttendance>;
@@ -678,6 +769,11 @@ const SMS_NOTIFICATION_SETTINGS_STORAGE_KEY = 'pakedu_sms_notif_settings_v1';
 const SMS_NOTIFICATION_QUEUE_STORAGE_KEY = 'pakedu_sms_notif_queue_v1';
 const SMS_PARENT_NOTIF_PREFS_STORAGE_KEY = 'pakedu_sms_parent_notif_prefs_v1';
 const SMS_BULK_IMPORT_MAPPINGS_STORAGE_KEY = 'pakedu_sms_bulk_import_mappings_v1';
+const SMS_EXPORT_HISTORY_STORAGE_KEY = 'pakedu_sms_export_history_v1';
+const SMS_BACKUP_SCHEDULE_STORAGE_KEY = 'pakedu_sms_backup_schedule_v1';
+const SMS_ANALYTICS_SNAPSHOTS_STORAGE_KEY = 'pakedu_sms_analytics_snapshots_v1';
+const SMS_AUDIT_LOGS_STORAGE_KEY = 'pakedu_sms_audit_logs_v1';
+const SMS_AUDIT_RETENTION_STORAGE_KEY = 'pakedu_sms_audit_retention_v1';
 
 const SmsContext = createContext<SmsContextType | undefined>(undefined);
 
@@ -820,6 +916,34 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isReadOnlyImpersonation = useMemo(() => {
     return Boolean(isImpersonating && (isSuperAdmin || impersonationOriginalRole === 'super-admin'));
   }, [isImpersonating, isSuperAdmin, impersonationOriginalRole]);
+
+  // Determine effective role: In Demo mode, userRole controls it; in Live mode, currentUserProfile controls it
+  const effectiveRole = useMemo<UserRole>(() => {
+    if (demoMode) return userRole;
+    if (currentUserProfile) {
+      if (currentUserProfile.role === 'parent') return 'parent';
+      if (currentUserProfile.role === 'student') return 'student';
+      const email = (currentUserProfile.email || '').trim().toLowerCase();
+      if (
+        currentUserProfile.isSuperAdmin ||
+        currentUserProfile.role === 'super-admin' ||
+        email === 'owner@pakedu.com'
+      ) {
+        return 'super-admin';
+      }
+      if (
+        currentUserProfile.role === 'admin' ||
+        currentUserProfile.role === 'principal' ||
+        hasAdminCapabilities(null, currentUserProfile, registeredSchools)
+      ) {
+        return 'admin';
+      }
+      if (currentUserProfile.role) {
+        return currentUserProfile.role;
+      }
+    }
+    return userRole || 'teacher';
+  }, [demoMode, userRole, currentUserProfile, registeredSchools]);
 
   // Synchronize activeSchool whenever registeredSchools or currentUserProfile updates
   useEffect(() => {
@@ -2773,6 +2897,333 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [isSuperAdmin, isImpersonating, activeSchool.id, demoMode, activeSchoolPlanAccess]
   );
 
+  const [analyticsSnapshotsBySchool, setAnalyticsSnapshotsBySchool] = useState<
+    Record<string, SchoolAnalyticsSnapshot[]>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(SMS_ANALYTICS_SNAPSHOTS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+  const [loadingAnalyticsSnapshots, setLoadingAnalyticsSnapshots] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SMS_ANALYTICS_SNAPSHOTS_STORAGE_KEY,
+        JSON.stringify(analyticsSnapshotsBySchool)
+      );
+    } catch {}
+  }, [analyticsSnapshotsBySchool]);
+
+  const activeSchoolAnalyticsSnapshots = useMemo<SchoolAnalyticsSnapshot[]>(
+    () => (activeSchool.id ? analyticsSnapshotsBySchool[activeSchool.id] || [] : []),
+    [analyticsSnapshotsBySchool, activeSchool.id]
+  );
+
+  const loadAllSchoolsAnalyticsSnapshots = useCallback(async () => {
+    if (demoMode || isDeviceOffline()) return;
+    const schoolIds = registeredSchools
+      .map((s) => s.id)
+      .filter((id) => id && id !== 'sch_seld_khi_01');
+    if (schoolIds.length === 0) return;
+    setLoadingAnalyticsSnapshots(true);
+    try {
+      const remote = await fetchAllSchoolsAnalyticsSnapshotsFromFirestore(schoolIds);
+      setAnalyticsSnapshotsBySchool((prev) => ({ ...prev, ...remote }));
+    } catch (err) {
+      console.warn('[SmsContext][Analytics] Failed to load fleet analytics snapshots:', err);
+    } finally {
+      setLoadingAnalyticsSnapshots(false);
+    }
+  }, [demoMode, registeredSchools]);
+
+  // =========================================================================
+  // Phase B: Audit Logs State, Auto-Appender & Retention Policy
+  // =========================================================================
+  const [auditLogsBySchool, setAuditLogsBySchool] = useState<Record<string, AuditLogRecord[]>>(() => {
+    try {
+      const saved = localStorage.getItem(SMS_AUDIT_LOGS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+  const [auditRetentionBySchool, setAuditRetentionBySchool] = useState<
+    Record<string, AuditLogRetentionSettings>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(SMS_AUDIT_RETENTION_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+  const [loadingAuditLogs, setLoadingAuditLogs] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SMS_AUDIT_LOGS_STORAGE_KEY, JSON.stringify(auditLogsBySchool));
+    } catch {}
+  }, [auditLogsBySchool]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SMS_AUDIT_RETENTION_STORAGE_KEY, JSON.stringify(auditRetentionBySchool));
+    } catch {}
+  }, [auditRetentionBySchool]);
+
+  const appendAuditLog = useCallback(
+    (params: {
+      schoolId?: string;
+      schoolName?: string;
+      action: AuditLogAction;
+      description: string;
+      targetId: string;
+      targetType: AuditLogTargetType;
+      metadata?: Record<string, unknown>;
+    }) => {
+      const targetSchoolId = params.schoolId || activeSchool.id;
+      if (!targetSchoolId) return;
+      const targetSchoolName =
+        params.schoolName ||
+        registeredSchools.find((s) => s.id === targetSchoolId)?.name ||
+        activeSchool.name ||
+        undefined;
+      const actorUid = authUserUid || currentUserProfile?.uid || 'system';
+      const actorName =
+        currentUserProfile?.fullName ||
+        (isSuperAdmin ? 'Portal Super Admin' : effectiveRole === 'teacher' ? 'Teacher' : 'School Admin');
+      const actorRole = isSuperAdmin && !isImpersonating ? 'super-admin' : effectiveRole;
+
+      const entry = buildAuditLogEntry({
+        schoolId: targetSchoolId,
+        schoolName: targetSchoolName,
+        action: params.action,
+        description: params.description,
+        performedByUid: actorUid,
+        performedByName: actorName,
+        performedByRole: actorRole,
+        targetId: params.targetId,
+        targetType: params.targetType,
+        metadata: params.metadata,
+      });
+
+      setAuditLogsBySchool((prev) => {
+        const existing = prev[targetSchoolId] || [];
+        return {
+          ...prev,
+          [targetSchoolId]: [entry, ...existing].slice(0, 1000),
+        };
+      });
+
+      if (
+        !demoMode &&
+        targetSchoolId !== 'sch_seld_khi_01' &&
+        targetSchoolId !== 'default_school' &&
+        !isDeviceOffline()
+      ) {
+        void saveAuditLogToFirestore(targetSchoolId, entry);
+      }
+    },
+    [
+      activeSchool.id,
+      activeSchool.name,
+      registeredSchools,
+      authUserUid,
+      currentUserProfile?.uid,
+      currentUserProfile?.fullName,
+      isSuperAdmin,
+      isImpersonating,
+      effectiveRole,
+      demoMode,
+    ]
+  );
+
+  const loadAuditLogsForSchool = useCallback(
+    async (schoolIdOverride?: string): Promise<AuditLogRecord[]> => {
+      const sid = schoolIdOverride || activeSchool.id;
+      if (!sid) return [];
+      const isSchoolAdmin =
+        !isSuperAdmin &&
+        !isImpersonating &&
+        (effectiveRole === 'admin' || effectiveRole === 'principal');
+      if (!isSuperAdmin && !isSchoolAdmin) return [];
+      if (demoMode || sid === 'sch_seld_khi_01' || isDeviceOffline()) {
+        return auditLogsBySchool[sid] || [];
+      }
+      setLoadingAuditLogs(true);
+      try {
+        const [remoteLogs, remoteCfg] = await Promise.all([
+          fetchAuditLogsFromFirestore(sid),
+          fetchAuditRetentionSettingsFromFirestore(sid),
+        ]);
+        setAuditLogsBySchool((prev) => ({ ...prev, [sid]: remoteLogs }));
+        if (remoteCfg) {
+          setAuditRetentionBySchool((prev) => ({ ...prev, [sid]: remoteCfg }));
+        }
+        return remoteLogs;
+      } catch (err) {
+        console.warn('[AuditLog] Failed to load logs:', err);
+        return auditLogsBySchool[sid] || [];
+      } finally {
+        setLoadingAuditLogs(false);
+      }
+    },
+    [activeSchool.id, isSuperAdmin, isImpersonating, effectiveRole, demoMode, auditLogsBySchool]
+  );
+
+  const loadAllSchoolsAuditLogs = useCallback(async () => {
+    if (demoMode || !isSuperAdmin || isImpersonating || isDeviceOffline()) return;
+    const schoolIds = registeredSchools
+      .map((s) => s.id)
+      .filter((id) => id && id !== 'sch_seld_khi_01');
+    if (schoolIds.length === 0) return;
+    setLoadingAuditLogs(true);
+    try {
+      const remote = await fetchAllSchoolsAuditLogsFromFirestore(schoolIds);
+      setAuditLogsBySchool((prev) => ({ ...prev, ...remote }));
+    } catch (err) {
+      console.warn('[AuditLog] Failed to load fleet audit logs:', err);
+    } finally {
+      setLoadingAuditLogs(false);
+    }
+  }, [demoMode, isSuperAdmin, isImpersonating, registeredSchools]);
+
+  const auditRetentionDays = useMemo(() => {
+    const sid = activeSchool.id || '';
+    if (sid && auditRetentionBySchool[sid]?.retentionDays) {
+      return auditRetentionBySchool[sid].retentionDays;
+    }
+    const anySchoolCfg = Object.values(auditRetentionBySchool)[0];
+    return anySchoolCfg?.retentionDays || DEFAULT_AUDIT_RETENTION_DAYS;
+  }, [activeSchool.id, auditRetentionBySchool]);
+
+  const updateAuditRetentionDays = useCallback(
+    async (days: number, targetSchoolId?: string): Promise<boolean> => {
+      const clamped = Math.min(3650, Math.max(7, Math.round(days || DEFAULT_AUDIT_RETENTION_DAYS)));
+      const sid = targetSchoolId || activeSchool.id || 'platform_default';
+      if (!isSuperAdmin && (isImpersonating || (effectiveRole !== 'admin' && effectiveRole !== 'principal'))) {
+        return false;
+      }
+      const nextCfg: AuditLogRetentionSettings = {
+        ...buildDefaultAuditRetentionSettings(sid),
+        retentionDays: clamped,
+        updatedByUid: authUserUid || currentUserProfile?.uid || 'admin',
+        updatedByName: currentUserProfile?.fullName || (isSuperAdmin ? 'Super Admin' : 'School Admin'),
+        updatedAt: new Date().toISOString(),
+      };
+      setAuditRetentionBySchool((prev) => ({ ...prev, [sid]: nextCfg }));
+      if (!demoMode && sid !== 'platform_default' && sid !== 'sch_seld_khi_01' && !isDeviceOffline()) {
+        try {
+          await saveAuditRetentionSettingsToFirestore(sid, nextCfg);
+        } catch (err) {
+          console.warn('[AuditLog] Retention settings save warning:', err);
+        }
+      }
+      return true;
+    },
+    [activeSchool.id, isSuperAdmin, isImpersonating, effectiveRole, authUserUid, currentUserProfile?.uid, currentUserProfile?.fullName, demoMode]
+  );
+
+  const clearOldAuditLogs = useCallback(
+    async (targetSchoolId?: string): Promise<number> => {
+      if (!canUserClearOldAuditLogs({ isSuperAdmin, isImpersonating })) {
+        return 0;
+      }
+      const schoolIds =
+        targetSchoolId && targetSchoolId !== 'ALL'
+          ? [targetSchoolId]
+          : Array.from(
+              new Set([
+                ...registeredSchools.map((s) => s.id),
+                ...Object.keys(auditLogsBySchool),
+              ])
+            ).filter((id) => id && id !== 'sch_seld_khi_01');
+
+      let totalDeleted = 0;
+      for (const sid of schoolIds) {
+        const retDays = auditRetentionBySchool[sid]?.retentionDays || auditRetentionDays;
+        const localLogs = auditLogsBySchool[sid] || [];
+        const expiredLocal = findExpiredAuditLogs(localLogs, retDays);
+        const expiredIdSet = new Set(expiredLocal.map((l) => l.id));
+
+        if (expiredIdSet.size > 0) {
+          setAuditLogsBySchool((prev) => ({
+            ...prev,
+            [sid]: (prev[sid] || []).filter((l) => !expiredIdSet.has(l.id)),
+          }));
+        }
+
+        if (!demoMode && !isDeviceOffline()) {
+          try {
+            const remoteDeleted = await clearOldAuditLogsInFirestore(sid, retDays);
+            totalDeleted += Math.max(expiredIdSet.size, remoteDeleted);
+          } catch (err) {
+            console.warn(`[AuditLog] Cleanup failed for school ${sid}:`, err);
+            totalDeleted += expiredIdSet.size;
+          }
+        } else {
+          totalDeleted += expiredIdSet.size;
+        }
+      }
+      return totalDeleted;
+    },
+    [isSuperAdmin, isImpersonating, registeredSchools, auditLogsBySchool, auditRetentionBySchool, auditRetentionDays, demoMode]
+  );
+
+  const auditLogs = useMemo<AuditLogRecord[]>(() => {
+    if (isSuperAdmin && !isImpersonating) {
+      return Object.values(auditLogsBySchool)
+        .flat()
+        .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+    }
+    if (
+      !isImpersonating &&
+      (effectiveRole === 'admin' || effectiveRole === 'principal') &&
+      activeSchool.id
+    ) {
+      return [...(auditLogsBySchool[activeSchool.id] || [])].sort((a, b) =>
+        (b.timestamp || '').localeCompare(a.timestamp || '')
+      );
+    }
+    // Strict RBAC: Teachers, parents, students cannot read audit logs
+    return [];
+  }, [isSuperAdmin, isImpersonating, effectiveRole, activeSchool.id, auditLogsBySchool]);
+
+  const loggedInAuditKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (demoMode || !authUserUid || !currentUserProfile || currentUserProfile.status !== 'active') {
+      return;
+    }
+    const targetSchoolId = currentUserProfile.schoolId || activeSchool.id;
+    if (!targetSchoolId || targetSchoolId === 'sch_seld_khi_01') return;
+    const role = currentUserProfile.role;
+    if (role !== 'admin' && role !== 'principal' && role !== 'teacher') return;
+
+    const sessionKey = `${authUserUid}:${targetSchoolId}`;
+    if (loggedInAuditKeyRef.current === sessionKey) return;
+    loggedInAuditKeyRef.current = sessionKey;
+
+    appendAuditLog({
+      schoolId: targetSchoolId,
+      schoolName: currentUserProfile.schoolName || activeSchool.name,
+      action: 'login',
+      description: `${currentUserProfile.fullName || 'User'} (${role}) signed in to ${currentUserProfile.schoolName || activeSchool.name || targetSchoolId}`,
+      targetId: authUserUid,
+      targetType: 'auth',
+      metadata: { role, email: currentUserProfile.email },
+    });
+  }, [demoMode, authUserUid, currentUserProfile, activeSchool.id, activeSchool.name, appendAuditLog]);
+
   const loadAllSchoolsBillingData = useCallback(async () => {
     if (demoMode || isDeviceOffline()) return;
     const schoolIds = registeredSchools.map((s) => s.id).filter((id) => id && id !== 'sch_seld_khi_01');
@@ -2857,6 +3308,14 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         [params.schoolId]: nextSub,
       }));
+      appendAuditLog({
+        schoolId: params.schoolId,
+        action: 'subscription_changed',
+        description: `Subscription plan set to ${plan.name} (${params.billingCycle}) by Super Admin`,
+        targetId: params.schoolId,
+        targetType: 'subscription',
+        metadata: { planId: plan.id, planName: plan.name, billingCycle: params.billingCycle },
+      });
       if (!demoMode) {
         return await performSync('updateSchoolSubscriptionBySuperAdmin', () =>
           saveSchoolSubscriptionToFirestore(nextSub)
@@ -2864,7 +3323,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return true;
     },
-    [isSuperAdmin, demoMode, subscriptionPlans, currentUserProfile?.uid, currentUserProfile?.fullName, authUserUid]
+    [isSuperAdmin, demoMode, subscriptionPlans, currentUserProfile?.uid, currentUserProfile?.fullName, authUserUid, appendAuditLog]
   );
 
   const extendSchoolTrialDays = useCallback(
@@ -2884,6 +3343,14 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         [schoolId]: nextSub,
       }));
+      appendAuditLog({
+        schoolId,
+        action: 'subscription_changed',
+        description: `Trial period extended by ${extraDays} day(s) for school ${schoolId}`,
+        targetId: schoolId,
+        targetType: 'subscription',
+        metadata: { extraDays, expiresAt: nextSub.expiresAt },
+      });
       if (!demoMode) {
         return await performSync('extendSchoolTrialDays', () =>
           saveSchoolSubscriptionToFirestore(nextSub)
@@ -2899,6 +3366,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentUserProfile?.uid,
       currentUserProfile?.fullName,
       authUserUid,
+      appendAuditLog,
     ]
   );
 
@@ -2961,6 +3429,15 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev,
           [targetSchoolId]: nextSub!,
         }));
+        appendAuditLog({
+          schoolId: targetSchoolId,
+          schoolName: targetSchool?.name || activeSchool.name,
+          action: 'subscription_changed',
+          description: `Subscription renewed/activated: ${params.plan.name} (${params.billingCycle}) — PKR ${amountPkr.toLocaleString()} via ${params.gateway}`,
+          targetId: paymentId,
+          targetType: 'subscription',
+          metadata: { planId: params.plan.id, amountPkr, gateway: params.gateway, transactionRef: params.transactionRef },
+        });
       }
 
       if (!demoMode) {
@@ -3690,12 +4167,21 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [demoMode, authUserUid, currentUserProfile?.role, currentUserProfile?.status, isSuperAdmin, activeSchool.id, isOnline, mergeQueueIntoCollection]);
 
-  // Super Admin Fleet Billing & Revenue Sync
+  // Super Admin Fleet Billing & Revenue Sync + Zero-PII Analytics Snapshots + Audit Logs
   useEffect(() => {
     if (demoMode || !isSuperAdmin || isDeviceOffline()) return;
     if (registeredSchools.length === 0) return;
     void loadAllSchoolsBillingData();
-  }, [demoMode, isSuperAdmin, registeredSchools, loadAllSchoolsBillingData]);
+    void loadAllSchoolsAnalyticsSnapshots();
+    void loadAllSchoolsAuditLogs();
+  }, [
+    demoMode,
+    isSuperAdmin,
+    registeredSchools,
+    loadAllSchoolsBillingData,
+    loadAllSchoolsAnalyticsSnapshots,
+    loadAllSchoolsAuditLogs,
+  ]);
 
   // Cloud Firestore Sync for active school subcollections when not in demo mode
   useEffect(() => {
@@ -4300,6 +4786,63 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .catch((err) => console.warn('[Firestore] Notice: Import mappings fetch error:', err));
     }
 
+    if (isAdminForSync) {
+      fetchExportHistoryFromFirestore(schoolId)
+        .then((remoteHistory) => {
+          if (!cancelled && Array.isArray(remoteHistory)) {
+            setExportHistoryBySchool((prev) => ({
+              ...prev,
+              [schoolId]: remoteHistory,
+            }));
+          }
+        })
+        .catch((err) => console.warn('[Firestore] Notice: Export history fetch error:', err));
+
+      fetchBackupScheduleSettingsFromFirestore(schoolId)
+        .then((remoteSched) => {
+          if (!cancelled && remoteSched) {
+            setBackupScheduleBySchool((prev) => ({
+              ...prev,
+              [schoolId]: remoteSched,
+            }));
+          }
+        })
+        .catch((err) => console.warn('[Firestore] Notice: Backup schedule fetch error:', err));
+
+      fetchSchoolAnalyticsSnapshotsFromFirestore(schoolId)
+        .then((remoteSnapshots) => {
+          if (!cancelled && Array.isArray(remoteSnapshots)) {
+            setAnalyticsSnapshotsBySchool((prev) => ({
+              ...prev,
+              [schoolId]: remoteSnapshots,
+            }));
+          }
+        })
+        .catch((err) => console.warn('[Firestore] Notice: Analytics snapshots fetch error:', err));
+
+      fetchAuditLogsFromFirestore(schoolId)
+        .then((remoteLogs) => {
+          if (!cancelled && Array.isArray(remoteLogs)) {
+            setAuditLogsBySchool((prev) => ({
+              ...prev,
+              [schoolId]: remoteLogs,
+            }));
+          }
+        })
+        .catch((err) => console.warn('[Firestore] Notice: Audit logs fetch error:', err));
+
+      fetchAuditRetentionSettingsFromFirestore(schoolId)
+        .then((remoteRetCfg) => {
+          if (!cancelled && remoteRetCfg) {
+            setAuditRetentionBySchool((prev) => ({
+              ...prev,
+              [schoolId]: remoteRetCfg,
+            }));
+          }
+        })
+        .catch((err) => console.warn('[Firestore] Notice: Audit retention fetch error:', err));
+    }
+
     return () => {
       cancelled = true;
     };
@@ -4820,6 +5363,16 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     // 5. Cloud Firestore persistence
+    appendAuditLog({
+      schoolId: target.schoolId,
+      schoolName: target.schoolName,
+      action: 'teacher_approved',
+      description: `Teacher application approved for ${target.fullName} (${target.designation || 'Faculty'})`,
+      targetId: newTeacher.id,
+      targetType: 'teacher',
+      metadata: { email: target.email, assignedClassIds },
+    });
+
     if (!demoMode && target.schoolId) {
       performSync('approveJoinRequest', () =>
         Promise.all([
@@ -4865,6 +5418,16 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     const target = joinRequests.find((r) => r.id === requestId);
+    if (target?.schoolId) {
+      appendAuditLog({
+        schoolId: target.schoolId,
+        schoolName: target.schoolName,
+        action: 'teacher_rejected',
+        description: `Teacher join request rejected for ${target.fullName} (${target.email})`,
+        targetId: target.id,
+        targetType: 'teacher',
+      });
+    }
     if (
       target &&
       currentUserProfile &&
@@ -5205,6 +5768,13 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         queueEntries
       );
     }
+    appendAuditLog({
+      action: 'student_added',
+      description: `Student ${newStudent.fullName} (${newStudent.grNumber}) admitted to ${newStudent.grade || 'Class'}${newStudent.section ? ` - ${newStudent.section}` : ''}`,
+      targetId: newStudent.id,
+      targetType: 'student',
+      metadata: { grNumber: newStudent.grNumber, grade: newStudent.grade, section: newStudent.section },
+    });
     return newStudent;
   };
 
@@ -5475,6 +6045,472 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
+  // =========================================================================
+  // Data Backup & Export State, Firestore History, Support Export & Migration
+  // =========================================================================
+  const [exportHistoryBySchool, setExportHistoryBySchool] = useState<
+    Record<string, ExportHistoryRecord[]>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(SMS_EXPORT_HISTORY_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SMS_EXPORT_HISTORY_STORAGE_KEY,
+        JSON.stringify(exportHistoryBySchool)
+      );
+    } catch {}
+  }, [exportHistoryBySchool]);
+
+  const [backupScheduleBySchool, setBackupScheduleBySchool] = useState<
+    Record<string, BackupScheduleSettings>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(SMS_BACKUP_SCHEDULE_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SMS_BACKUP_SCHEDULE_STORAGE_KEY,
+        JSON.stringify(backupScheduleBySchool)
+      );
+    } catch {}
+  }, [backupScheduleBySchool]);
+
+  const canExportSchoolData = useMemo(() => {
+    return canUserExportOrDownload({
+      isSuperAdmin,
+      isImpersonating,
+      effectiveRole,
+      activeSchoolId: activeSchool.id,
+    });
+  }, [isSuperAdmin, isImpersonating, effectiveRole, activeSchool.id]);
+
+  const exportHistory = useMemo<ExportHistoryRecord[]>(
+    () => (activeSchool.id ? exportHistoryBySchool[activeSchool.id] || [] : []),
+    [exportHistoryBySchool, activeSchool.id]
+  );
+
+  const backupScheduleSettings = useMemo<BackupScheduleSettings>(() => {
+    const sid = activeSchool.id || '';
+    return (
+      (sid ? backupScheduleBySchool[sid] : undefined) ||
+      buildDefaultBackupScheduleSettings(
+        sid,
+        activeSchool.primaryAdminEmail || currentUserProfile?.email || ''
+      )
+    );
+  }, [
+    backupScheduleBySchool,
+    activeSchool.id,
+    activeSchool.primaryAdminEmail,
+    currentUserProfile?.email,
+  ]);
+
+  const loadExportHistoryForSchool = useCallback(
+    async (schoolId: string): Promise<ExportHistoryRecord[]> => {
+      if (!schoolId) return [];
+      if (demoMode || isDeviceOffline()) {
+        return exportHistoryBySchool[schoolId] || [];
+      }
+      try {
+        const list = await fetchExportHistoryFromFirestore(schoolId);
+        setExportHistoryBySchool((prev) => ({
+          ...prev,
+          [schoolId]: list,
+        }));
+        return list;
+      } catch (err) {
+        console.warn('[DataExport] Failed to load export history:', err);
+        return exportHistoryBySchool[schoolId] || [];
+      }
+    },
+    [demoMode, exportHistoryBySchool]
+  );
+
+  const saveBackupScheduleSettings = async (
+    updates: Partial<BackupScheduleSettings>
+  ): Promise<boolean> => {
+    if (!canExportSchoolData || isSuperAdmin || isImpersonating || !activeSchool.id) {
+      return false;
+    }
+    const merged: BackupScheduleSettings = {
+      ...backupScheduleSettings,
+      ...updates,
+      id: 'config',
+      schoolId: activeSchool.id,
+      updatedByUid: authUserUid || currentUserProfile?.uid || 'admin',
+      updatedByName: currentUserProfile?.fullName || 'School Administrator',
+      updatedAt: new Date().toISOString(),
+    };
+    if (merged.enabled) {
+      merged.nextRunAt = computeNextScheduledBackupIso(merged, new Date());
+    }
+    setBackupScheduleBySchool((prev) => ({
+      ...prev,
+      [activeSchool.id]: merged,
+    }));
+
+    if (!demoMode && !isDeviceOffline()) {
+      try {
+        await saveBackupScheduleSettingsToFirestore(activeSchool.id, merged);
+      } catch (err) {
+        console.warn('[DataExport] Backup schedule Firestore sync warning:', err);
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const fetchDatasetForExport = async (
+    school: School,
+    exportType: ExportDataType
+  ): Promise<SchoolExportDataset> => {
+    // Support Export for Super Admin or non-active school via secure server endpoint
+    if (isSuperAdmin || school.id !== activeSchool.id) {
+      if (demoMode) {
+        return {
+          school,
+          classes: school.id === activeSchool.id ? classes : INITIAL_MOCK_CLASSES,
+          students: school.id === activeSchool.id ? students : INITIAL_MOCK_STUDENTS,
+          teachers: school.id === activeSchool.id ? teachers : INITIAL_MOCK_TEACHERS,
+          feeStructures,
+          feePayments: school.id === activeSchool.id ? feePayments : INITIAL_MOCK_FEE_PAYMENTS,
+          feeConcessions,
+          attendanceRegisters:
+            school.id === activeSchool.id ? attendanceRegisters : INITIAL_MOCK_ATTENDANCE,
+          exams: school.id === activeSchool.id ? exams : INITIAL_MOCK_EXAMS,
+          examMarks: school.id === activeSchool.id ? examMarks : INITIAL_MOCK_EXAM_MARKS,
+        };
+      }
+      const fbUser = auth.currentUser;
+      const idToken = fbUser ? await fbUser.getIdToken() : '';
+      if (!idToken) {
+        throw new Error('Authentication token required for Super Admin support export.');
+      }
+      const response = await fetch('/api/export-school-data', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          schoolId: school.id,
+          exportType,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.dataset) {
+        throw new Error(
+          data?.error || `Support export endpoint failed (HTTP ${response.status}).`
+        );
+      }
+      return data.dataset as SchoolExportDataset;
+    }
+
+    return {
+      school,
+      classes,
+      students,
+      teachers,
+      feeStructures,
+      feePayments,
+      feeConcessions,
+      attendanceRegisters,
+      exams,
+      examMarks,
+    };
+  };
+
+  const runSchoolDataExport = async (params: {
+    targetSchool?: School;
+    exportType: ExportDataType;
+    format: ExportFileFormat;
+    monthFilter?: string;
+    onProgress?: (progress: ExportProgressState) => void;
+  }): Promise<ExportHistoryRecord> => {
+    const school = params.targetSchool || activeSchool;
+    if (!school?.id) {
+      throw new Error('No school selected for data export.');
+    }
+
+    const authorized = canUserExportOrDownload({
+      isSuperAdmin,
+      isImpersonating,
+      effectiveRole,
+      activeSchoolId: activeSchool.id,
+      recordSchoolId: school.id,
+    });
+    if (!authorized) {
+      throw new Error(
+        'Access Denied: Only School Administrators or Super Admin (support mode) can export school data.'
+      );
+    }
+
+    const exportId = `exp_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const nowIso = new Date().toISOString();
+    const expiresAt = computeExportExpiryIso(nowIso);
+    const accessToken = `${Math.random().toString(36).substring(2, 10)}${Date.now().toString(36)}`;
+    const actorUid = auth.currentUser?.uid || authUserUid || currentUserProfile?.uid || 'admin';
+    const ext = params.exportType === 'complete_backup' ? 'zip' : params.format === 'xlsx' ? 'xlsx' : 'csv';
+
+    const pendingRecord: ExportHistoryRecord = {
+      id: exportId,
+      schoolId: school.id,
+      schoolName: school.name,
+      exportType: params.exportType,
+      format: ext,
+      status: 'pending',
+      recordCount: 0,
+      fileName: `pakedu-${school.semisCode || school.id}-${params.exportType}-${nowIso.split('T')[0]}.${ext}`,
+      fileSize: 0,
+      fileSizeLabel: '0 B',
+      downloadUrl: `pakedu-export://${school.id}/${exportId}?expires=${encodeURIComponent(expiresAt)}&token=${accessToken}`,
+      accessToken,
+      requestedByUid: actorUid,
+      requestedByName: currentUserProfile?.fullName || (isSuperAdmin ? 'Portal Super Admin' : 'School Admin'),
+      requestedByRole: isSuperAdmin ? 'super-admin' : effectiveRole,
+      monthFilter: params.monthFilter,
+      createdAt: nowIso,
+      expiresAt,
+    };
+
+    const upsertLocalRecord = (rec: ExportHistoryRecord) => {
+      setExportHistoryBySchool((prev) => {
+        const list = prev[school.id] || [];
+        const exists = list.some((r) => r.id === rec.id);
+        const nextList = exists
+          ? list.map((r) => (r.id === rec.id ? rec : r))
+          : [rec, ...list];
+        return {
+          ...prev,
+          [school.id]: nextList.slice(0, 50),
+        };
+      });
+    };
+
+    upsertLocalRecord(pendingRecord);
+    if (!demoMode && !isDeviceOffline()) {
+      void saveExportHistoryRecordToFirestore(school.id, pendingRecord).catch((e) =>
+        console.warn('[DataExport] Pending history sync notice:', e)
+      );
+    }
+
+    try {
+      params.onProgress?.({
+        processed: 0,
+        total: 1,
+        stage: 'Preparing export dataset...',
+        percent: 5,
+      });
+
+      const dataset = await fetchDatasetForExport(school, params.exportType);
+      const artifact = await generateExportArtifact({
+        dataset,
+        exportType: params.exportType,
+        format: ext,
+        monthFilter: params.monthFilter,
+        onProgress: params.onProgress,
+      });
+
+      const fileSize = artifact.blob.size;
+      const completedRecord: ExportHistoryRecord = {
+        ...pendingRecord,
+        status: 'completed',
+        recordCount: artifact.recordCount,
+        fileName: artifact.fileName,
+        fileSize,
+        fileSizeLabel: formatBytesLabel(fileSize),
+        updatedAt: new Date().toISOString(),
+      };
+
+      await cacheExportArchiveBlob({
+        exportId: completedRecord.id,
+        schoolId: school.id,
+        fileName: artifact.fileName,
+        mimeType: artifact.mimeType,
+        blob: artifact.blob,
+        createdAt: completedRecord.createdAt,
+        expiresAt: completedRecord.expiresAt,
+      });
+
+      upsertLocalRecord(completedRecord);
+      if (!demoMode && !isDeviceOffline()) {
+        await saveExportHistoryRecordToFirestore(school.id, completedRecord);
+      }
+
+      await saveFileUniversal(artifact.blob, artifact.fileName, artifact.mimeType);
+      return completedRecord;
+    } catch (err: any) {
+      const failedRecord: ExportHistoryRecord = {
+        ...pendingRecord,
+        status: 'failed',
+        errorMessage: err?.message || 'Export failed',
+        updatedAt: new Date().toISOString(),
+      };
+      upsertLocalRecord(failedRecord);
+      if (!demoMode && !isDeviceOffline()) {
+        void saveExportHistoryRecordToFirestore(school.id, failedRecord).catch(() => {});
+      }
+      throw err;
+    }
+  };
+
+  const downloadRecentExport = async (
+    record: ExportHistoryRecord
+  ): Promise<{ ok: boolean; reason?: string }> => {
+    const authorized = canUserExportOrDownload({
+      isSuperAdmin,
+      isImpersonating,
+      effectiveRole,
+      activeSchoolId: activeSchool.id,
+      recordSchoolId: record.schoolId,
+    });
+    if (!authorized) {
+      return {
+        ok: false,
+        reason: 'Access Denied: You do not have permission to download this school export.',
+      };
+    }
+
+    if (isExportLinkExpired(record)) {
+      return {
+        ok: false,
+        reason: 'Download link expired (24-hour security expiration policy). Please generate a fresh export.',
+      };
+    }
+
+    const cached = await getCachedExportArchiveBlob(record.id);
+    if (cached) {
+      await saveFileUniversal(cached.blob, cached.fileName, cached.mimeType);
+      return { ok: true };
+    }
+
+    // Regenerate on-demand cleanly within the 24-hour window if cache is absent on current device
+    const targetSchool =
+      registeredSchools.find((s) => s.id === record.schoolId) ||
+      (record.schoolId === activeSchool.id ? activeSchool : undefined);
+    if (!targetSchool) {
+      return {
+        ok: false,
+        reason: 'Target school record unavailable for re-download on this device.',
+      };
+    }
+
+    const dataset = await fetchDatasetForExport(targetSchool, record.exportType);
+    const artifact = await generateExportArtifact({
+      dataset,
+      exportType: record.exportType,
+      format: record.format,
+      monthFilter: record.monthFilter,
+    });
+    await saveFileUniversal(artifact.blob, record.fileName || artifact.fileName, artifact.mimeType);
+    return { ok: true };
+  };
+
+  const importMigrationBackupData = async (params: {
+    classesToCreate: ClassSection[];
+    studentsToImport: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<Student, 'id'> }>;
+    teachersToImport: Array<{ rowNumber: number; rawRow: Record<string, any>; record: Omit<TeacherInfo, 'id'> }>;
+    onProgress?: (progress: BulkImportProgress) => void;
+  }) => {
+    const isSchoolAdminOnly =
+      !isSuperAdmin &&
+      !isImpersonating &&
+      (effectiveRole === 'admin' || effectiveRole === 'principal');
+    if (!isSchoolAdminOnly || blockSchoolMutation('importMigrationBackupData')) {
+      throw new Error('Access Denied: Only School Administrators can migrate/import backup archives.');
+    }
+
+    let classesCreated = 0;
+    if (params.classesToCreate.length > 0) {
+      const existingIds = new Set(classes.map((c) => c.id));
+      const newClasses = params.classesToCreate.filter((c) => !existingIds.has(c.id));
+      if (newClasses.length > 0) {
+        if (!demoMode && activeSchool.id) {
+          await batchWriteClassesToFirestore(activeSchool.id, newClasses);
+        }
+        setClasses((prev) => [...prev, ...newClasses]);
+        classesCreated = newClasses.length;
+      }
+    }
+
+    let studentsImported = 0;
+    let studentsFailed = 0;
+    if (params.studentsToImport.length > 0) {
+      const sRes = await bulkImportStudents(params.studentsToImport, params.onProgress);
+      studentsImported = sRes.importedCount;
+      studentsFailed = sRes.failedCount;
+    }
+
+    let teachersImported = 0;
+    let teachersFailed = 0;
+    if (params.teachersToImport.length > 0) {
+      const tRes = await bulkImportTeachers(params.teachersToImport, params.onProgress);
+      teachersImported = tRes.importedCount;
+      teachersFailed = tRes.failedCount;
+    }
+
+    return {
+      classesCreated,
+      studentsImported,
+      studentsFailed,
+      teachersImported,
+      teachersFailed,
+    };
+  };
+
+  // Automatic Scheduled Backup Trigger (idempotent per nextRunAt window for School Admin)
+  const scheduledBackupTriggeredKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const isAdminUser = effectiveRole === 'admin' || effectiveRole === 'principal';
+    if (!isAdminUser || isSuperAdmin || isImpersonating) return;
+    if (!activeSchool.id || activeSchool.id === 'sch_seld_khi_01') return;
+    if (!backupScheduleSettings.enabled || !backupScheduleSettings.nextRunAt) return;
+
+    const dueMs = Date.parse(backupScheduleSettings.nextRunAt);
+    if (!Number.isFinite(dueMs) || Date.now() < dueMs) return;
+
+    const cycleKey = `${activeSchool.id}:${backupScheduleSettings.nextRunAt}`;
+    if (scheduledBackupTriggeredKeyRef.current === cycleKey) return;
+    scheduledBackupTriggeredKeyRef.current = cycleKey;
+
+    const nowIso = new Date().toISOString();
+    const nextRunIso = computeNextScheduledBackupIso(backupScheduleSettings, new Date());
+    void saveBackupScheduleSettings({
+      lastRunAt: nowIso,
+      nextRunAt: nextRunIso,
+    });
+    void runSchoolDataExport({
+      exportType: backupScheduleSettings.exportType,
+      format: backupScheduleSettings.format,
+    }).catch((err) => console.warn('[ScheduledBackup] Auto-backup notice:', err));
+  }, [
+    effectiveRole,
+    isSuperAdmin,
+    isImpersonating,
+    activeSchool.id,
+    backupScheduleSettings.enabled,
+    backupScheduleSettings.nextRunAt,
+    backupScheduleSettings.exportType,
+    backupScheduleSettings.format,
+  ]);
+
   const updateStudent = (id: string, updated: Partial<Student>) => {
     if (blockSchoolMutation('updateStudent')) return;
     const existing = students.find((s) => s.id === id);
@@ -5580,6 +6616,13 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         queueEntries
       );
     }
+    appendAuditLog({
+      action: 'student_edited',
+      description: `Student ${updatedStudent.fullName} (${updatedStudent.grNumber}) profile updated`,
+      targetId: updatedStudent.id,
+      targetType: 'student',
+      metadata: { updatedFields: Object.keys(updated).join(', ') },
+    });
   };
 
   const deleteStudent = (id: string) => {
@@ -5597,6 +6640,14 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : c
       )
     );
+
+    appendAuditLog({
+      action: 'student_deleted',
+      description: `Student ${existing.fullName} (${existing.grNumber}) deleted from ${existing.grade || 'Class'}`,
+      targetId: id,
+      targetType: 'student',
+      metadata: { grNumber: existing.grNumber, grade: existing.grade },
+    });
 
     if (!demoMode && activeSchool.id) {
       void performSync(
@@ -5731,34 +6782,6 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       assignedClasses: [],
     };
   }, [teachers, demoMode, currentUserProfile]);
-
-  // Determine effective role: In Demo mode, userRoleState controls it; in Live mode, currentUserProfile controls it
-  const effectiveRole = useMemo<UserRole>(() => {
-    if (demoMode) return userRole;
-    if (currentUserProfile) {
-      if (currentUserProfile.role === 'parent') return 'parent';
-      if (currentUserProfile.role === 'student') return 'student';
-      const email = (currentUserProfile.email || '').trim().toLowerCase();
-      if (
-        currentUserProfile.isSuperAdmin ||
-        currentUserProfile.role === 'super-admin' ||
-        email === 'owner@pakedu.com'
-      ) {
-        return 'super-admin';
-      }
-      if (
-        currentUserProfile.role === 'admin' ||
-        currentUserProfile.role === 'principal' ||
-        hasAdminCapabilities(null, currentUserProfile, registeredSchools)
-      ) {
-        return 'admin';
-      }
-      if (currentUserProfile.role) {
-        return currentUserProfile.role;
-      }
-    }
-    return userRole || 'teacher';
-  }, [demoMode, userRole, currentUserProfile, registeredSchools]);
 
   // Filtered classes by role: Admins see all classes; Teachers see assigned; Parents & Students see own class only; Super Admin & Read-Only view blocked
   const filteredClassesForUser = useMemo(() => {
@@ -5921,6 +6944,51 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveSchoolAnalyticsToFirestore(activeSchool.id, nextAnalytics).catch((err) =>
         console.warn('[Firestore] Notice: School analytics sync error:', err)
       );
+
+      // Also persist daily & monthly pre-calculated zero-PII snapshots when admin is signed in
+      if (effectiveRole === 'admin' || effectiveRole === 'principal') {
+        const monthlySnap = buildSchoolAnalyticsSnapshot({
+          school: activeSchool,
+          classes,
+          students,
+          teachers,
+          feeStructures,
+          feePayments,
+          feeConcessions,
+          attendanceRegisters,
+          homeworkItems,
+          granularity: 'monthly',
+        });
+        const dailySnap = buildSchoolAnalyticsSnapshot({
+          school: activeSchool,
+          classes,
+          students,
+          teachers,
+          feeStructures,
+          feePayments,
+          feeConcessions,
+          attendanceRegisters,
+          homeworkItems,
+          granularity: 'daily',
+        });
+        setAnalyticsSnapshotsBySchool((prev) => {
+          const existing = (prev[activeSchool.id] || []).filter(
+            (s) => s.id !== monthlySnap.id && s.id !== dailySnap.id
+          );
+          return {
+            ...prev,
+            [activeSchool.id]: [...existing, monthlySnap, dailySnap].sort((a, b) =>
+              (a.periodKey || '').localeCompare(b.periodKey || '')
+            ),
+          };
+        });
+        Promise.all([
+          saveSchoolAnalyticsSnapshotToFirestore(activeSchool.id, monthlySnap),
+          saveSchoolAnalyticsSnapshotToFirestore(activeSchool.id, dailySnap),
+        ]).catch((err) =>
+          console.warn('[Firestore] Notice: Analytics snapshot sync error:', err)
+        );
+      }
     }, 1500);
 
     return () => clearTimeout(timer);
@@ -5933,12 +7001,101 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeSchool.analytics,
     currentUserProfile?.role,
     currentUserProfile?.status,
+    effectiveRole,
     stats.totalStudents,
     stats.totalClasses,
     stats.totalTeachers,
+    classes,
+    students,
+    teachers,
+    feeStructures,
     feePayments,
+    feeConcessions,
+    attendanceRegisters,
+    homeworkItems,
     todayAttendanceStats.overallPercentage,
   ]);
+
+  const refreshSchoolAnalyticsSnapshot = useCallback(
+    async (targetSchoolId?: string): Promise<boolean> => {
+      if (isImpersonating) return false;
+      const sid = targetSchoolId || activeSchool.id;
+      if (!sid) return false;
+      if (isSuperAdmin) {
+        await loadAllSchoolsAnalyticsSnapshots();
+        return true;
+      }
+      if (effectiveRole !== 'admin' && effectiveRole !== 'principal') return false;
+
+      const monthlySnap = buildSchoolAnalyticsSnapshot({
+        school: activeSchool,
+        classes,
+        students,
+        teachers,
+        feeStructures,
+        feePayments,
+        feeConcessions,
+        attendanceRegisters,
+        homeworkItems,
+        granularity: 'monthly',
+      });
+      const dailySnap = buildSchoolAnalyticsSnapshot({
+        school: activeSchool,
+        classes,
+        students,
+        teachers,
+        feeStructures,
+        feePayments,
+        feeConcessions,
+        attendanceRegisters,
+        homeworkItems,
+        granularity: 'daily',
+      });
+
+      setAnalyticsSnapshotsBySchool((prev) => {
+        const existing = (prev[sid] || []).filter(
+          (s) => s.id !== monthlySnap.id && s.id !== dailySnap.id
+        );
+        return {
+          ...prev,
+          [sid]: [...existing, monthlySnap, dailySnap].sort((a, b) =>
+            (a.periodKey || '').localeCompare(b.periodKey || '')
+          ),
+        };
+      });
+
+      if (demoMode || sid === 'sch_seld_khi_01' || isDeviceOffline()) {
+        return true;
+      }
+
+      try {
+        await Promise.all([
+          saveSchoolAnalyticsSnapshotToFirestore(sid, monthlySnap),
+          saveSchoolAnalyticsSnapshotToFirestore(sid, dailySnap),
+        ]);
+        return true;
+      } catch (err) {
+        console.warn('[Firestore] Notice: Manual analytics snapshot refresh error:', err);
+        return false;
+      }
+    },
+    [
+      isImpersonating,
+      activeSchool,
+      isSuperAdmin,
+      effectiveRole,
+      classes,
+      students,
+      teachers,
+      feeStructures,
+      feePayments,
+      feeConcessions,
+      attendanceRegisters,
+      homeworkItems,
+      demoMode,
+      loadAllSchoolsAnalyticsSnapshots,
+    ]
+  );
 
   // Permission Guard: Only School Admin or designated Admission Incharge can admit/edit students (never Super Admin / Read-Only)
   const canAdmitStudents = useMemo(() => {
@@ -5975,6 +7132,14 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return [...prev, fullStructure];
     });
 
+    appendAuditLog({
+      action: 'fee_structure_changed',
+      description: `Fee structure ${existing ? 'updated' : 'created'} for ${fullStructure.grade} (Monthly Tuition: PKR ${fullStructure.monthlyTuitionFee})`,
+      targetId: fullStructure.id || fullStructure.classId,
+      targetType: 'fee_structure',
+      metadata: { grade: fullStructure.grade, monthlyTuitionFee: fullStructure.monthlyTuitionFee },
+    });
+
     if (!demoMode && activeSchool.id) {
       const docId = fullStructure.id || fullStructure.classId;
       return await performSync(
@@ -6004,6 +7169,12 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (blockSchoolMutation('deleteFeeStructure')) return false;
     const existing = feeStructures.find((f) => f.classId === classId || f.id === classId);
     setFeeStructures((prev) => prev.filter((f) => f.classId !== classId && f.id !== classId));
+    appendAuditLog({
+      action: 'fee_structure_changed',
+      description: `Fee structure removed for ${existing?.grade || classId}`,
+      targetId: classId,
+      targetType: 'fee_structure',
+    });
     if (!demoMode && activeSchool.id) {
       return await performSync(
         'deleteFeeStructure',
@@ -6055,6 +7226,19 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return copy;
       }
       return [fullPayment, ...prev];
+    });
+
+    appendAuditLog({
+      action: 'fee_collected',
+      description: `Fee payment (${fullPayment.status}) of PKR ${(Number(fullPayment.paidAmount) || 0).toLocaleString()} recorded for ${fullPayment.studentName} (${fullPayment.grNumber}) — ${fullPayment.monthLabel || fullPayment.month}`,
+      targetId: fullPayment.id,
+      targetType: 'fee',
+      metadata: {
+        studentId: fullPayment.studentId,
+        paidAmount: fullPayment.paidAmount,
+        status: fullPayment.status,
+        method: fullPayment.paymentMethod,
+      },
     });
 
     if (!demoMode && activeSchool.id) {
@@ -6111,6 +7295,15 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
       return next;
+    });
+
+    const totalBulkPaid = fullPayments.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0);
+    appendAuditLog({
+      action: 'fee_collected',
+      description: `Bulk fee collection recorded for ${fullPayments.length} student(s) (Total PKR ${totalBulkPaid.toLocaleString()})`,
+      targetId: fullPayments[0]?.id || 'bulk_fees',
+      targetType: 'fee',
+      metadata: { count: fullPayments.length, totalBulkPaid },
     });
 
     if (!demoMode && activeSchool.id) {
@@ -6357,6 +7550,17 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
+    const isPublishing = fullExam.status === 'published' && (!existing || existing.status !== 'published');
+    appendAuditLog({
+      action: isPublishing ? 'exam_published' : 'exam_created',
+      description: isPublishing
+        ? `Exam results published: ${fullExam.title} (${fullExam.termType})`
+        : `Exam ${existing ? 'updated' : 'created'}: ${fullExam.title} (${fullExam.termType})`,
+      targetId: fullExam.id,
+      targetType: 'exam',
+      metadata: { status: fullExam.status, termType: fullExam.termType },
+    });
+
     // Auto-notify parents if exam transitioned to published and marks exist
     const resultTemplate = notificationTemplates.find((t) => t.type === 'result_published');
     if (
@@ -6458,6 +7662,14 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return [fullMarks, ...prev];
     });
 
+    appendAuditLog({
+      action: 'marks_entered',
+      description: `Marks saved for ${fullMarks.studentName} (${fullMarks.grade}): ${fullMarks.totalObtained}/${fullMarks.totalMax} (${fullMarks.percentage}%)`,
+      targetId: fullMarks.id,
+      targetType: 'marks',
+      metadata: { examId: fullMarks.examId, studentId: fullMarks.studentId, percentage: fullMarks.percentage },
+    });
+
     if (!demoMode && activeSchool.id) {
       return await performSync(
         'saveStudentMarks',
@@ -6522,6 +7734,14 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
       return next;
+    });
+
+    appendAuditLog({
+      action: 'marks_entered',
+      description: `Bulk marks entered for ${fullRecords.length} student(s) (Exam ID: ${fullRecords[0]?.examId || 'N/A'})`,
+      targetId: fullRecords[0]?.examId || 'bulk_marks',
+      targetType: 'marks',
+      metadata: { count: fullRecords.length, examId: fullRecords[0]?.examId },
     });
 
     if (!demoMode && activeSchool.id) {
@@ -7686,6 +8906,21 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return [fullPayslip, ...prev];
     });
 
+    if (fullPayslip.status === 'paid') {
+      appendAuditLog({
+        schoolId: targetSchoolId,
+        action: 'salary_paid',
+        description: `Salary paid to ${fullPayslip.employeeName} (${fullPayslip.monthLabel}): PKR ${(Number(fullPayslip.netSalary) || 0).toLocaleString()}`,
+        targetId: fullPayslip.id,
+        targetType: 'salary',
+        metadata: {
+          employeeId: fullPayslip.employeeId,
+          netSalary: fullPayslip.netSalary,
+          monthLabel: fullPayslip.monthLabel,
+        },
+      });
+    }
+
     if (!demoMode && targetSchoolId && targetSchoolId !== 'default_school') {
       return await performSync(
         'savePayslip',
@@ -7755,6 +8990,21 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return next;
     });
+
+    const paidCount = fullRecords.filter((r) => r.status === 'paid').length;
+    if (paidCount > 0) {
+      const totalNet = fullRecords
+        .filter((r) => r.status === 'paid')
+        .reduce((s, r) => s + (Number(r.netSalary) || 0), 0);
+      appendAuditLog({
+        schoolId: targetSchoolId,
+        action: 'salary_paid',
+        description: `Bulk salary disbursement marked Paid for ${paidCount} employee(s) (Total PKR ${totalNet.toLocaleString()})`,
+        targetId: fullRecords[0]?.id || 'bulk_payroll',
+        targetType: 'salary',
+        metadata: { paidCount, totalNet },
+      });
+    }
 
     if (!demoMode && targetSchoolId && targetSchoolId !== 'default_school') {
       return await performSync(
@@ -8416,6 +9666,27 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveBulkImportMapping,
         bulkImportStudents,
         bulkImportTeachers,
+        exportHistory,
+        backupScheduleSettings,
+        canExportSchoolData,
+        loadExportHistoryForSchool,
+        saveBackupScheduleSettings,
+        runSchoolDataExport,
+        downloadRecentExport,
+        importMigrationBackupData,
+        analyticsSnapshotsBySchool,
+        activeSchoolAnalyticsSnapshots,
+        loadingAnalyticsSnapshots,
+        loadAllSchoolsAnalyticsSnapshots,
+        refreshSchoolAnalyticsSnapshot,
+        auditLogs,
+        auditLogsBySchool,
+        auditRetentionDays,
+        loadingAuditLogs,
+        loadAuditLogsForSchool,
+        loadAllSchoolsAuditLogs,
+        updateAuditRetentionDays,
+        clearOldAuditLogs,
         feeStructures,
         feePayments,
         feeConcessions,

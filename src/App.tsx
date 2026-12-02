@@ -582,7 +582,7 @@ function AppContent() {
   const routeError = routeLocationState?.routeError || null;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [smsDashboardTab, setSmsDashboardTab] = useState<'overview' | 'notifications'>('overview');
+  const [smsDashboardTab, setSmsDashboardTab] = useState<'overview' | 'notifications' | 'analytics'>('overview');
   const [noticesModalOpen, setNoticesModalOpen] = useState(false);
 
   // Close mobile drawer and scroll to top on route navigation

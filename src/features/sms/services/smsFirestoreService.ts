@@ -64,7 +64,14 @@ import {
   BulkImportProgress,
   BulkImportFailedRow,
   SavedColumnMappingProfile,
+  ExportHistoryRecord,
+  BackupScheduleSettings,
+  SchoolAnalyticsSnapshot,
+  AuditLogRecord,
+  AuditLogRetentionSettings,
 } from '../types';
+import { assertSnapshotContainsNoPii } from '../utils/analyticsHelpers';
+import { computeAuditRetentionCutoffIso } from '../utils/auditLogHelpers';
 import { chunkArray } from '../utils/bulkImportHelpers';
 import type { SyllabusPreset } from '../../../data/syllabusPresets';
 import {
@@ -3520,4 +3527,313 @@ export async function batchWriteTeachersToFirestore(params: {
     importedTeachers,
     failedRows,
   };
+}
+
+// =========================================================================
+// Data Backup & Export History + Scheduled Backup Settings + Class Migration
+// =========================================================================
+
+export async function fetchExportHistoryFromFirestore(
+  schoolId: string
+): Promise<ExportHistoryRecord[]> {
+  if (!schoolId) return [];
+  const path = `schools/${schoolId}/exportHistory`;
+  try {
+    const snap = await getDocs(collection(db, 'schools', schoolId, 'exportHistory'));
+    return snap.docs
+      .map((d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as ExportHistoryRecord)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchExportHistory', path);
+  }
+}
+
+export async function saveExportHistoryRecordToFirestore(
+  schoolId: string,
+  record: ExportHistoryRecord
+): Promise<void> {
+  if (!schoolId || !record.id) return;
+  const path = `schools/${schoolId}/exportHistory/${record.id}`;
+  try {
+    const payload: ExportHistoryRecord = {
+      ...record,
+      schoolId,
+      updatedAt: new Date().toISOString(),
+    };
+    await runOnlineFirestoreWrite('saveExportHistory', path, () =>
+      setDoc(
+        doc(db, 'schools', schoolId, 'exportHistory', record.id),
+        sanitizeFirestoreData(payload),
+        { merge: true }
+      )
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveExportHistory', path);
+  }
+}
+
+export async function fetchBackupScheduleSettingsFromFirestore(
+  schoolId: string
+): Promise<BackupScheduleSettings | null> {
+  if (!schoolId) return null;
+  const path = `schools/${schoolId}/exportSettings/config`;
+  try {
+    const snap = await getDoc(doc(db, 'schools', schoolId, 'exportSettings', 'config'));
+    if (!snap.exists()) return null;
+    return normalizeTimestamps({ id: snap.id, ...(snap.data() as any) }) as BackupScheduleSettings;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchBackupScheduleSettings', path);
+  }
+}
+
+export async function saveBackupScheduleSettingsToFirestore(
+  schoolId: string,
+  settings: BackupScheduleSettings
+): Promise<void> {
+  if (!schoolId) return;
+  const path = `schools/${schoolId}/exportSettings/config`;
+  try {
+    const payload: BackupScheduleSettings = {
+      ...settings,
+      id: 'config',
+      schoolId,
+      updatedAt: new Date().toISOString(),
+    };
+    await runOnlineFirestoreWrite('saveBackupScheduleSettings', path, () =>
+      setDoc(
+        doc(db, 'schools', schoolId, 'exportSettings', 'config'),
+        sanitizeFirestoreData(payload),
+        { merge: true }
+      )
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveBackupScheduleSettings', path);
+  }
+}
+
+export async function batchWriteClassesToFirestore(
+  schoolId: string,
+  classList: ClassSection[]
+): Promise<void> {
+  if (!schoolId || classList.length === 0 || isDeviceOffline()) return;
+  const batches = chunkArray(classList, 500);
+  for (const chunk of batches) {
+    const batch = writeBatch(db);
+    chunk.forEach((cls) => {
+      batch.set(
+        doc(db, 'schools', schoolId, 'classes', cls.id),
+        sanitizeFirestoreData({
+          ...cls,
+          updatedAt: serverTimestamp(),
+        }),
+        { merge: true }
+      );
+    });
+    await batch.commit();
+  }
+}
+
+// =========================================================================
+// Phase B: Pre-Calculated School Analytics Snapshots (Zero PII)
+// =========================================================================
+
+export async function saveSchoolAnalyticsSnapshotToFirestore(
+  schoolId: string,
+  snapshot: SchoolAnalyticsSnapshot
+): Promise<boolean> {
+  if (!schoolId || !snapshot.id || isDeviceOffline()) return false;
+  assertSnapshotContainsNoPii(snapshot);
+  const path = `schools/${schoolId}/analytics/${snapshot.id}`;
+  try {
+    const payload: SchoolAnalyticsSnapshot = {
+      ...snapshot,
+      schoolId,
+      updatedAt: new Date().toISOString(),
+    };
+    await runOnlineFirestoreWrite('saveSchoolAnalyticsSnapshot', path, () =>
+      setDoc(
+        doc(db, 'schools', schoolId, 'analytics', snapshot.id),
+        sanitizeFirestoreData(payload),
+        { merge: true }
+      )
+    );
+    return true;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveSchoolAnalyticsSnapshot', path);
+  }
+}
+
+export async function fetchSchoolAnalyticsSnapshotsFromFirestore(
+  schoolId: string
+): Promise<SchoolAnalyticsSnapshot[]> {
+  if (!schoolId) return [];
+  const path = `schools/${schoolId}/analytics`;
+  try {
+    const snap = await getDocs(collection(db, 'schools', schoolId, 'analytics'));
+    return snap.docs
+      .map((d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as SchoolAnalyticsSnapshot)
+      .sort((a, b) => (a.periodKey || '').localeCompare(b.periodKey || ''));
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchSchoolAnalyticsSnapshots', path);
+  }
+}
+
+export async function fetchAllSchoolsAnalyticsSnapshotsFromFirestore(
+  schoolIds: string[]
+): Promise<Record<string, SchoolAnalyticsSnapshot[]>> {
+  const uniqueIds = Array.from(new Set(schoolIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+  const results = await Promise.allSettled(
+    uniqueIds.map(async (sid) => ({
+      sid,
+      snapshots: await fetchSchoolAnalyticsSnapshotsFromFirestore(sid),
+    }))
+  );
+  const out: Record<string, SchoolAnalyticsSnapshot[]> = {};
+  results.forEach((res) => {
+    if (res.status === 'fulfilled') {
+      out[res.value.sid] = res.value.snapshots;
+    }
+  });
+  return out;
+}
+
+// =========================================================================
+// Phase B: Immutable Audit Logs & Retention Cleanup
+// =========================================================================
+
+export async function saveAuditLogToFirestore(
+  schoolId: string,
+  record: AuditLogRecord
+): Promise<boolean> {
+  if (!schoolId || !record.id || isDeviceOffline()) return false;
+  const path = `schools/${schoolId}/auditLogs/${record.id}`;
+  try {
+    const payload = sanitizeFirestoreData({
+      ...record,
+      schoolId,
+      timestamp: serverTimestamp(),
+    });
+    // Append-only write without merge so Firestore evaluates immutable allow create
+    await setDoc(doc(db, 'schools', schoolId, 'auditLogs', record.id), payload);
+    return true;
+  } catch (err) {
+    console.warn(`[AuditLog] Non-blocking write notice at ${path}:`, err);
+    return false;
+  }
+}
+
+export async function fetchAuditLogsFromFirestore(
+  schoolId: string
+): Promise<AuditLogRecord[]> {
+  if (!schoolId) return [];
+  const path = `schools/${schoolId}/auditLogs`;
+  try {
+    const snap = await getDocs(collection(db, 'schools', schoolId, 'auditLogs'));
+    return snap.docs
+      .map((d) => {
+        const raw = { id: d.id, ...(d.data() as any) };
+        const tsVal = raw.timestamp;
+        const normalizedTs =
+          tsVal && typeof tsVal.toDate === 'function'
+            ? tsVal.toDate().toISOString()
+            : typeof tsVal === 'string'
+            ? tsVal
+            : new Date().toISOString();
+        return {
+          ...normalizeTimestamps(raw),
+          timestamp: normalizedTs,
+        } as AuditLogRecord;
+      })
+      .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchAuditLogs', path);
+  }
+}
+
+export async function fetchAllSchoolsAuditLogsFromFirestore(
+  schoolIds: string[]
+): Promise<Record<string, AuditLogRecord[]>> {
+  const uniqueIds = Array.from(new Set(schoolIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+  const results = await Promise.allSettled(
+    uniqueIds.map(async (sid) => ({
+      sid,
+      logs: await fetchAuditLogsFromFirestore(sid),
+    }))
+  );
+  const out: Record<string, AuditLogRecord[]> = {};
+  results.forEach((res) => {
+    if (res.status === 'fulfilled') {
+      out[res.value.sid] = res.value.logs;
+    }
+  });
+  return out;
+}
+
+export async function clearOldAuditLogsInFirestore(
+  schoolId: string,
+  retentionDays: number
+): Promise<number> {
+  if (!schoolId || isDeviceOffline()) return 0;
+  const cutoffIso = computeAuditRetentionCutoffIso(retentionDays);
+  const cutoffMs = Date.parse(cutoffIso);
+  const logs = await fetchAuditLogsFromFirestore(schoolId);
+  const expiredIds = logs
+    .filter((l) => {
+      const tsMs = Date.parse(l.timestamp || '');
+      return Number.isFinite(tsMs) && tsMs < cutoffMs;
+    })
+    .map((l) => l.id);
+
+  if (expiredIds.length === 0) return 0;
+  const batches = chunkArray(expiredIds, 500);
+  for (const chunk of batches) {
+    const batch = writeBatch(db);
+    chunk.forEach((logId) => {
+      batch.delete(doc(db, 'schools', schoolId, 'auditLogs', logId));
+    });
+    await batch.commit();
+  }
+  return expiredIds.length;
+}
+
+export async function fetchAuditRetentionSettingsFromFirestore(
+  schoolId: string
+): Promise<AuditLogRetentionSettings | null> {
+  if (!schoolId) return null;
+  const path = `schools/${schoolId}/auditSettings/config`;
+  try {
+    const snap = await getDoc(doc(db, 'schools', schoolId, 'auditSettings', 'config'));
+    if (!snap.exists()) return null;
+    return normalizeTimestamps({ id: snap.id, ...(snap.data() as any) }) as AuditLogRetentionSettings;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'fetchAuditRetentionSettings', path);
+  }
+}
+
+export async function saveAuditRetentionSettingsToFirestore(
+  schoolId: string,
+  settings: AuditLogRetentionSettings
+): Promise<boolean> {
+  if (!schoolId || isDeviceOffline()) return false;
+  const path = `schools/${schoolId}/auditSettings/config`;
+  try {
+    const payload: AuditLogRetentionSettings = {
+      ...settings,
+      id: 'config',
+      schoolId,
+      updatedAt: new Date().toISOString(),
+    };
+    await runOnlineFirestoreWrite('saveAuditRetentionSettings', path, () =>
+      setDoc(
+        doc(db, 'schools', schoolId, 'auditSettings', 'config'),
+        sanitizeFirestoreData(payload),
+        { merge: true }
+      )
+    );
+    return true;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveAuditRetentionSettings', path);
+  }
 }

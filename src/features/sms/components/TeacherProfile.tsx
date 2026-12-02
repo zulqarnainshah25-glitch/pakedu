@@ -25,6 +25,7 @@ import { useSms } from '../context/SmsContext';
 import { AppointmentLetterModal } from './AppointmentLetterModal';
 import { PayslipPreviewModal } from './PayslipPreviewModal';
 import { SmsNotificationCenter } from './SmsNotificationCenter';
+import { DataExportPanel } from './DataExportPanel';
 import { EmployeePayslip } from '../types';
 
 interface TeacherProfileProps {
@@ -496,6 +497,7 @@ export const TeacherProfile: React.FC<TeacherProfileProps> = ({
       </div>
 
       {isAdmin && <SmsNotificationCenter />}
+      {isAdmin && <DataExportPanel />}
 
       <AppointmentLetterModal
         isOpen={appointmentLetterOpen}

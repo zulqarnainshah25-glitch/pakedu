@@ -25,12 +25,18 @@ import {
   Crown,
   CalendarClock,
   Wallet,
+  Download,
+  X,
+  ScrollText,
 } from 'lucide-react';
 import {
   SuperAdminPlansPanel,
   SuperAdminSubscriptionsPanel,
   SuperAdminRevenuePanel,
 } from './SuperAdminBillingPanels';
+import { DataExportPanel } from './DataExportPanel';
+import { AnalyticsDashboardPanel } from './AnalyticsDashboardPanel';
+import { AuditLogViewerPanel } from './AuditLogViewerPanel';
 import { evaluateSubscriptionStatus } from '../utils/billingHelpers';
 import { useSms } from '../context/SmsContext';
 import {
@@ -47,7 +53,8 @@ export type SuperAdminTab =
   | 'notices'
   | 'plans'
   | 'subscriptions'
-  | 'revenue';
+  | 'revenue'
+  | 'audit_logs';
 
 interface SuperAdminDashboardProps {
   onNavigateToSchool: (schoolId: string) => void;
@@ -87,6 +94,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   } = useSms();
 
   const [focusedSubscriptionSchoolId, setFocusedSubscriptionSchoolId] = useState<string | null>(null);
+  const [supportExportSchool, setSupportExportSchool] = useState<School | null>(null);
 
   const [internalTab, setInternalTab] = useState<SuperAdminTab>(controlledTab || 'analytics');
   const activeTab = controlledTab ?? internalTab;
@@ -670,18 +678,34 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           <Wallet className="w-4 h-4" />
           <span>Revenue (Rs. {billingRevenueMetrics.totalRevenuePkr.toLocaleString()})</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('audit_logs')}
+          className={`min-h-[42px] flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+            activeTab === 'audit_logs'
+              ? 'bg-[#7F1D1D] text-white shadow-xs'
+              : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+          }`}
+        >
+          <ScrollText className="w-4 h-4" />
+          <span>Audit Logs</span>
+        </button>
       </div>
 
-      {/* BILLING TABS */}
+      {/* BILLING TABS & AUDIT LOGS */}
       {activeTab === 'plans' && <SuperAdminPlansPanel />}
       {activeTab === 'subscriptions' && (
         <SuperAdminSubscriptionsPanel initialSchoolId={focusedSubscriptionSchoolId} />
       )}
       {activeTab === 'revenue' && <SuperAdminRevenuePanel />}
+      {activeTab === 'audit_logs' && <AuditLogViewerPanel mode="super_admin" />}
 
       {/* VIEW 0: PLATFORM ANALYTICS OVERVIEW */}
       {activeTab === 'analytics' && (
         <div className="space-y-5">
+          <AnalyticsDashboardPanel mode="super_admin" />
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-5 shadow-xs space-y-2">
               <div className="text-xs font-bold text-[#57534E] uppercase tracking-wider">
@@ -1289,6 +1313,16 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
+                              onClick={() => setSupportExportSchool(school)}
+                              className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF8F5] dark:bg-[#2C1215] hover:bg-[#F3EFEA] text-[#58181D] dark:text-[#FED7AA] border border-[#D6CCC2] dark:border-[#7F1D1D]/60 font-semibold text-xs cursor-pointer transition whitespace-nowrap"
+                              title="Support Export School Data (CSV / Excel / ZIP)"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Export Data</span>
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => {
                                 setFocusedSubscriptionSchoolId(school.id);
                                 setActiveTab('subscriptions');
@@ -1348,6 +1382,33 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           Super Admin oversight is restricted to school registration governance, aggregated metrics, and global notices. Clicking <strong className="text-[#FED7AA]">View as School Admin</strong> opens a strictly <strong className="text-amber-300">Read-Only</strong> school dashboard inspection session without student PII queries or write permissions.
         </p>
       </div>
+
+      {/* Super Admin Support Data Export Modal */}
+      {supportExportSchool && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/55 backdrop-blur-xs">
+          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.16)] rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div
+              className="px-5 py-3.5 text-[#FAF8F5] flex items-center justify-between gap-3 shrink-0"
+              style={{ background: 'linear-gradient(135deg, #58181D 0%, #3F1014 100%)' }}
+            >
+              <div className="text-sm font-bold">
+                Super Admin Support Export · {supportExportSchool.name}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSupportExportSchool(null)}
+                className="p-1.5 rounded-lg hover:bg-white/15 text-[#FAF8F5] cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">
+              <DataExportPanel targetSchool={supportExportSchool} supportMode />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

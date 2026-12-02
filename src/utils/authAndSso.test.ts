@@ -3814,6 +3814,781 @@ async function runAllUnitTests() {
     console.log('✅ PASS: Phase A Feature 3 Bulk Import Smart Mapping, Validation, Batching & RBAC Tests');
   }
 
+  // 37. Data Backup & Export (Student List, All 6 Modules, ZIP, Batching, 24h Expiry, RBAC & Migration) Tests
+  {
+    const root = process.cwd();
+    const {
+      buildStudentExportRows,
+      buildTeacherExportRows,
+      buildFeeExportRows,
+      buildAttendanceExportRows,
+      buildExamExportRows,
+      generateExportArtifact,
+      parseExportedBackupForMigration,
+      canUserExportOrDownload,
+      computeExportExpiryIso,
+      isExportLinkExpired,
+      computeNextScheduledBackupIso,
+    } = await import('../features/sms/utils/dataExportHelpers');
+
+    const mockSchool: any = {
+      id: 'sch_export_test',
+      name: 'Govt. Model School Export Test',
+      semisCode: '403099999',
+      board: 'Sindh STBB',
+      district: 'Hyderabad',
+      taluka: 'Latifabad',
+      activeAcademicYear: '2025-2026',
+      status: 'active',
+      adminUids: ['adm_1'],
+      primaryAdminType: 'principal',
+      primaryAdminName: 'Principal Export',
+      primaryAdminEmail: 'principal@test.edu.pk',
+    };
+
+    const mockClasses: any[] = [
+      {
+        id: 'cls_9_a',
+        grade: 'Class 9',
+        section: 'A',
+        medium: 'English',
+        academicYear: '2025-2026',
+        classTeacherId: 't_1',
+        classTeacherName: 'Teacher One',
+        totalStudents: 1,
+        createdAt: '2025-01-01',
+      },
+    ];
+
+    const largeStudents: any[] = Array.from({ length: 550 }, (_, idx) => ({
+      id: `std_${idx + 1}`,
+      grNumber: `GR-${2000 + idx}`,
+      fullName: `Student ${idx + 1}`,
+      fatherName: `Father ${idx + 1}`,
+      gender: idx % 2 === 0 ? 'Male' : 'Female',
+      dob: '2011-05-10',
+      admissionDate: '2025-04-01',
+      classId: 'cls_9_a',
+      grade: 'Class 9',
+      section: 'A',
+      guardianPhone: '0300-1234567',
+      status: 'active',
+      parentInviteCode: `PAR-200${idx}-AB12`,
+      studentInviteCode: `STU-200${idx}-CD34`,
+    }));
+
+    const mockTeachers: any[] = [
+      {
+        id: 't_1',
+        name: 'Ustad Bilal',
+        designation: 'HST',
+        email: 'bilal@seld.gos.pk',
+        phone: '0300-7654321',
+        status: 'active',
+        assignedClasses: ['cls_9_a'],
+      },
+    ];
+
+    const mockFees: any[] = [
+      {
+        id: 'fee_1',
+        schoolId: 'sch_export_test',
+        studentId: 'std_1',
+        studentName: 'Student 1',
+        grNumber: 'GR-2000',
+        classId: 'cls_9_a',
+        grade: 'Class 9',
+        section: 'A',
+        month: '2026-11',
+        monthLabel: 'November 2026',
+        academicYear: '2025-2026',
+        baseAmount: 2000,
+        customChargesAmount: 0,
+        discount: 200,
+        netAmount: 1800,
+        paidAmount: 1800,
+        status: 'paid',
+        paymentMethod: 'Cash',
+        receiptNumber: 'RCPT-001',
+      },
+    ];
+
+    const mockAttendance: any = {
+      '2026-11-01_cls_9_a': {
+        id: '2026-11-01_cls_9_a',
+        date: '2026-11-01',
+        classId: 'cls_9_a',
+        grade: 'Class 9',
+        section: 'A',
+        markedByUid: 't_1',
+        markedByName: 'Ustad Bilal',
+        markedAt: '2026-11-01T08:00:00Z',
+        records: {
+          std_1: { status: 'present' },
+          std_2: { status: 'absent' },
+        },
+        summary: { total: 2, present: 1, absent: 1, leave: 0, late: 0, percentage: 50 },
+      },
+    };
+
+    const mockExams: any[] = [
+      {
+        id: 'exm_1',
+        schoolId: 'sch_export_test',
+        title: 'First Term 2026',
+        termType: 'First Term',
+        academicYear: '2025-2026',
+        classIds: ['cls_9_a'],
+        subjects: [{ id: 'sub_math', name: 'Mathematics', totalMarks: 100, passingMarks: 33 }],
+        status: 'published',
+      },
+    ];
+
+    const mockMarks: any[] = [
+      {
+        id: 'exm_1_std_1',
+        schoolId: 'sch_export_test',
+        examId: 'exm_1',
+        classId: 'cls_9_a',
+        studentId: 'std_1',
+        studentName: 'Student 1',
+        grNumber: 'GR-2000',
+        grade: 'Class 9',
+        section: 'A',
+        subjectMarks: { sub_math: 88 },
+        totalObtained: 88,
+        totalMax: 100,
+        percentage: 88,
+        overallGrade: 'A+',
+        resultStatus: 'Pass',
+      },
+    ];
+
+    // 1. All 5 tabular exporters
+    assert.equal(buildStudentExportRows(largeStudents.slice(0, 2), mockClasses).length, 2);
+    assert.equal(buildTeacherExportRows(mockTeachers, mockClasses)[0]['Assigned Classes'], 'Class 9 - A');
+    assert.equal(buildFeeExportRows(mockFees, mockClasses, '2026-11')[0]['Net Payable (PKR)'], 1800);
+    const attRows = buildAttendanceExportRows(mockAttendance, largeStudents.slice(0, 2), mockClasses, '2026-11');
+    assert.equal(attRows[0].Present, 1);
+    assert.equal(attRows[1].Absent, 1);
+    assert.equal(buildExamExportRows(mockMarks, mockExams, mockClasses)[0]['Overall Grade'], 'A+');
+
+    // 2. Large (>500) batch progress + Excel/CSV/ZIP generation + round-trip Migration Import
+    const progressEvents: number[] = [];
+    const studentXlsx = await generateExportArtifact({
+      dataset: {
+        school: mockSchool,
+        classes: mockClasses,
+        students: largeStudents,
+        teachers: mockTeachers,
+        feePayments: mockFees,
+        attendanceRegisters: mockAttendance,
+        exams: mockExams,
+        examMarks: mockMarks,
+      },
+      exportType: 'students',
+      format: 'xlsx',
+      onProgress: (p) => progressEvents.push(p.percent),
+    });
+    assert.equal(studentXlsx.recordCount, 550);
+    assert.equal(progressEvents.length >= 2, true);
+
+    const zipArchive = await generateExportArtifact({
+      dataset: {
+        school: mockSchool,
+        classes: mockClasses,
+        students: largeStudents.slice(0, 3),
+        teachers: mockTeachers,
+        feePayments: mockFees,
+        attendanceRegisters: mockAttendance,
+        exams: mockExams,
+        examMarks: mockMarks,
+      },
+      exportType: 'complete_backup',
+      format: 'zip',
+    });
+    assert.equal(zipArchive.fileName.endsWith('.zip'), true);
+    const zipBuffer = await zipArchive.blob.arrayBuffer();
+    const migration = await parseExportedBackupForMigration('backup.zip', zipBuffer, mockClasses);
+    assert.equal(migration.students.length, 3);
+    assert.equal(migration.teachers.length, 1);
+    assert.equal(migration.classes.length, 1);
+
+    // 3. Security: 24-hour link expiration & RBAC isolation
+    const createdAt = '2026-12-01T00:00:00.000Z';
+    const expiresAt = computeExportExpiryIso(createdAt, 24);
+    assert.equal(isExportLinkExpired({ expiresAt }, Date.parse('2026-12-01T23:59:59.000Z')), false);
+    assert.equal(isExportLinkExpired({ expiresAt }, Date.parse('2026-12-02T00:00:01.000Z')), true);
+
+    assert.equal(
+      canUserExportOrDownload({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'admin',
+        activeSchoolId: 'sch_a',
+        recordSchoolId: 'sch_a',
+      }),
+      true
+    );
+    assert.equal(
+      canUserExportOrDownload({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'teacher',
+        activeSchoolId: 'sch_a',
+        recordSchoolId: 'sch_a',
+      }),
+      false
+    );
+    assert.equal(
+      canUserExportOrDownload({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'admin',
+        activeSchoolId: 'sch_a',
+        recordSchoolId: 'sch_b',
+      }),
+      false
+    );
+    assert.equal(
+      canUserExportOrDownload({
+        isSuperAdmin: true,
+        isImpersonating: false,
+        effectiveRole: 'super-admin',
+        activeSchoolId: '',
+        recordSchoolId: 'sch_b',
+      }),
+      true
+    );
+
+    // 4. Scheduled backup date calculation
+    const nextWeekly = computeNextScheduledBackupIso(
+      { frequency: 'weekly', dayOfWeek: 1, dayOfMonth: 1 },
+      new Date('2026-12-01T09:00:00.000Z')
+    );
+    assert.equal(new Date(nextWeekly).getUTCDay(), 1);
+
+    // 5. Rules, API endpoint & UI integration checks
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const apiExportSrc = fs.readFileSync(path.resolve(root, 'api/export-school-data.ts'), 'utf-8');
+    const panelSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/DataExportPanel.tsx'),
+      'utf-8'
+    );
+    const smsDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SmsDashboard.tsx'),
+      'utf-8'
+    );
+    const superDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SuperAdminDashboard.tsx'),
+      'utf-8'
+    );
+    const profileSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/TeacherProfile.tsx'),
+      'utf-8'
+    );
+
+    assert.equal(rulesSrc.includes('match /exportHistory/{exportId}'), true);
+    assert.equal(rulesSrc.includes('match /exportSettings/{settingId}'), true);
+    assert.equal(apiExportSrc.includes('authenticateRequest'), true);
+    assert.equal(apiExportSrc.includes('isSuperAdmin'), true);
+    assert.equal(panelSrc.includes('Student List'), true);
+    assert.equal(panelSrc.includes('Complete Backup (.ZIP)'), true);
+    assert.equal(panelSrc.includes('Scheduled Automatic Backups'), true);
+    assert.equal(panelSrc.includes('School Migration Import'), true);
+    assert.equal(smsDashSrc.includes('Data Export &amp; Backup'), true);
+    assert.equal(profileSrc.includes('<DataExportPanel />'), true);
+    assert.equal(superDashSrc.includes('Super Admin Support Export'), true);
+
+    console.log('✅ PASS: Data Backup & Export (6 Modules, ZIP, 24h Links, Scheduled Backups, Migration & RBAC) Tests');
+  }
+
+  // Test 38: Phase B Advanced Analytics Dashboard, Recharts Visuals, Zero-PII Snapshots, Teacher RBAC & Custom Report Builder
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = process.cwd();
+
+    const {
+      resolveAnalyticsDateRange,
+      computeSchoolAnalyticsMetrics,
+      buildSchoolAnalyticsSnapshot,
+      assertSnapshotContainsNoPii,
+      aggregateSuperAdminAnalytics,
+      buildTeacherClassAnalytics,
+      buildCustomReportDataset,
+      buildCustomReportCsvBlob,
+      buildCustomReportPdfBlob,
+      createDefaultCustomReportFilter,
+    } = await import('../features/sms/utils/analyticsHelpers');
+
+    const refDate = new Date('2026-12-02T09:00:00Z');
+    const range3m = resolveAnalyticsDateRange('last_3_months', undefined, undefined, refDate);
+    assert.equal(range3m.monthKeys.length, 3);
+    assert.equal(range3m.monthKeys[2], '2026-12');
+
+    const range1m = resolveAnalyticsDateRange('this_month', undefined, undefined, refDate);
+    assert.equal(range1m.monthKeys.length, 1);
+    assert.equal(range1m.trendMonthKeys.length, 6);
+
+    const rangeCustom = resolveAnalyticsDateRange('custom', '2026-11-01', '2026-07-01', refDate);
+    assert.equal(rangeCustom.startDate, '2026-07-01');
+    assert.equal(rangeCustom.endDate, '2026-11-01');
+
+    const sampleSchool: any = {
+      id: 'sch_anl_1',
+      name: 'Govt High School Jamshoro',
+      semisCode: '422010101',
+      board: 'Sindh STBB',
+      district: 'Jamshoro',
+      taluka: 'Kotri',
+      adminUids: ['adm_1'],
+      activeAcademicYear: '2026-2027',
+      status: 'active',
+      primaryAdminType: 'principal',
+      primaryAdminName: 'Principal Jamshoro',
+      primaryAdminEmail: 'principal@jamshoro.edu.pk',
+    };
+
+    const sampleClasses: any[] = [
+      { id: 'c_9a', grade: 'Class 9', section: 'A', medium: 'English', academicYear: '2026-2027', classTeacherId: 't_1', classTeacherName: 'Sir Tariq', totalStudents: 2, createdAt: '2026-04-01' },
+      { id: 'c_10a', grade: 'Class 10', section: 'A', medium: 'English', academicYear: '2026-2027', classTeacherId: 't_2', classTeacherName: 'Ms. Sana', totalStudents: 1, createdAt: '2026-04-01' },
+    ];
+
+    const sampleTeachers: any[] = [
+      { id: 't_1', name: 'Sir Tariq', designation: 'HST', email: 'tariq@school.pk', assignedClasses: ['c_9a'] },
+      { id: 't_2', name: 'Ms. Sana', designation: 'EST', email: 'sana@school.pk', assignedClasses: ['c_10a'] },
+    ];
+
+    const sampleStudents: any[] = [
+      { id: 's_1', grNumber: 'GR-101', fullName: 'Ahsan Ali', fatherName: 'Ali', dob: '2011-01-01', gender: 'Male', classId: 'c_9a', grade: 'Class 9', section: 'A', admissionDate: '2026-08-10', status: 'active', guardianPhone: '03001112233' },
+      { id: 's_2', grNumber: 'GR-102', fullName: 'Hina Fatima', fatherName: 'Iqbal', dob: '2011-02-01', gender: 'Female', classId: 'c_9a', grade: 'Class 9', section: 'A', admissionDate: '2026-10-05', status: 'active', guardianPhone: '03004445566' },
+      { id: 's_3', grNumber: 'GR-201', fullName: 'Bilal Raza', fatherName: 'Raza', dob: '2010-05-05', gender: 'Male', classId: 'c_10a', grade: 'Class 10', section: 'A', admissionDate: '2026-12-01', status: 'active', guardianPhone: '03007778899' },
+    ];
+
+    const sampleStructures: any[] = [
+      { id: 'c_9a', schoolId: 'sch_anl_1', classId: 'c_9a', grade: 'Class 9', monthlyTuitionFee: 2000, admissionFee: 0, examFee: 0, customCharges: [], academicYear: '2026-2027' },
+      { id: 'c_10a', schoolId: 'sch_anl_1', classId: 'c_10a', grade: 'Class 10', monthlyTuitionFee: 2500, admissionFee: 0, examFee: 0, customCharges: [], academicYear: '2026-2027' },
+    ];
+
+    const samplePayments: any[] = [
+      { id: 'pay_1', schoolId: 'sch_anl_1', studentId: 's_1', studentName: 'Ahsan Ali', grNumber: 'GR-101', classId: 'c_9a', grade: 'Class 9', section: 'A', month: '2026-12', monthLabel: 'December 2026', academicYear: '2026-2027', baseAmount: 2000, customChargesAmount: 0, discount: 0, netAmount: 2000, paidAmount: 2000, status: 'paid', paymentDate: '2026-12-01' },
+    ];
+
+    const sampleRegisters: any = {
+      '2026-12-01_c_9a': {
+        id: '2026-12-01_c_9a',
+        date: '2026-12-01',
+        classId: 'c_9a',
+        grade: 'Class 9',
+        section: 'A',
+        markedByUid: 'u_t1',
+        markedByName: 'Sir Tariq',
+        markedAt: '2026-12-01T08:00:00Z',
+        records: {
+          s_1: { status: 'present' },
+          s_2: { status: 'absent' },
+        },
+        summary: { total: 2, present: 1, absent: 1, leave: 0, late: 0, percentage: 50 },
+      },
+      '2026-11-10_c_9a': {
+        id: '2026-11-10_c_9a',
+        date: '2026-11-10',
+        classId: 'c_9a',
+        grade: 'Class 9',
+        section: 'A',
+        markedByUid: 'u_t1',
+        markedByName: 'Sir Tariq',
+        markedAt: '2026-11-10T08:00:00Z',
+        records: {
+          s_1: { status: 'present' },
+          s_2: { status: 'present' },
+        },
+        summary: { total: 2, present: 2, absent: 0, leave: 0, late: 0, percentage: 100 },
+      },
+      '2026-12-01_c_10a': {
+        id: '2026-12-01_c_10a',
+        date: '2026-12-01',
+        classId: 'c_10a',
+        grade: 'Class 10',
+        section: 'A',
+        markedByUid: 'u_t2',
+        markedByName: 'Ms. Sana',
+        markedAt: '2026-12-01T08:00:00Z',
+        records: {
+          s_3: { status: 'present' },
+        },
+        summary: { total: 1, present: 1, absent: 0, leave: 0, late: 0, percentage: 100 },
+      },
+    };
+
+    const sampleHomework: any[] = [
+      { id: 'hw_a', schoolId: 'sch_anl_1', classId: 'c_9a', grade: 'Class 9', subject: 'Math', description: 'Ex 1.1', assignedDate: '2026-11-25', dueDate: '2026-11-28', teacherId: 't_1', teacherName: 'Sir Tariq', status: 'archived' },
+      { id: 'hw_b', schoolId: 'sch_anl_1', classId: 'c_10a', grade: 'Class 10', subject: 'Physics', description: 'Lab work', assignedDate: '2026-12-01', dueDate: '2026-12-20', teacherId: 't_2', teacherName: 'Ms. Sana', status: 'active' },
+    ];
+
+    const metrics = computeSchoolAnalyticsMetrics({
+      school: sampleSchool,
+      classes: sampleClasses,
+      students: sampleStudents,
+      teachers: sampleTeachers,
+      feeStructures: sampleStructures,
+      feePayments: samplePayments,
+      feeConcessions: [],
+      attendanceRegisters: sampleRegisters,
+      homeworkItems: sampleHomework,
+      dateRange: range1m,
+      refDate,
+    });
+
+    assert.equal(metrics.kpis.activeStudents, 3);
+    assert.equal(metrics.kpis.totalFeeCollected, 2000);
+    assert.equal(metrics.kpis.totalFeePending, 4500); // 2000 (s_2) + 2500 (s_3)
+    assert.equal(metrics.genderBreakdown[0].value, 2); // Male
+    assert.equal(metrics.genderBreakdown[1].value, 1); // Female
+    assert.equal(metrics.monthlySeries.length, 6);
+    assert.equal(metrics.classFeeDefaulters[0].pendingAmount, 2500); // Class 10 - A highest pending
+
+    // Zero-PII Snapshot generation & assertion
+    const monthlySnap = buildSchoolAnalyticsSnapshot({
+      school: sampleSchool,
+      classes: sampleClasses,
+      students: sampleStudents,
+      teachers: sampleTeachers,
+      feeStructures: sampleStructures,
+      feePayments: samplePayments,
+      feeConcessions: [],
+      attendanceRegisters: sampleRegisters,
+      homeworkItems: sampleHomework,
+      granularity: 'monthly',
+      refDate,
+    });
+    assert.equal(monthlySnap.id, 'monthly_2026-12');
+    assert.equal(monthlySnap.feeCollected, 2000);
+    assert.equal(monthlySnap.feePending, 4500);
+    assertSnapshotContainsNoPii(monthlySnap);
+    assert.throws(
+      () => assertSnapshotContainsNoPii({ ...monthlySnap, fullName: 'Leaked Name' }),
+      /Security violation/
+    );
+
+    // Super Admin aggregation across all schools vs single school
+    const schB: any = {
+      ...sampleSchool,
+      id: 'sch_b',
+      name: 'Govt Girls High School Dadu',
+      district: 'Dadu',
+    };
+    const snapB = {
+      ...monthlySnap,
+      schoolId: 'sch_b',
+      schoolName: schB.name,
+      activeStudents: 5,
+      totalStudents: 5,
+      feeCollected: 10000,
+      feePending: 1500,
+      feeDefaultersCount: 1,
+      maleCount: 0,
+      femaleCount: 5,
+    };
+    const aggAll = aggregateSuperAdminAnalytics({
+      registeredSchools: [sampleSchool, schB],
+      snapshotsBySchool: { sch_anl_1: [monthlySnap], sch_b: [snapB] },
+      selectedSchoolId: 'ALL',
+      dateRange: range1m,
+      refDate,
+    });
+    assert.equal(aggAll.totalStudents, 8);
+    assert.equal(aggAll.totalRevenue, 12000);
+    assert.equal(aggAll.totalPendingFees, 6000);
+
+    const aggSingle = aggregateSuperAdminAnalytics({
+      registeredSchools: [sampleSchool, schB],
+      snapshotsBySchool: { sch_anl_1: [monthlySnap], sch_b: [snapB] },
+      selectedSchoolId: 'sch_b',
+      dateRange: range1m,
+      refDate,
+    });
+    assert.equal(aggSingle.totalStudents, 5);
+    assert.equal(aggSingle.totalRevenue, 10000);
+
+    // Teacher RBAC scoping: Teacher t_1 assigned ONLY to c_9a must NOT see c_10a students or homework
+    const teacherOutOfRange = buildTeacherClassAnalytics({
+      assignedClasses: [sampleClasses[0]],
+      students: sampleStudents,
+      attendanceRegisters: sampleRegisters,
+      homeworkItems: sampleHomework,
+      dateRange: rangeCustom,
+    });
+    assert.equal(teacherOutOfRange.totalHomeworkAssigned, 0);
+
+    const teacherOnly = buildTeacherClassAnalytics({
+      assignedClasses: [sampleClasses[0]],
+      students: sampleStudents,
+      attendanceRegisters: sampleRegisters,
+      homeworkItems: sampleHomework,
+      dateRange: range3m,
+    });
+    assert.equal(teacherOnly.classSummaries.length, 1);
+    assert.equal(teacherOnly.classSummaries[0].classId, 'c_9a');
+    assert.equal(teacherOnly.totalHomeworkAssigned, 1);
+    assert.equal(teacherOnly.homeworkCompletionPct, 100);
+
+    // Custom Report Builder filtering + CSV + PDF export
+    const customFilter = {
+      ...createDefaultCustomReportFilter(),
+      grade: 'Class 9',
+      feeStatus: 'pending' as const,
+      attendanceBelowPct: 75,
+    };
+    const customReport = buildCustomReportDataset({
+      dataType: 'students',
+      selectedColumnKeys: ['fullName', 'classLabel', 'feeStatus', 'attendancePct'],
+      filters: customFilter,
+      classes: sampleClasses,
+      students: sampleStudents,
+      feeStructures: sampleStructures,
+      feePayments: samplePayments,
+      feeConcessions: [],
+      attendanceRegisters: sampleRegisters,
+      exams: [],
+      examMarks: [],
+      targetMonthKey: '2026-12',
+    });
+    assert.equal(customReport.columns.length, 4);
+    assert.equal(customReport.rows.length, 1);
+    assert.equal(customReport.rows[0]['Student Name'], 'Hina Fatima');
+    assert.equal(customReport.rows[0]['Fee Status'], 'Pending');
+
+    const csvBlob = buildCustomReportCsvBlob(customReport.columns, customReport.rows);
+    const csvText = await csvBlob.text();
+    assert.equal(csvText.includes('Hina Fatima'), true);
+    assert.equal(csvText.includes('Student Name'), true);
+
+    const pdfBlob = buildCustomReportPdfBlob({
+      schoolName: sampleSchool.name,
+      reportTitle: 'Custom Students Report',
+      filterSummary: 'Grade: Class 9 | Fee: pending | Attendance < 75%',
+      columns: customReport.columns,
+      rows: customReport.rows,
+    });
+    assert.equal(pdfBlob.size > 500, true);
+
+    // Firestore rules & UI integration checks
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const analyticsPanelSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/AnalyticsDashboardPanel.tsx'),
+      'utf-8'
+    );
+    const reportPanelSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/CustomReportBuilderPanel.tsx'),
+      'utf-8'
+    );
+    const smsDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SmsDashboard.tsx'),
+      'utf-8'
+    );
+    const superDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SuperAdminDashboard.tsx'),
+      'utf-8'
+    );
+
+    assert.equal(rulesSrc.includes('match /analytics/{snapshotId}'), true);
+    assert.equal(rulesSrc.includes('isValidSchoolAnalyticsSnapshot'), true);
+    assert.equal(analyticsPanelSrc.includes('LineChart'), true);
+    assert.equal(analyticsPanelSrc.includes('BarChart'), true);
+    assert.equal(analyticsPanelSrc.includes('AreaChart'), true);
+    assert.equal(analyticsPanelSrc.includes('PieChart'), true);
+    assert.equal(reportPanelSrc.includes('Custom Report Builder'), true);
+    assert.equal(reportPanelSrc.includes('Export CSV'), true);
+    assert.equal(reportPanelSrc.includes('Export PDF'), true);
+    assert.equal(smsDashSrc.includes('<AnalyticsDashboardPanel />'), true);
+    assert.equal(superDashSrc.includes('<AnalyticsDashboardPanel mode="super_admin" />'), true);
+
+    console.log('✅ PASS: Phase B Advanced Analytics Dashboard, Recharts Visuals, Zero-PII Snapshots, Teacher RBAC & Custom Report Builder Tests');
+  }
+
+  // Test 39: Phase B Immutable Audit Logs, Auto-Triggers, Filtering, CSV Export, Retention & RBAC
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = process.cwd();
+
+    const {
+      DEFAULT_AUDIT_RETENTION_DAYS,
+      buildAuditLogEntry,
+      createDefaultAuditFilterState,
+      filterAuditLogs,
+      findExpiredAuditLogs,
+      buildAuditLogsCsvBlob,
+      canUserViewAuditLogs,
+      canUserClearOldAuditLogs,
+    } = await import('../features/sms/utils/auditLogHelpers');
+
+    assert.equal(DEFAULT_AUDIT_RETENTION_DAYS, 365);
+
+    const logRecent = buildAuditLogEntry({
+      schoolId: 'sch_1',
+      schoolName: 'GBHS Latifabad',
+      action: 'student_added',
+      description: 'Student Ahmed Ali (GR-1001) admitted to Class 9 - A',
+      performedByUid: 'uid_admin_1',
+      performedByName: 'Principal Tariq',
+      performedByRole: 'admin',
+      targetId: 'std_1001',
+      targetType: 'student',
+      metadata: { grade: 'Class 9', unused: undefined },
+      timestamp: '2026-12-01T10:00:00Z',
+    });
+    const logFormula = buildAuditLogEntry({
+      schoolId: 'sch_2',
+      schoolName: 'GGHS Dadu',
+      action: 'fee_collected',
+      description: '=SUM(1+1) Fee payment PKR 2500 collected',
+      performedByUid: 'uid_admin_2',
+      performedByName: 'Admin Sara',
+      performedByRole: 'principal',
+      targetId: 'fee_99',
+      targetType: 'fee',
+      timestamp: '2025-10-01T08:00:00Z', // Older than 365 days from 2026-12-02
+    });
+
+    assert.equal(logRecent.metadata?.grade, 'Class 9');
+    assert.equal('unused' in (logRecent.metadata || {}), false);
+
+    // Filter by action, user, school, date range, search query
+    const logs = [logRecent, logFormula];
+    assert.equal(
+      filterAuditLogs(logs, { ...createDefaultAuditFilterState(), action: 'fee_collected' }).length,
+      1
+    );
+    assert.equal(
+      filterAuditLogs(logs, { ...createDefaultAuditFilterState(), performedByUid: 'uid_admin_1' }).length,
+      1
+    );
+    assert.equal(
+      filterAuditLogs(logs, {
+        ...createDefaultAuditFilterState(),
+        dateFrom: '2026-11-01',
+        dateTo: '2026-12-31',
+      }).length,
+      1
+    );
+    assert.equal(
+      filterAuditLogs(logs, { ...createDefaultAuditFilterState(), searchQuery: 'GR-1001' }).length,
+      1
+    );
+
+    // Retention cutoff & expired detection (1 year = 365 days)
+    const refNow = new Date('2026-12-02T10:00:00Z');
+    const expired = findExpiredAuditLogs(logs, 365, refNow);
+    assert.equal(expired.length, 1);
+    assert.equal(expired[0].id, logFormula.id);
+
+    // CSV export + formula injection neutralization
+    const csvBlob = buildAuditLogsCsvBlob(logs);
+    const csvText = await csvBlob.text();
+    assert.equal(csvText.includes("'=SUM(1+1)"), true);
+    assert.equal(csvText.includes('Student Ahmed Ali (GR-1001)'), true);
+
+    // RBAC checks: Teachers DENIED view; School Admin limited to own school; Super Admin view all & clear old logs
+    assert.equal(
+      canUserViewAuditLogs({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'teacher',
+        activeSchoolId: 'sch_1',
+      }),
+      false
+    );
+    assert.equal(
+      canUserViewAuditLogs({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'admin',
+        activeSchoolId: 'sch_1',
+        targetSchoolId: 'sch_2',
+      }),
+      false
+    );
+    assert.equal(
+      canUserViewAuditLogs({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'admin',
+        activeSchoolId: 'sch_1',
+        targetSchoolId: 'sch_1',
+      }),
+      true
+    );
+    assert.equal(
+      canUserViewAuditLogs({
+        isSuperAdmin: true,
+        isImpersonating: false,
+        effectiveRole: 'super-admin',
+        targetSchoolId: 'sch_2',
+      }),
+      true
+    );
+    assert.equal(canUserClearOldAuditLogs({ isSuperAdmin: false, isImpersonating: false }), false);
+    assert.equal(canUserClearOldAuditLogs({ isSuperAdmin: true, isImpersonating: false }), true);
+
+    // Static verification of immutable Firestore rules, automatic triggers & UI integration
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const smsCtxSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/context/SmsContext.tsx'),
+      'utf-8'
+    );
+    const authCtxSrc = fs.readFileSync(path.resolve(root, 'src/context/AuthContext.tsx'), 'utf-8');
+    const viewerSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/AuditLogViewerPanel.tsx'),
+      'utf-8'
+    );
+    const smsDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SmsDashboard.tsx'),
+      'utf-8'
+    );
+    const superDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SuperAdminDashboard.tsx'),
+      'utf-8'
+    );
+
+    assert.equal(rulesSrc.includes('match /auditLogs/{logId}'), true);
+    assert.equal(rulesSrc.includes('isValidAuditLog(incoming(), schoolId)'), true);
+    assert.equal(rulesSrc.includes('allow update: if false;'), true);
+    assert.equal(rulesSrc.includes('data.timestamp == request.time'), true);
+    assert.equal(rulesSrc.includes('data.performedByUid == request.auth.uid'), true);
+
+    for (const actionKey of [
+      'student_added',
+      'student_edited',
+      'student_deleted',
+      'fee_structure_changed',
+      'fee_collected',
+      'teacher_approved',
+      'teacher_rejected',
+      'salary_paid',
+      'exam_created',
+      'exam_published',
+      'marks_entered',
+      'subscription_changed',
+      'login',
+    ]) {
+      assert.equal(
+        smsCtxSrc.includes(`action: '${actionKey}'`) || smsCtxSrc.includes(`'${actionKey}'`),
+        true,
+        `Missing automatic audit log trigger for ${actionKey}`
+      );
+    }
+    assert.equal(authCtxSrc.includes("action: 'logout'"), true);
+    assert.equal(viewerSrc.includes('Export CSV'), true);
+    assert.equal(viewerSrc.includes('Clear Old Logs'), true);
+    assert.equal(smsDashSrc.includes('<AuditLogViewerPanel />'), true);
+    assert.equal(superDashSrc.includes('<AuditLogViewerPanel mode="super_admin" />'), true);
+
+    console.log('✅ PASS: Phase B Immutable Audit Logs, Auto-Triggers, Filtering, CSV Export, Retention & RBAC Tests');
+  }
+
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');
 }
 

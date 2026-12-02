@@ -6,7 +6,9 @@ import {
   fetchUserProfileFromFirestore,
   saveUserProfileToFirestore,
   fetchSchoolsFromFirestore,
+  saveAuditLogToFirestore,
 } from '../features/sms/services/smsFirestoreService';
+import { buildAuditLogEntry } from '../features/sms/utils/auditLogHelpers';
 import {
   determineSmartRoute,
   hasAdminCapabilities,
@@ -442,6 +444,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOutUser = useCallback(async () => {
     try {
+      const uid = currentUser?.uid || currentUserProfile?.uid;
+      const schoolId = currentUserProfile?.schoolId;
+      const role = currentUserProfile?.role;
+      if (
+        uid &&
+        schoolId &&
+        schoolId !== 'sch_seld_khi_01' &&
+        (role === 'admin' || role === 'principal' || role === 'teacher') &&
+        currentUserProfile?.status === 'active'
+      ) {
+        const entry = buildAuditLogEntry({
+          schoolId,
+          schoolName: currentUserProfile.schoolName,
+          action: 'logout',
+          description: `${currentUserProfile.fullName || 'User'} (${role}) signed out`,
+          performedByUid: uid,
+          performedByName: currentUserProfile.fullName || 'Portal User',
+          performedByRole: role,
+          targetId: uid,
+          targetType: 'auth',
+          metadata: { email: currentUserProfile.email },
+        });
+        await Promise.race([
+          saveAuditLogToFirestore(schoolId, entry),
+          new Promise((resolve) => setTimeout(resolve, 600)),
+        ]);
+      }
       await signOut(auth);
     } catch (err) {
       console.warn('[AuthContext] Sign-out warning:', err);
