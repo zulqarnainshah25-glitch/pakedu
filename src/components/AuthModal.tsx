@@ -162,8 +162,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (parentCode) setParentInviteCode(parentCode.trim().toUpperCase());
       if (inviteGr) setChildGrNumber(inviteGr.trim().toUpperCase());
       if (inviteSchool) setParentSelectedSchoolId(inviteSchool.trim());
+    } else if (isOpen) {
+      setMode(initialMode);
     }
-  }, [isOpen]);
+  }, [isOpen, initialMode]);
 
   useEffect(() => {
     const needsSchools =

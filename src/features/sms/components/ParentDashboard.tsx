@@ -32,6 +32,7 @@ import {
   TimetableAndHomeworkSection,
 } from './StudentAcademicSections';
 import { ParentNotificationPreferencesCard } from './ParentNotificationPreferencesCard';
+import { InternalChatPanel } from './InternalChatPanel';
 
 interface ParentDashboardProps {
   onBack?: () => void;
@@ -643,6 +644,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = () => {
           studentId={childStudent.id}
           onSelectExamForPrint={setReportExamForPrint}
         />
+
+        <InternalChatPanel />
 
         <ParentNotificationPreferencesCard student={childStudent} />
       </div>

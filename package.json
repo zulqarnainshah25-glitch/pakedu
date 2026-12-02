@@ -49,6 +49,7 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-easy-crop": "^6.2.4",
+    "react-helmet-async": "^3.2.0",
     "react-is": "^19.3.1",
     "react-router-dom": "^7.18.7",
     "recharts": "^3.11.3",

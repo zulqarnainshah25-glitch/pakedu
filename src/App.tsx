@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   BrowserRouter,
   Routes,
@@ -59,6 +59,8 @@ import {
   BarChart3,
   ScrollText,
   FolderArchive,
+  MessageSquare,
+  LifeBuoy,
 } from 'lucide-react';
 import {
   ProtectedRoute,
@@ -111,6 +113,14 @@ import { SalaryPayroll } from './features/sms/components/SalaryPayroll';
 import { AnalyticsDashboardPanel } from './features/sms/components/AnalyticsDashboardPanel';
 import { AuditLogViewerPanel } from './features/sms/components/AuditLogViewerPanel';
 import { DataExportPanel } from './features/sms/components/DataExportPanel';
+import { InternalChatPanel } from './features/sms/components/InternalChatPanel';
+import { SupportTicketsPanel } from './features/sms/components/SupportTicketsPanel';
+import { SeoHead } from './components/SeoHead';
+
+const LandingPage = React.lazy(() => import('./components/LandingPage'));
+const BlogListPage = React.lazy(() => import('./components/BlogListPage'));
+const BlogPostPage = React.lazy(() => import('./components/BlogPostPage'));
+const PublicInfoPage = React.lazy(() => import('./components/PublicInfoPage'));
 
 export type ActiveToolId =
   | 'dashboard'
@@ -130,6 +140,8 @@ export type ActiveToolId =
   | 'sms-analytics'
   | 'sms-audit-logs'
   | 'sms-export'
+  | 'sms-messages'
+  | 'sms-support'
   | 'sms-parent'
   | 'sms-student-portal'
   | 'super-admin'
@@ -286,6 +298,22 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
   },
+  'sms-messages': {
+    title: 'School Messages & Direct Chat',
+    subtitle: 'Real-time direct messaging between School Admins, Teachers & Verified Parents',
+    badge: 'Chat · Phase C',
+    icon: <MessageSquare className="w-5 h-5" />,
+    iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
+    iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
+  },
+  'sms-support': {
+    title: 'Platform Support & Tickets',
+    subtitle: 'Create and track billing, technical, and access support tickets with Super Admin',
+    badge: 'Support · Phase C',
+    icon: <LifeBuoy className="w-5 h-5" />,
+    iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
+    iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
+  },
   'sms-parent': {
     title: 'Parent Portal & Child Progress',
     subtitle: 'Read-only student attendance, fee ledger, and published A4 exam report cards',
@@ -410,6 +438,12 @@ export function getRouteMetaForPathname(pathname: string): { toolId: ActiveToolI
   }
   if (pathname === '/sms/export') {
     return { toolId: 'sms-export', meta: TOOL_METADATA['sms-export'] };
+  }
+  if (pathname === '/sms/messages') {
+    return { toolId: 'sms-messages', meta: TOOL_METADATA['sms-messages'] };
+  }
+  if (pathname === '/sms/support') {
+    return { toolId: 'sms-support', meta: TOOL_METADATA['sms-support'] };
   }
   if (pathname === '/parent/dashboard') {
     return { toolId: 'sms-parent', meta: TOOL_METADATA['sms-parent'] };
@@ -607,6 +641,8 @@ function AppContent() {
     processSchoolSubscriptionPayment,
     ensureFeatureAllowed,
     billingRevenueMetrics,
+    unreadChatCount,
+    unreadSupportTicketsCount,
   } = useSms();
   const {
     currentUser,
@@ -996,6 +1032,7 @@ function AppContent() {
         return;
       }
       hasInitialRoutedRef.current = routeSignature;
+      setAuthModalOpen(false);
       setShowPublicTools(false);
       setSuperAdminTab('analytics');
 
@@ -1017,6 +1054,8 @@ function AppContent() {
 
       const isAtLandingEntry =
         location.pathname === '/' ||
+        location.pathname === '/home' ||
+        location.pathname === '/login' ||
         location.pathname === '' ||
         location.pathname.endsWith('/index.html');
 
@@ -1124,6 +1163,207 @@ function AppContent() {
     }
   };
 
+  const isPublicMarketingPath =
+    location.pathname === '/' ||
+    location.pathname === '/home' ||
+    location.pathname === '/blog' ||
+    location.pathname.startsWith('/blog/') ||
+    location.pathname === '/about' ||
+    location.pathname === '/contact' ||
+    location.pathname === '/privacy-policy' ||
+    location.pathname === '/terms-of-service' ||
+    location.pathname === '/login';
+
+  const isStandalonePublicPage =
+    location.pathname === '/home' ||
+    location.pathname === '/blog' ||
+    location.pathname.startsWith('/blog/') ||
+    location.pathname === '/about' ||
+    location.pathname === '/contact' ||
+    location.pathname === '/privacy-policy' ||
+    location.pathname === '/terms-of-service';
+
+  const handleLandingTryDemo = () => {
+    if (currentUser || demoSession) {
+      if (import.meta.env.DEV) {
+        setDemoMode(true);
+      }
+      navigate('/sms');
+      return;
+    }
+    if (import.meta.env.DEV) {
+      const quickDemoSession: DemoUserSession = {
+        uid: 'demo_educator_uid',
+        email: 'demo@pakedu.local',
+        displayName: 'Demo Principal & Teacher',
+        isDemoFallback: true,
+        createdAt: new Date().toISOString(),
+      };
+      setDemoMode(true);
+      handleDemoSessionSuccess(quickDemoSession);
+      navigate('/sms', { replace: true });
+      return;
+    }
+    setLogoutNotice(
+      'Sign up in 30 seconds for a 14-day Free Institutional Trial to test every SMS, AI Studio, and Parent Portal feature.'
+    );
+    openAuthModal('signup');
+  };
+
+  const renderPublicRoutes = (isSignedIn: boolean) => (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[#FAF8F5] text-[#57534E] text-sm font-semibold">
+          Loading PakEdu Portal...
+        </div>
+      }
+    >
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <LandingPage
+              isAuthenticated={isSignedIn}
+              defaultPortalPath={defaultHomePath}
+              onGetStarted={() => openAuthModal('signup')}
+              onSignIn={() => openAuthModal('signin')}
+              onTryDemo={handleLandingTryDemo}
+            />
+          }
+        />
+        <Route
+          path="/home"
+          element={
+            <LandingPage
+              isAuthenticated={isSignedIn}
+              defaultPortalPath={defaultHomePath}
+              onGetStarted={() => openAuthModal('signup')}
+              onSignIn={() => openAuthModal('signin')}
+              onTryDemo={handleLandingTryDemo}
+            />
+          }
+        />
+        <Route
+          path="/blog"
+          element={
+            <BlogListPage
+              isAuthenticated={isSignedIn}
+              defaultPortalPath={defaultHomePath}
+              onGetStarted={() => openAuthModal('signup')}
+              onSignIn={() => openAuthModal('signin')}
+              onTryDemo={handleLandingTryDemo}
+            />
+          }
+        />
+        <Route
+          path="/blog/:slug"
+          element={
+            <BlogPostPage
+              isAuthenticated={isSignedIn}
+              defaultPortalPath={defaultHomePath}
+              onGetStarted={() => openAuthModal('signup')}
+              onSignIn={() => openAuthModal('signin')}
+              onTryDemo={handleLandingTryDemo}
+            />
+          }
+        />
+        <Route
+          path="/about"
+          element={
+            <PublicInfoPage
+              kind="about"
+              isAuthenticated={isSignedIn}
+              defaultPortalPath={defaultHomePath}
+              onGetStarted={() => openAuthModal('signup')}
+              onSignIn={() => openAuthModal('signin')}
+              onTryDemo={handleLandingTryDemo}
+            />
+          }
+        />
+        <Route
+          path="/contact"
+          element={
+            <PublicInfoPage
+              kind="contact"
+              isAuthenticated={isSignedIn}
+              defaultPortalPath={defaultHomePath}
+              onGetStarted={() => openAuthModal('signup')}
+              onSignIn={() => openAuthModal('signin')}
+              onTryDemo={handleLandingTryDemo}
+            />
+          }
+        />
+        <Route
+          path="/privacy-policy"
+          element={
+            <PublicInfoPage
+              kind="privacy"
+              isAuthenticated={isSignedIn}
+              defaultPortalPath={defaultHomePath}
+              onGetStarted={() => openAuthModal('signup')}
+              onSignIn={() => openAuthModal('signin')}
+              onTryDemo={handleLandingTryDemo}
+            />
+          }
+        />
+        <Route
+          path="/terms-of-service"
+          element={
+            <PublicInfoPage
+              kind="terms"
+              isAuthenticated={isSignedIn}
+              defaultPortalPath={defaultHomePath}
+              onGetStarted={() => openAuthModal('signup')}
+              onSignIn={() => openAuthModal('signin')}
+              onTryDemo={handleLandingTryDemo}
+            />
+          }
+        />
+        <Route
+          path="/login"
+          element={
+            <>
+              <SeoHead
+                title="Sign In | PakEdu Portal"
+                description="Sign in to PakEdu Portal for School Management System, AI Teacher Studio, SELD Tools, and Parent-Student portals."
+                canonicalPath="/login"
+              />
+              <AuthModal
+                isOpen={true}
+                isMandatoryGate={true}
+                logoutNotice={
+                  logoutNotice ||
+                  (routeLocationState?.from
+                    ? `Please sign in to continue to ${routeLocationState.from}.`
+                    : routeError)
+                }
+                onClose={() => navigate('/')}
+                onDemoSessionSuccess={handleDemoSessionSuccess}
+                onSignupSuccess={handleSignupSuccess}
+                initialMode={authModalMode}
+              />
+            </>
+          }
+        />
+        <Route
+          path="*"
+          element={
+            <ProtectedRoute
+              redirectTo="/login"
+              access={{
+                isAuthenticated: false,
+                isInitializing: false,
+                effectiveRole: 'general',
+              }}
+            >
+              <></>
+            </ProtectedRoute>
+          }
+        />
+      </Routes>
+    </Suspense>
+  );
+
   // Mandatory Login Gate Check
   const portalAccess = isPortalAccessAllowed({
     currentUser,
@@ -1131,7 +1371,7 @@ function AppContent() {
     authInitializing: authLoading,
   });
 
-  if (portalAccess.isInitializing) {
+  if (portalAccess.isInitializing && !isPublicMarketingPath) {
     return (
       <div
         className="min-h-[100dvh] w-[100vw] max-w-full flex flex-col items-center justify-center px-[6vw] py-[5vh] text-[#FAF8F5] relative overflow-hidden select-none"
@@ -1186,44 +1426,29 @@ function AppContent() {
     );
   }
 
-  if (portalAccess.mustShowLoginGate) {
+  if (portalAccess.mustShowLoginGate || (portalAccess.isInitializing && isPublicMarketingPath)) {
     const loginRedirectHint =
       logoutNotice ||
       (routeLocationState?.from
         ? `Please sign in to continue to ${routeLocationState.from}.`
         : routeError);
     return (
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <AuthModal
-              isOpen={true}
-              isMandatoryGate={true}
-              logoutNotice={loginRedirectHint}
-              onClose={() => {}}
-              onDemoSessionSuccess={handleDemoSessionSuccess}
-              onSignupSuccess={handleSignupSuccess}
-              initialMode={authModalMode}
-            />
-          }
+      <>
+        <AuthModal
+          isOpen={authModalOpen}
+          logoutNotice={loginRedirectHint}
+          onClose={() => setAuthModalOpen(false)}
+          onDemoSessionSuccess={handleDemoSessionSuccess}
+          onSignupSuccess={handleSignupSuccess}
+          initialMode={authModalMode}
         />
-        <Route
-          path="*"
-          element={
-            <ProtectedRoute
-              access={{
-                isAuthenticated: false,
-                isInitializing: false,
-                effectiveRole: 'general',
-              }}
-            >
-              <></>
-            </ProtectedRoute>
-          }
-        />
-      </Routes>
+        {renderPublicRoutes(false)}
+      </>
     );
+  }
+
+  if (isStandalonePublicPage) {
+    return renderPublicRoutes(true);
   }
 
   const activeUserDisplay = currentUser
@@ -1241,6 +1466,12 @@ function AppContent() {
         darkMode ? 'bg-[#160D0E] text-[#FAF8F5]' : 'bg-[#FAF8F5] text-[#1C1917]'
       }`}
     >
+      <SeoHead
+        title={`${currentToolMeta.title} | PakEdu Portal`}
+        description={currentToolMeta.subtitle || 'PakEdu Institutional School Workspace'}
+        canonicalPath={location.pathname}
+        noIndex={true}
+      />
       {/* Top 3px Progress / Accent Bar */}
       <div className="allforu-progress-bar no-print" />
 
@@ -1367,6 +1598,30 @@ function AppContent() {
                       </span>
                     </div>
                   </div>
+                </Link>
+                <Link
+                  to="/sms/messages"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/sms/messages')
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <MessageSquare className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/messages') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate">Messages Teachers</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
+                        Direct Chat with Faculty
+                      </span>
+                    </div>
+                  </div>
+                  {unreadChatCount > 0 && (
+                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider bg-[#C2410C] text-white">
+                      {unreadChatCount}
+                    </span>
+                  )}
                 </Link>
               </>
             )}
@@ -1588,6 +1843,29 @@ function AppContent() {
                 </Link>
 
                 <Link
+                  to="/super-admin"
+                  onClick={() => {
+                    setSuperAdminTab('blog_cms');
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/super-admin') && superAdminTab === 'blog_cms'
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <BookOpen className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'blog_cms' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">Blog &amp; SEO CMS</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]">
+                        Manage /blog Articles
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link
                   to="/sms/salary"
                   onClick={() => setMobileMenuOpen(false)}
                   className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
@@ -1677,6 +1955,35 @@ function AppContent() {
                   <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                     Backup
                   </span>
+                </Link>
+
+                <Link
+                  to="/sms/support"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/sms/support')
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <LifeBuoy className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/support') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">Support Tickets</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]">
+                        School Help Desk Queue
+                      </span>
+                    </div>
+                  </div>
+                  {unreadSupportTicketsCount > 0 ? (
+                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider bg-amber-400 text-[#1C1917]">
+                      {unreadSupportTicketsCount}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30">
+                      Support
+                    </span>
+                  )}
                 </Link>
               </>
             )}
@@ -2118,6 +2425,68 @@ function AppContent() {
                     <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
                       Admin
                     </span>
+                  </Link>
+                )}
+
+                {/* Internal Direct Messaging (Admin & Teacher) */}
+                <Link
+                  to="/sms/messages"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/sms/messages')
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <MessageSquare className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/messages') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate">Messages &amp; Chat</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
+                        {userRole === 'teacher' ? 'Admin &amp; Class Parents' : 'Faculty &amp; Parents Inbox'}
+                      </span>
+                    </div>
+                  </div>
+                  {unreadChatCount > 0 ? (
+                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider bg-[#C2410C] text-white">
+                      {unreadChatCount}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      Chat
+                    </span>
+                  )}
+                </Link>
+
+                {/* Support Tickets (School Admin & Principal Only) */}
+                {canViewAdminOperations && (
+                  <Link
+                    to="/sms/support"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
+                      isRouteActive('/sms/support')
+                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                      <LifeBuoy className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/support') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate">Support Tickets</span>
+                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
+                          Platform Help &amp; Requests
+                        </span>
+                      </div>
+                    </div>
+                    {unreadSupportTicketsCount > 0 ? (
+                      <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider bg-rose-500 text-white">
+                        {unreadSupportTicketsCount}
+                      </span>
+                    ) : (
+                      <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
+                        Admin
+                      </span>
+                    )}
                   </Link>
                 )}
 
@@ -3829,6 +4198,34 @@ function AppContent() {
                 }
               />
 
+              <Route
+                path="/sms/messages"
+                element={
+                  <ProtectedRoute
+                    access={routeAccessContext}
+                    allowedRoles={['admin', 'principal', 'teacher', 'parent']}
+                    requireAffiliated={effectiveRole !== 'parent'}
+                    unauthorizedMessage="Access Denied: Direct Chat is restricted to School Admins, Teachers, and Verified Parents."
+                  >
+                    <InternalChatPanel />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/sms/support"
+                element={
+                  <ProtectedRoute
+                    access={routeAccessContext}
+                    allowedRoles={['admin', 'principal', 'super-admin']}
+                    requireAffiliated={!isSuperAdminActive}
+                    unauthorizedMessage="Access Denied: Platform Support Tickets are restricted to School Administrators and Super Admin."
+                  >
+                    <SupportTicketsPanel />
+                  </ProtectedRoute>
+                }
+              />
+
               {/* PARENT PORTAL ROUTE */}
               <Route
                 path="/parent/dashboard"
@@ -3996,6 +4393,18 @@ function AppContent() {
             </span>
           </div>
           <div className="flex items-center gap-4">
+            <Link
+              to="/home"
+              className="text-[#57534E] dark:text-[#D6CCC2] hover:text-[#7F1D1D] font-medium transition-colors"
+            >
+              Product Home
+            </Link>
+            <Link
+              to="/blog"
+              className="text-[#57534E] dark:text-[#D6CCC2] hover:text-[#7F1D1D] font-medium transition-colors"
+            >
+              Blog &amp; Guides
+            </Link>
             <button
               type="button"
               onClick={() => performUnifiedLogout()}

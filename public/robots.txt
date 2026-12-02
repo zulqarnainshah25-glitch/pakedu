@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Allow: /home
+Allow: /blog
+Allow: /about
+Allow: /contact
+Allow: /privacy-policy
+Allow: /terms-of-service
+Disallow: /sms/
+Disallow: /super-admin
+Disallow: /parent/
+Disallow: /student/
+Disallow: /api/
+
+Sitemap: https://pakedu.vercel.app/sitemap.xml

@@ -4663,10 +4663,445 @@ async function runAllUnitTests() {
     console.log('✅ PASS: Phase B Sidebar Links, Dedicated Routes (/sms/analytics, /sms/audit-logs, /sms/export) & RBAC Tests');
   }
 
+  // Test 41: Phase C Internal Direct Chat, Real-Time Listeners, Attachments, Support Tickets & RBAC
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = process.cwd();
+
+    const {
+      buildDirectChatId,
+      canInitiateDirectChat,
+      resolveAvailableChatContacts,
+      validateAttachmentFile,
+      MAX_CHAT_ATTACHMENT_BYTES,
+      canUserAccessSupportTickets,
+      canUserUpdateSupportTicketStatus,
+      computeUnreadChatCount,
+      computeUnreadSupportTicketCount,
+      filterSupportTickets,
+      buildChatMessageNotificationItem,
+      buildSupportTicketNotificationItem,
+    } = await import('../features/sms/utils/chatTicketHelpers');
+    const { evaluateRouteAccess } = await import('../components/ProtectedRoute');
+
+    // 1. Deterministic Chat ID & Pair RBAC
+    assert.equal(
+      buildDirectChatId('sch_1', 'uid_z', 'uid_a'),
+      buildDirectChatId('sch_1', 'uid_a', 'uid_z')
+    );
+    assert.equal(canInitiateDirectChat('admin', 'teacher'), true);
+    assert.equal(canInitiateDirectChat('teacher', 'parent'), true);
+    assert.equal(canInitiateDirectChat('admin', 'parent'), true);
+    assert.equal(canInitiateDirectChat('parent', 'parent'), false);
+    assert.equal(canInitiateDirectChat('teacher', 'student'), false);
+    assert.equal(canInitiateDirectChat('super-admin', 'teacher'), false);
+
+    // 2. Contact scoping RBAC across Teacher, Parent, Student & Super Admin
+    const school: any = {
+      id: 'sch_c1',
+      name: 'GBHS Sakrand',
+      adminUids: ['adm_uid_1'],
+      primaryAdminName: 'Principal Karim',
+      primaryAdminEmail: 'karim@sakrand.edu.pk',
+    };
+    const classes: any[] = [
+      { id: 'c_1', grade: 'Class 9', section: 'A', classTeacherId: 'tch_1', classTeacherName: 'Sir Tariq' },
+      { id: 'c_2', grade: 'Class 10', section: 'A', classTeacherId: 'tch_2', classTeacherName: 'Ms. Sana' },
+    ];
+    const teachers: any[] = [
+      { id: 'tch_1', name: 'Sir Tariq', email: 'tariq@sakrand.edu.pk', assignedClasses: ['c_1'] },
+      { id: 'tch_2', name: 'Ms. Sana', email: 'sana@sakrand.edu.pk', assignedClasses: ['c_2'] },
+    ];
+    const students: any[] = [
+      { id: 'stu_1', grNumber: 'GR-1', fullName: 'Bilal', fatherName: 'Raza', classId: 'c_1', grade: 'Class 9', section: 'A', status: 'active', parentUid: 'par_uid_1', guardianPhone: '03001234567' },
+      { id: 'stu_2', grNumber: 'GR-2', fullName: 'Hina', fatherName: 'Iqbal', classId: 'c_2', grade: 'Class 10', section: 'A', status: 'active', parentUid: 'par_uid_2', guardianPhone: '03009876543' },
+    ];
+
+    const teacherContacts = resolveAvailableChatContacts({
+      role: 'teacher',
+      isSuperAdmin: false,
+      isImpersonating: false,
+      currentUid: 'tch_1',
+      school,
+      classes,
+      teachers,
+      approvedSchoolStaffUsers: [],
+      students,
+      assignedStudents: [students[0]], // Strictly assigned Class 9 only
+      timetableEntries: [],
+    });
+    assert.equal(teacherContacts.some((c) => c.uid === 'adm_uid_1'), true);
+    assert.equal(teacherContacts.some((c) => c.uid === 'par_uid_1'), true);
+    assert.equal(teacherContacts.some((c) => c.uid === 'par_uid_2'), false); // Unassigned class parent hidden!
+
+    const parentContacts = resolveAvailableChatContacts({
+      role: 'parent',
+      isSuperAdmin: false,
+      isImpersonating: false,
+      currentUid: 'par_uid_1',
+      school,
+      classes,
+      teachers,
+      approvedSchoolStaffUsers: [],
+      students: [students[0]],
+      assignedStudents: [students[0]],
+      timetableEntries: [],
+    });
+    assert.equal(parentContacts.some((c) => c.uid === 'tch_1'), true);
+    assert.equal(parentContacts.some((c) => c.uid === 'tch_2'), false); // Other class teacher hidden!
+
+    assert.equal(
+      resolveAvailableChatContacts({
+        role: 'student',
+        isSuperAdmin: false,
+        isImpersonating: false,
+        currentUid: 'stu_uid_1',
+        school,
+        classes,
+        teachers,
+        approvedSchoolStaffUsers: [],
+        students: [students[0]],
+        assignedStudents: [students[0]],
+        timetableEntries: [],
+      }).length,
+      0
+    );
+
+    // 3. Attachment validation (500 KB max, images & PDFs only)
+    assert.equal(
+      validateAttachmentFile({ name: 'report.pdf', type: 'application/pdf', size: 1024 }).valid,
+      true
+    );
+    assert.equal(
+      validateAttachmentFile({ name: 'shot.png', type: 'image/png', size: MAX_CHAT_ATTACHMENT_BYTES + 1 }).valid,
+      false
+    );
+    assert.equal(
+      validateAttachmentFile({ name: 'script.exe', type: 'application/x-msdownload', size: 100 }).valid,
+      false
+    );
+
+    // 4. Support Tickets RBAC, Filtering & Notification Payloads
+    assert.equal(
+      canUserAccessSupportTickets({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'teacher',
+        activeSchoolId: 'sch_c1',
+      }),
+      false
+    );
+    assert.equal(
+      canUserAccessSupportTickets({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'admin',
+        activeSchoolId: 'sch_c1',
+        ticketSchoolId: 'sch_other',
+      }),
+      false
+    );
+    assert.equal(
+      canUserAccessSupportTickets({
+        isSuperAdmin: false,
+        isImpersonating: false,
+        effectiveRole: 'admin',
+        activeSchoolId: 'sch_c1',
+        ticketSchoolId: 'sch_c1',
+      }),
+      true
+    );
+    assert.equal(
+      canUserUpdateSupportTicketStatus({ isSuperAdmin: false, isImpersonating: false }),
+      false
+    );
+    assert.equal(
+      canUserUpdateSupportTicketStatus({ isSuperAdmin: true, isImpersonating: false }),
+      true
+    );
+
+    const mockThreads: any[] = [
+      { id: 'c1', unreadCountByUid: { adm_uid_1: 2, tch_1: 1 } },
+      { id: 'c2', unreadCountByUid: { adm_uid_1: 3 } },
+    ];
+    assert.equal(computeUnreadChatCount(mockThreads, 'adm_uid_1'), 5);
+
+    const mockTickets: any[] = [
+      {
+        id: 't1',
+        ticketNumber: 'TKT-2026-1001',
+        schoolId: 'sch_c1',
+        schoolName: 'GBHS Sakrand',
+        subject: 'Safepay Billing Receipt',
+        description: 'Need receipt confirmation',
+        category: 'billing',
+        priority: 'high',
+        status: 'open',
+        createdByName: 'Principal Karim',
+        unreadBySuperAdmin: true,
+        unreadBySchoolAdmin: false,
+        createdAt: '2026-12-01T10:00:00Z',
+      },
+      {
+        id: 't2',
+        ticketNumber: 'TKT-2026-1002',
+        schoolId: 'sch_c2',
+        schoolName: 'GGHS Dadu',
+        subject: 'CSV Export question',
+        description: 'Resolved query',
+        category: 'general',
+        priority: 'low',
+        status: 'resolved',
+        createdByName: 'Principal Sara',
+        unreadBySuperAdmin: false,
+        unreadBySchoolAdmin: true,
+        createdAt: '2026-12-01T09:00:00Z',
+      },
+    ];
+    assert.equal(
+      computeUnreadSupportTicketCount({
+        tickets: mockTickets,
+        isSuperAdmin: true,
+        isImpersonating: false,
+        effectiveRole: 'super-admin',
+      }),
+      1
+    );
+    assert.equal(
+      filterSupportTickets(mockTickets, {
+        status: 'open',
+        priority: 'high',
+        schoolId: 'ALL',
+        searchQuery: 'Safepay',
+      }).length,
+      1
+    );
+
+    const chatNotif = buildChatMessageNotificationItem({
+      schoolId: 'sch_c1',
+      schoolName: 'GBHS Sakrand',
+      recipient: teacherContacts.find((c) => c.uid === 'par_uid_1')!,
+      senderUid: 'tch_1',
+      senderName: 'Sir Tariq',
+      messagePreview: 'Please check homework update.',
+      chatId: 'sch_c1__par_uid_1__tch_1',
+    });
+    assert.equal(chatNotif.triggerSource, 'chat_message');
+
+    const tktNotif = buildSupportTicketNotificationItem({
+      ticket: mockTickets[0],
+      eventTitle: 'Status Updated',
+      actorUid: 'super_uid',
+      actorName: 'Super Admin',
+      recipientName: 'Principal Karim',
+      recipientEmail: 'karim@sakrand.edu.pk',
+    });
+    assert.equal(tktNotif.triggerSource, 'support_ticket');
+
+    // Route RBAC checks
+    assert.equal(
+      evaluateRouteAccess(
+        { isAuthenticated: true, effectiveRole: 'parent', isAffiliated: false },
+        { allowedRoles: ['admin', 'principal', 'teacher', 'parent'], requireAffiliated: false }
+      ).allowed,
+      true
+    );
+    assert.equal(
+      evaluateRouteAccess(
+        { isAuthenticated: true, effectiveRole: 'teacher', isAffiliated: true },
+        { allowedRoles: ['admin', 'principal', 'super-admin'], requireAffiliated: true }
+      ).allowed,
+      false
+    );
+
+    // Rules, Firestore onSnapshot & UI wiring checks
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const serviceSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/services/smsFirestoreService.ts'),
+      'utf-8'
+    );
+    const chatPanelSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/InternalChatPanel.tsx'),
+      'utf-8'
+    );
+    const ticketPanelSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SupportTicketsPanel.tsx'),
+      'utf-8'
+    );
+    const smsDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SmsDashboard.tsx'),
+      'utf-8'
+    );
+    const superDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SuperAdminDashboard.tsx'),
+      'utf-8'
+    );
+    const parentDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/ParentDashboard.tsx'),
+      'utf-8'
+    );
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+
+    assert.equal(rulesSrc.includes('match /chats/{chatId}'), true);
+    assert.equal(rulesSrc.includes('match /messages/{messageId}'), true);
+    assert.equal(rulesSrc.includes('match /supportTickets/{ticketId}'), true);
+    assert.equal(rulesSrc.includes('canParticipateInSchoolChat'), true);
+    assert.equal(serviceSrc.includes('onSnapshot'), true);
+    assert.equal(serviceSrc.includes('subscribeToUserChatsInFirestore'), true);
+    assert.equal(serviceSrc.includes('subscribeToSupportTicketsInFirestore'), true);
+    assert.equal(chatPanelSrc.includes('School Messages &amp; Direct Chat'), true);
+    assert.equal(ticketPanelSrc.includes('Create Support Ticket for Super Admin'), true);
+    assert.equal(smsDashSrc.includes('<InternalChatPanel />'), true);
+    assert.equal(smsDashSrc.includes('<SupportTicketsPanel />'), true);
+    assert.equal(superDashSrc.includes('<SupportTicketsPanel />'), true);
+    assert.equal(parentDashSrc.includes('<InternalChatPanel />'), true);
+    assert.equal(appSrc.includes('path="/sms/messages"'), true);
+    assert.equal(appSrc.includes('path="/sms/support"'), true);
+
+    console.log('✅ PASS: Phase C Internal Direct Chat, Real-Time Listeners, Attachments, Support Tickets & RBAC Tests');
+  }
+
+  // Test 42: SEO & Marketing Features (Public Landing Page, Blog CMS, Dynamic Meta, Sitemap & Robots.txt)
+  console.log('\n[Test 42] Testing SEO, Marketing Landing Page, Blog CMS, Sitemap & Robots.txt...');
+  {
+    const {
+      slugifyBlogTitle,
+      parseBlogContentBlocks,
+      validateBlogPostInput,
+      sanitizeBlogFeaturedImageUrl,
+      generateRobotsTxtContent,
+      generateSitemapXml,
+      mergeBlogPostsWithSeed,
+      buildCanonicalUrl,
+    } = await import('../features/sms/utils/blogSeoHelpers');
+
+    // 1. Slugification & Validation
+    assert.equal(
+      slugifyBlogTitle('How to Manage School Fees Digitally in Pakistan!'),
+      'how-to-manage-school-fees-digitally-in-pakistan'
+    );
+    const invalidBlog = validateBlogPostInput({
+      title: 'Hi',
+      content: 'Too short',
+    });
+    assert.equal(invalidBlog.valid, false);
+
+    const validBlog = validateBlogPostInput({
+      title: 'Digital Exam Results & Parent Notifications',
+      content:
+        '## Automated Marksheets\n\nSchools in **Sindh** and *Punjab* publish exams smoothly.\n\n- Attendance alerts\n- Fee vouchers',
+      tags: 'Exams, Parent Portal, Sindh',
+    });
+    assert.equal(validBlog.valid, true);
+    assert.equal(validBlog.normalized.slug, 'digital-exam-results-parent-notifications');
+    assert.deepEqual(validBlog.normalized.tags, ['Exams', 'Parent Portal', 'Sindh']);
+
+    // 2. XSS-safe image URL & structured block parsing
+    assert.equal(sanitizeBlogFeaturedImageUrl('javascript:alert(1)'), '');
+    assert.equal(
+      sanitizeBlogFeaturedImageUrl('https://cdn.example.com/banner.jpg'),
+      'https://cdn.example.com/banner.jpg'
+    );
+    const blocks = parseBlogContentBlocks(
+      '## Safe Heading\n\n<script>alert("xss")</script>Clean **bold** copy and [bad](javascript:alert(1)) vs [safe](https://pakedu.vercel.app/blog).'
+    );
+    assert.equal(blocks[0].type, 'h2');
+    const serialized = JSON.stringify(blocks);
+    assert.equal(serialized.includes('<script>'), false);
+
+    // 3. Sitemap XML & robots.txt generation
+    const mergedPosts = mergeBlogPostsWithSeed([
+      {
+        id: 'custom_post_1',
+        title: 'Campus Digital Launch',
+        slug: 'campus-digital-launch',
+        excerpt: 'Summary',
+        content: '## Launch\n\nDigital school operations guide for administrators.',
+        author: 'Super Admin',
+        date: '2026-12-01',
+        tags: ['Campus'],
+        published: true,
+      },
+      {
+        id: 'draft_post_2',
+        title: 'Internal Draft Guide',
+        slug: 'internal-draft-guide',
+        excerpt: 'Draft summary',
+        content: 'Draft content should stay out of public sitemap.',
+        author: 'Super Admin',
+        date: '2026-12-01',
+        tags: ['Draft'],
+        published: false,
+      },
+    ]);
+    assert.equal(mergedPosts.some((p) => p.slug === 'campus-digital-launch'), true);
+    assert.equal(mergedPosts.some((p) => p.slug === 'internal-draft-guide'), false);
+
+    const sitemapXml = generateSitemapXml(mergedPosts);
+    assert.equal(sitemapXml.includes('<loc>https://pakedu.vercel.app/</loc>'), true);
+    assert.equal(sitemapXml.includes('<loc>https://pakedu.vercel.app/blog</loc>'), true);
+    assert.equal(sitemapXml.includes('<loc>https://pakedu.vercel.app/blog/campus-digital-launch</loc>'), true);
+    assert.equal(sitemapXml.includes('internal-draft-guide'), false);
+
+    const robotsTxt = generateRobotsTxtContent();
+    assert.equal(robotsTxt.includes('Allow: /blog'), true);
+    assert.equal(robotsTxt.includes('Disallow: /sms/'), true);
+    assert.equal(robotsTxt.includes('Disallow: /super-admin'), true);
+    assert.equal(robotsTxt.includes('Sitemap: https://pakedu.vercel.app/sitemap.xml'), true);
+    assert.equal(buildCanonicalUrl('/blog/test-article'), 'https://pakedu.vercel.app/blog/test-article');
+
+    // 4. Static SEO Artifacts & Wiring Verification
+    const root = process.cwd();
+    const landingSrc = fs.readFileSync(path.resolve(root, 'src/components/LandingPage.tsx'), 'utf-8');
+    const blogListSrc = fs.readFileSync(path.resolve(root, 'src/components/BlogListPage.tsx'), 'utf-8');
+    const blogPostSrc = fs.readFileSync(path.resolve(root, 'src/components/BlogPostPage.tsx'), 'utf-8');
+    const seoHeadSrc = fs.readFileSync(path.resolve(root, 'src/components/SeoHead.tsx'), 'utf-8');
+    const mainSrc = fs.readFileSync(path.resolve(root, 'src/main.tsx'), 'utf-8');
+    const cmsSrc = fs.readFileSync(path.resolve(root, 'src/features/sms/components/SuperAdminBlogCmsPanel.tsx'), 'utf-8');
+    const superDashSrc = fs.readFileSync(path.resolve(root, 'src/features/sms/components/SuperAdminDashboard.tsx'), 'utf-8');
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const vercelSrc = fs.readFileSync(path.resolve(root, 'vercel.json'), 'utf-8');
+    const publicRobots = fs.readFileSync(path.resolve(root, 'public/robots.txt'), 'utf-8');
+    const publicSitemap = fs.readFileSync(path.resolve(root, 'public/sitemap.xml'), 'utf-8');
+    const apiSitemapSrc = fs.readFileSync(path.resolve(root, 'api/sitemap.ts'), 'utf-8');
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+
+    assert.equal(landingSrc.includes('The Intelligent Portal That Plans Your Year With AI'), true);
+    assert.equal(landingSrc.includes("Teacher&apos;s AI Studio"), true);
+    assert.equal(landingSrc.includes('Sindh Salary Calculator (BPS-01 to BPS-22)'), true);
+    assert.equal(landingSrc.includes('SELD FRAMES Leave Proforma (38 Leave Types)'), true);
+    assert.equal(landingSrc.includes('AtlierCV Studio (ATS-Ready)'), true);
+    assert.equal(landingSrc.includes('Get Started'), true);
+    assert.equal(landingSrc.includes('Try Demo'), true);
+    assert.equal(landingSrc.includes('loading="lazy"'), true);
+    assert.equal(blogListSrc.includes('loading="lazy"'), true);
+    assert.equal(blogPostSrc.includes('parseBlogContentBlocks'), true);
+    assert.equal(blogPostSrc.includes('dangerouslySetInnerHTML'), false);
+    assert.equal(seoHeadSrc.includes('react-helmet-async'), true);
+    assert.equal(mainSrc.includes('HelmetProvider'), true);
+    assert.equal(cmsSrc.includes('SuperAdminBlogCmsPanel'), true);
+    assert.equal(superDashSrc.includes('SuperAdminBlogCmsPanel'), true);
+    assert.equal(rulesSrc.includes('match /blogPosts/{postId}'), true);
+    assert.equal(vercelSrc.includes('"/sitemap.xml"'), true);
+    assert.equal(publicRobots.includes('Sitemap: https://pakedu.vercel.app/sitemap.xml'), true);
+    assert.equal(publicSitemap.includes('https://pakedu.vercel.app/blog'), true);
+    assert.equal(apiSitemapSrc.includes("collection('blogPosts')"), true);
+    assert.equal(appSrc.includes("React.lazy(() => import('./components/LandingPage'))"), true);
+    assert.equal(appSrc.includes('path="/blog/:slug"'), true);
+    assert.equal(appSrc.includes('path="/home"'), true);
+
+    console.log('✅ PASS: SEO, Marketing Landing Page, Blog CMS, Dynamic Meta, Sitemap & Robots.txt Tests');
+  }
+
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');
 }
 
-runAllUnitTests().catch((err) => {
-  console.error('❌ Test suite failed:', err);
-  process.exit(1);
-});
+runAllUnitTests()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error('❌ Test suite failed:', err);
+    process.exit(1);
+  });

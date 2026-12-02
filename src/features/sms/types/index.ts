@@ -776,7 +776,9 @@ export type NotificationTriggerSource =
   | 'fee_manual'
   | 'fee_scheduled'
   | 'exam_auto'
-  | 'custom_broadcast';
+  | 'custom_broadcast'
+  | 'chat_message'
+  | 'support_ticket';
 
 export interface NotificationTemplate {
   id: string;
@@ -1177,7 +1179,115 @@ export interface AuditLogFilterState {
   searchQuery: string;
 }
 
+// =========================================================================
+// Phase C: Internal Direct Messaging & Support Tickets
+// =========================================================================
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+}
 
+export type ChatParticipantRole = 'admin' | 'principal' | 'teacher' | 'parent';
 
+export interface ChatParticipantProfile {
+  uid: string;
+  name: string;
+  role: ChatParticipantRole;
+  subtitle?: string;
+  email?: string;
+  phone?: string;
+  studentId?: string;
+}
 
+export interface ChatThread {
+  id: string; // deterministic: `${schoolId}__${uidA}__${uidB}`
+  schoolId: string;
+  schoolName?: string;
+  participants: string[];
+  participantProfiles: Record<string, ChatParticipantProfile>;
+  lastMessage: string;
+  lastMessageAt: string;
+  lastSenderUid?: string;
+  unreadCountByUid: Record<string, number>;
+  createdAt: string;
+  updatedAt?: any;
+}
+
+export interface ChatMessage {
+  id: string;
+  chatId: string;
+  schoolId: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: ChatParticipantRole;
+  text: string;
+  attachments?: ChatAttachment[];
+  timestamp: string;
+}
+
+export type SupportTicketPriority = 'low' | 'medium' | 'high';
+export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export type SupportTicketCategory =
+  | 'billing'
+  | 'bug_report'
+  | 'account_access'
+  | 'feature_request'
+  | 'general';
+
+export interface SupportTicketReply {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: 'admin' | 'principal' | 'super-admin';
+  message: string;
+  attachments?: ChatAttachment[];
+  createdAt: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  ticketNumber: string;
+  schoolId: string;
+  schoolName: string;
+  semisCode?: string;
+  subject: string;
+  description: string;
+  category: SupportTicketCategory;
+  priority: SupportTicketPriority;
+  status: SupportTicketStatus;
+  createdByUid: string;
+  createdByName: string;
+  createdByEmail?: string;
+  createdByRole: 'admin' | 'principal';
+  attachments?: ChatAttachment[];
+  replies: SupportTicketReply[];
+  unreadBySuperAdmin: boolean;
+  unreadBySchoolAdmin: boolean;
+  lastReplyAt?: string;
+  createdAt: string;
+  updatedAt?: any;
+}
+
+export interface BlogPost {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  author: string;
+  authorUid?: string;
+  date: string;
+  publishedAt?: string;
+  featuredImage?: string;
+  tags: string[];
+  published: boolean;
+  seoTitle?: string;
+  seoDescription?: string;
+  readTimeMinutes?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
 

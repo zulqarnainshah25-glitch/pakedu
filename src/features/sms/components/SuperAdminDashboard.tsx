@@ -28,6 +28,8 @@ import {
   Download,
   X,
   ScrollText,
+  LifeBuoy,
+  BookOpen,
 } from 'lucide-react';
 import {
   SuperAdminPlansPanel,
@@ -37,6 +39,8 @@ import {
 import { DataExportPanel } from './DataExportPanel';
 import { AnalyticsDashboardPanel } from './AnalyticsDashboardPanel';
 import { AuditLogViewerPanel } from './AuditLogViewerPanel';
+import { SupportTicketsPanel } from './SupportTicketsPanel';
+import { SuperAdminBlogCmsPanel } from './SuperAdminBlogCmsPanel';
 import { evaluateSubscriptionStatus } from '../utils/billingHelpers';
 import { useSms } from '../context/SmsContext';
 import {
@@ -54,7 +58,9 @@ export type SuperAdminTab =
   | 'plans'
   | 'subscriptions'
   | 'revenue'
-  | 'audit_logs';
+  | 'audit_logs'
+  | 'support'
+  | 'blog_cms';
 
 interface SuperAdminDashboardProps {
   onNavigateToSchool: (schoolId: string) => void;
@@ -91,6 +97,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     deleteGlobalNotice,
     schoolSubscriptionsBySchool,
     billingRevenueMetrics,
+    unreadSupportTicketsCount,
   } = useSms();
 
   const [focusedSubscriptionSchoolId, setFocusedSubscriptionSchoolId] = useState<string | null>(null);
@@ -691,6 +698,37 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           <ScrollText className="w-4 h-4" />
           <span>Audit Logs</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('support')}
+          className={`min-h-[42px] flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+            activeTab === 'support'
+              ? 'bg-[#C2410C] text-white shadow-xs'
+              : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+          }`}
+        >
+          <LifeBuoy className="w-4 h-4" />
+          <span>Support</span>
+          {unreadSupportTicketsCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-amber-400 text-[#1C1917]">
+              {unreadSupportTicketsCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('blog_cms')}
+          className={`min-h-[42px] flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+            activeTab === 'blog_cms'
+              ? 'bg-[#7F1D1D] text-white shadow-xs'
+              : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          <span>Blog CMS</span>
+        </button>
       </div>
 
       {/* BILLING TABS & AUDIT LOGS */}
@@ -700,6 +738,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       )}
       {activeTab === 'revenue' && <SuperAdminRevenuePanel />}
       {activeTab === 'audit_logs' && <AuditLogViewerPanel mode="super_admin" />}
+      {activeTab === 'support' && <SupportTicketsPanel />}
+      {activeTab === 'blog_cms' && <SuperAdminBlogCmsPanel />}
 
       {/* VIEW 0: PLATFORM ANALYTICS OVERVIEW */}
       {activeTab === 'analytics' && (

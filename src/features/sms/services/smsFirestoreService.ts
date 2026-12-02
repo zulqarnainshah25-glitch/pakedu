@@ -69,6 +69,10 @@ import {
   SchoolAnalyticsSnapshot,
   AuditLogRecord,
   AuditLogRetentionSettings,
+  ChatThread,
+  ChatMessage,
+  SupportTicket,
+  BlogPost,
 } from '../types';
 import { assertSnapshotContainsNoPii } from '../utils/analyticsHelpers';
 import { computeAuditRetentionCutoffIso } from '../utils/auditLogHelpers';
@@ -3835,5 +3839,292 @@ export async function saveAuditRetentionSettingsToFirestore(
     return true;
   } catch (err) {
     throw classifyFirestoreError(err, 'saveAuditRetentionSettings', path);
+  }
+}
+
+// =========================================================================
+// Phase C: Real-Time Direct Messaging (chats/{chatId}/messages/{messageId})
+// & Support Tickets (supportTickets/{ticketId})
+// =========================================================================
+
+function normalizeChatTimestamp(rawTs: any, fallback?: string): string {
+  if (rawTs && typeof rawTs.toDate === 'function') {
+    return rawTs.toDate().toISOString();
+  }
+  if (typeof rawTs === 'string' && rawTs.trim()) {
+    return rawTs;
+  }
+  return fallback || new Date().toISOString();
+}
+
+export function subscribeToUserChatsInFirestore(
+  params: { schoolId: string; uid: string },
+  onUpdate: (threads: ChatThread[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const { schoolId, uid } = params;
+  if (!schoolId || !uid || isDeviceOffline()) {
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'chats'),
+    where('schoolId', '==', schoolId),
+    where('participants', 'array-contains', uid)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const threads: ChatThread[] = snapshot.docs
+        .map((d) => {
+          const raw = { id: d.id, ...(d.data() as any) };
+          return {
+            ...normalizeTimestamps(raw),
+            lastMessageAt: normalizeChatTimestamp(raw.lastMessageAt || raw.updatedAt),
+          } as ChatThread;
+        })
+        .sort((a, b) => (b.lastMessageAt || '').localeCompare(a.lastMessageAt || ''));
+      onUpdate(threads);
+    },
+    (err) => {
+      console.warn('[Firestore] Chat threads listener notice:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeToChatMessagesInFirestore(
+  chatId: string,
+  onUpdate: (messages: ChatMessage[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!chatId || isDeviceOffline()) {
+    return () => {};
+  }
+  const colRef = collection(db, 'chats', chatId, 'messages');
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const messages: ChatMessage[] = snapshot.docs
+        .map((d) => {
+          const raw = { id: d.id, ...(d.data() as any) };
+          return {
+            ...normalizeTimestamps(raw),
+            timestamp: normalizeChatTimestamp(raw.timestamp),
+          } as ChatMessage;
+        })
+        .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''));
+      onUpdate(messages);
+    },
+    (err) => {
+      console.warn(`[Firestore] Chat messages listener notice for ${chatId}:`, err);
+      onError?.(err);
+    }
+  );
+}
+
+export async function upsertChatThreadAndSendMessageInFirestore(
+  thread: ChatThread,
+  message: ChatMessage
+): Promise<boolean> {
+  if (!thread.id || !message.id || isDeviceOffline()) return false;
+  const threadPath = `chats/${thread.id}`;
+  const msgPath = `chats/${thread.id}/messages/${message.id}`;
+  try {
+    await runOnlineFirestoreWrite('upsertChatThread', threadPath, () =>
+      setDoc(
+        doc(db, 'chats', thread.id),
+        sanitizeFirestoreData({
+          ...thread,
+          updatedAt: serverTimestamp(),
+        }),
+        { merge: true }
+      )
+    );
+    await runOnlineFirestoreWrite('sendChatMessage', msgPath, () =>
+      setDoc(
+        doc(db, 'chats', thread.id, 'messages', message.id),
+        sanitizeFirestoreData({
+          ...message,
+          timestamp: serverTimestamp(),
+        })
+      )
+    );
+    return true;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'sendChatMessage', msgPath);
+  }
+}
+
+export async function markChatThreadReadInFirestore(
+  thread: ChatThread,
+  uid: string
+): Promise<void> {
+  if (!thread.id || !uid || isDeviceOffline()) return;
+  try {
+    const nextUnread = {
+      ...(thread.unreadCountByUid || {}),
+      [uid]: 0,
+    };
+    await setDoc(
+      doc(db, 'chats', thread.id),
+      sanitizeFirestoreData({
+        id: thread.id,
+        schoolId: thread.schoolId,
+        participants: thread.participants,
+        participantProfiles: thread.participantProfiles,
+        lastMessage: thread.lastMessage,
+        lastMessageAt: thread.lastMessageAt,
+        unreadCountByUid: nextUnread,
+        createdAt: thread.createdAt,
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn('[Firestore] Mark chat read notice:', err);
+  }
+}
+
+export function subscribeToSupportTicketsInFirestore(
+  params: { isSuperAdmin: boolean; schoolId?: string },
+  onUpdate: (tickets: SupportTicket[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (isDeviceOffline()) {
+    return () => {};
+  }
+  const source = params.isSuperAdmin
+    ? collection(db, 'supportTickets')
+    : params.schoolId
+    ? query(collection(db, 'supportTickets'), where('schoolId', '==', params.schoolId))
+    : null;
+  if (!source) return () => {};
+
+  return onSnapshot(
+    source,
+    (snapshot) => {
+      const tickets: SupportTicket[] = snapshot.docs
+        .map((d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as SupportTicket)
+        .sort((a, b) =>
+          (String(b.updatedAt || b.createdAt || '')).localeCompare(
+            String(a.updatedAt || a.createdAt || '')
+          )
+        );
+      onUpdate(tickets);
+    },
+    (err) => {
+      console.warn('[Firestore] Support tickets listener notice:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export async function saveSupportTicketToFirestore(
+  ticket: SupportTicket
+): Promise<boolean> {
+  if (!ticket.id || !ticket.schoolId || isDeviceOffline()) return false;
+  const path = `supportTickets/${ticket.id}`;
+  try {
+    await runOnlineFirestoreWrite('saveSupportTicket', path, () =>
+      setDoc(
+        doc(db, 'supportTickets', ticket.id),
+        sanitizeFirestoreData({
+          ...ticket,
+          updatedAt: new Date().toISOString(),
+        }),
+        { merge: true }
+      )
+    );
+    return true;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveSupportTicket', path);
+  }
+}
+
+export async function fetchPublishedBlogPostsFromFirestore(): Promise<BlogPost[]> {
+  if (isDeviceOffline()) return [];
+  try {
+    const q = query(collection(db, 'blogPosts'), where('published', '==', true));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as BlogPost)
+      .sort((a, b) =>
+        String(b.publishedAt || b.date || b.createdAt || '').localeCompare(
+          String(a.publishedAt || a.date || a.createdAt || '')
+        )
+      );
+  } catch (err) {
+    console.warn('[Firestore] Fetch published blog posts notice:', err);
+    return [];
+  }
+}
+
+export async function fetchAllBlogPostsForAdminFromFirestore(): Promise<BlogPost[]> {
+  if (isDeviceOffline()) return [];
+  try {
+    const snap = await getDocs(collection(db, 'blogPosts'));
+    return snap.docs
+      .map((d) => normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as BlogPost)
+      .sort((a, b) =>
+        String(b.updatedAt || b.publishedAt || b.date || '').localeCompare(
+          String(a.updatedAt || a.publishedAt || a.date || '')
+        )
+      );
+  } catch (err) {
+    console.warn('[Firestore] Fetch all blog posts (admin) notice:', err);
+    return [];
+  }
+}
+
+export async function fetchBlogPostBySlugFromFirestore(
+  slug: string
+): Promise<BlogPost | null> {
+  if (!slug || isDeviceOffline()) return null;
+  try {
+    const q = query(
+      collection(db, 'blogPosts'),
+      where('slug', '==', slug),
+      where('published', '==', true)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const d = snap.docs[0];
+    return normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as BlogPost;
+  } catch (err) {
+    console.warn('[Firestore] Fetch blog post by slug notice:', err);
+    return null;
+  }
+}
+
+export async function saveBlogPostToFirestore(post: BlogPost): Promise<boolean> {
+  if (!post.id || isDeviceOffline()) return false;
+  const path = `blogPosts/${post.id}`;
+  try {
+    await runOnlineFirestoreWrite('saveBlogPost', path, () =>
+      setDoc(
+        doc(db, 'blogPosts', post.id),
+        sanitizeFirestoreData({
+          ...post,
+          updatedAt: new Date().toISOString(),
+        }),
+        { merge: true }
+      )
+    );
+    return true;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'saveBlogPost', path);
+  }
+}
+
+export async function deleteBlogPostFromFirestore(postId: string): Promise<boolean> {
+  if (!postId || isDeviceOffline()) return false;
+  const path = `blogPosts/${postId}`;
+  try {
+    await runOnlineFirestoreWrite('deleteBlogPost', path, () =>
+      deleteDoc(doc(db, 'blogPosts', postId))
+    );
+    return true;
+  } catch (err) {
+    throw classifyFirestoreError(err, 'deleteBlogPost', path);
   }
 }

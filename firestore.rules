@@ -529,7 +529,7 @@ service cloud.firestore {
         data.id is string && isValidId(data.id) &&
         data.schoolId == schoolId &&
         (data.templateType in ['absent_alert', 'fee_reminder', 'result_published', 'custom']) &&
-        (data.triggerSource in ['attendance_auto', 'fee_manual', 'fee_scheduled', 'exam_auto', 'custom_broadcast']) &&
+        (data.triggerSource in ['attendance_auto', 'fee_manual', 'fee_scheduled', 'exam_auto', 'custom_broadcast', 'chat_message', 'support_ticket']) &&
         (data.channel in ['sms', 'whatsapp', 'email']) &&
         data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 140 &&
         data.messageBody is string && data.messageBody.size() >= 1 && data.messageBody.size() <= 1200 &&
@@ -661,6 +661,105 @@ service cloud.firestore {
         data.retentionDays is number &&
         data.retentionDays >= 7 &&
         data.retentionDays <= 3650;
+    }
+
+    // =========================================================================
+    // Validation Blueprints for Internal Chat & Support Tickets (Phase C)
+    // =========================================================================
+    function canParticipateInSchoolChat(schoolId) {
+      return !isSuperAdmin() &&
+        schoolId is string &&
+        schoolId.size() > 0 &&
+        (isSchoolMember(schoolId) || isSchoolParent(schoolId));
+    }
+
+    function isValidChatThread(data) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'participants', 'participantProfiles',
+        'lastMessage', 'lastMessageAt', 'unreadCountByUid', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'participants', 'participantProfiles',
+          'lastMessage', 'lastMessageAt', 'lastSenderUid', 'unreadCountByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && data.schoolId.size() >= 1 &&
+        data.participants is list && data.participants.size() == 2 &&
+        data.participantProfiles is map &&
+        data.lastMessage is string && data.lastMessage.size() <= 4000 &&
+        data.lastMessageAt is string &&
+        data.unreadCountByUid is map &&
+        data.createdAt is string;
+    }
+
+    function isValidChatMessage(data, chatId, parentChat) {
+      return data.keys().hasAll([
+        'id', 'chatId', 'schoolId', 'senderUid', 'senderName',
+        'senderRole', 'text', 'timestamp'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'chatId', 'schoolId', 'senderUid', 'senderName',
+          'senderRole', 'text', 'attachments', 'timestamp'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.chatId == chatId &&
+        data.schoolId == parentChat.schoolId &&
+        data.senderUid == request.auth.uid &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 140 &&
+        (data.senderRole in ['admin', 'principal', 'teacher', 'parent']) &&
+        data.text is string && data.text.size() <= 4000 &&
+        (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 3)) &&
+        data.timestamp == request.time;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+        'id', 'ticketNumber', 'schoolId', 'schoolName', 'subject', 'description',
+        'category', 'priority', 'status', 'createdByUid', 'createdByName',
+        'createdByRole', 'replies', 'unreadBySuperAdmin', 'unreadBySchoolAdmin', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'ticketNumber', 'schoolId', 'schoolName', 'semisCode', 'subject', 'description',
+          'category', 'priority', 'status', 'createdByUid', 'createdByName', 'createdByEmail',
+          'createdByRole', 'attachments', 'replies', 'unreadBySuperAdmin',
+          'unreadBySchoolAdmin', 'lastReplyAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.ticketNumber is string && data.ticketNumber.size() >= 4 && data.ticketNumber.size() <= 40 &&
+        data.schoolId is string && data.schoolId.size() >= 1 &&
+        data.schoolName is string && data.schoolName.size() >= 1 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 200 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 5000 &&
+        (data.category in ['billing', 'bug_report', 'account_access', 'feature_request', 'general']) &&
+        (data.priority in ['low', 'medium', 'high']) &&
+        (data.status in ['open', 'in_progress', 'resolved', 'closed']) &&
+        (data.createdByRole in ['admin', 'principal']) &&
+        data.replies is list && data.replies.size() <= 200 &&
+        data.unreadBySuperAdmin is bool &&
+        data.unreadBySchoolAdmin is bool &&
+        (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 3)) &&
+        data.createdAt is string;
+    }
+
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'slug', 'excerpt', 'content', 'author', 'date', 'tags', 'published'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'slug', 'excerpt', 'content', 'author', 'authorUid',
+          'date', 'publishedAt', 'featuredImage', 'tags', 'published',
+          'seoTitle', 'seoDescription', 'readTimeMinutes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 220 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 140 &&
+        data.excerpt is string && data.excerpt.size() <= 600 &&
+        data.content is string && data.content.size() >= 10 && data.content.size() <= 60000 &&
+        data.author is string && data.author.size() >= 1 && data.author.size() <= 120 &&
+        data.date is string &&
+        data.tags is list && data.tags.size() <= 12 &&
+        data.published is bool;
     }
 
     // =========================================================================
@@ -1308,8 +1407,7 @@ service cloud.firestore {
       // --- Subcollection: Notification Queue & Logs (/schools/{schoolId}/notificationQueue/{notificationId}) ---
       match /notificationQueue/{notificationId} {
         allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
-        allow create, update: if !isSuperAdmin() &&
-          isSchoolMember(schoolId) &&
+        allow create, update: if (isSuperAdmin() || isSchoolMember(schoolId)) &&
           isValidId(notificationId) &&
           isValidNotificationQueueItem(incoming(), schoolId);
         allow delete: if !isSuperAdmin() && isSchoolAdmin(schoolId);
@@ -1646,6 +1744,104 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(id);
       allow read: if isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
       allow update, delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 14. Internal Direct Messaging (/chats/{chatId}/messages/{messageId})
+    // Strict participant-only & school-scoped isolation (No Super Admin / Student / Cross-School)
+    // =========================================================================
+    match /chats/{chatId} {
+      allow get: if isSignedIn() &&
+        resource != null &&
+        (request.auth.uid in resource.data.participants) &&
+        canParticipateInSchoolChat(resource.data.schoolId);
+
+      allow list: if isSignedIn() &&
+        (request.auth.uid in resource.data.participants) &&
+        canParticipateInSchoolChat(resource.data.schoolId);
+
+      allow create: if isValidId(chatId) &&
+        isValidChatThread(incoming()) &&
+        (request.auth.uid in incoming().participants) &&
+        canParticipateInSchoolChat(incoming().schoolId);
+
+      allow update: if isValidId(chatId) &&
+        isValidChatThread(incoming()) &&
+        (request.auth.uid in existing().participants) &&
+        canParticipateInSchoolChat(existing().schoolId) &&
+        incoming().schoolId == existing().schoolId &&
+        incoming().participants == existing().participants;
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() &&
+          exists(/databases/$(database)/documents/chats/$(chatId)) &&
+          (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants) &&
+          canParticipateInSchoolChat(get(/databases/$(database)/documents/chats/$(chatId)).data.schoolId);
+
+        allow create: if isValidId(messageId) &&
+          exists(/databases/$(database)/documents/chats/$(chatId)) &&
+          (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants) &&
+          canParticipateInSchoolChat(get(/databases/$(database)/documents/chats/$(chatId)).data.schoolId) &&
+          isValidChatMessage(
+            incoming(),
+            chatId,
+            get(/databases/$(database)/documents/chats/$(chatId)).data
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // 15. Support Tickets (/supportTickets/{ticketId})
+    // Restricted to School Admin / Principal (own school) and Super Admin (all schools)
+    // =========================================================================
+    match /supportTickets/{ticketId} {
+      allow get: if isSuperAdmin() || (
+        resource != null &&
+        existing().get('schoolId', '') != '' &&
+        isSchoolAdmin(existing().get('schoolId', ''))
+      );
+
+      allow list: if isSuperAdmin() || (
+        existing().get('schoolId', '') != '' &&
+        isSchoolAdmin(existing().get('schoolId', ''))
+      );
+
+      allow create: if isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        isSchoolAdmin(incoming().schoolId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().status == 'open';
+
+      allow update: if isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) && (
+          isSuperAdmin() || (
+            isSchoolAdmin(existing().schoolId) &&
+            incoming().schoolId == existing().schoolId &&
+            incoming().createdByUid == existing().createdByUid &&
+            incoming().status == existing().status
+          )
+        );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // Public SEO Blog & Resources CMS (Super Admin Writes, Public Reads Published)
+    // =========================================================================
+    match /blogPosts/{postId} {
+      allow get, list: if resource == null ||
+        existing().get('published', false) == true ||
+        isSuperAdmin();
+
+      allow create, update: if isSuperAdmin() &&
+        isValidId(postId) &&
+        isValidBlogPost(incoming());
+
+      allow delete: if isSuperAdmin() && isValidId(postId);
     }
   }
 }

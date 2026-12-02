@@ -215,8 +215,9 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   });
 
   const targetRedirect = redirectTo || decision.redirectTo || '/dashboard';
+  const isLoginRedirectTarget = targetRedirect === '/' || targetRedirect === '/login';
   const shouldSavePostLoginRedirect =
-    !access.isInitializing && !decision.allowed && targetRedirect === '/';
+    !access.isInitializing && !decision.allowed && isLoginRedirectTarget;
 
   useEffect(() => {
     if (shouldSavePostLoginRedirect) {
@@ -230,7 +231,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   if (!decision.allowed) {
     const safeFrom =
-      targetRedirect === '/' ? savePostLoginRedirectPath(requestedFullPath) : null;
+      isLoginRedirectTarget ? savePostLoginRedirectPath(requestedFullPath) : null;
     return (
       <Navigate
         to={targetRedirect}

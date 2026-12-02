@@ -32,6 +32,7 @@ import {
   FolderArchive,
   BarChart3,
   ScrollText,
+  LifeBuoy,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import { SmsLessonPlansSection } from './SmsLessonPlansSection';
@@ -39,6 +40,8 @@ import { SmsNotificationCenter } from './SmsNotificationCenter';
 import { DataExportPanel } from './DataExportPanel';
 import { AnalyticsDashboardPanel } from './AnalyticsDashboardPanel';
 import { AuditLogViewerPanel } from './AuditLogViewerPanel';
+import { InternalChatPanel } from './InternalChatPanel';
+import { SupportTicketsPanel } from './SupportTicketsPanel';
 
 interface SmsDashboardProps {
   onNavigateToClasses: () => void;
@@ -105,11 +108,13 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
     openBillingCheckout,
     billingPayments,
     notificationQueue,
+    unreadChatCount,
+    unreadSupportTicketsCount,
   } = useSms();
 
-  const [dashboardTab, setDashboardTab] = React.useState<'overview' | 'analytics' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'>(
-    requestedTab || 'overview'
-  );
+  const [dashboardTab, setDashboardTab] = React.useState<
+    'overview' | 'analytics' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'
+  >(requestedTab || 'overview');
 
   React.useEffect(() => {
     if (requestedTab && requestedTab !== dashboardTab) {
@@ -117,7 +122,9 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
     }
   }, [requestedTab]);
 
-  const selectDashboardTab = (tab: 'overview' | 'analytics' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs') => {
+  const selectDashboardTab = (
+    tab: 'overview' | 'analytics' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'
+  ) => {
     setDashboardTab(tab);
     if (tab === 'overview' || tab === 'notifications' || tab === 'analytics') {
       onTabChange?.(tab);
@@ -354,10 +361,54 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
             <span>Audit Logs</span>
           </button>
         )}
+
+        {!isReadOnlyImpersonation && (
+          <button
+            type="button"
+            onClick={() => selectDashboardTab('messages')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
+              dashboardTab === 'messages'
+                ? 'bg-[#7F1D1D] text-white shadow-xs'
+                : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>Messages &amp; Chat</span>
+            {unreadChatCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-[#C2410C] text-white text-[10px] font-bold">
+                {unreadChatCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {isAdmin && !isReadOnlyImpersonation && (
+          <button
+            type="button"
+            onClick={() => selectDashboardTab('support')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
+              dashboardTab === 'support'
+                ? 'bg-[#3F1014] text-white shadow-xs'
+                : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+            }`}
+          >
+            <LifeBuoy className="w-4 h-4" />
+            <span>Support</span>
+            {unreadSupportTicketsCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                {unreadSupportTicketsCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {dashboardTab === 'analytics' ? (
         <AnalyticsDashboardPanel />
+      ) : dashboardTab === 'messages' && !isReadOnlyImpersonation ? (
+        <InternalChatPanel />
+      ) : dashboardTab === 'support' && isAdmin && !isReadOnlyImpersonation ? (
+        <SupportTicketsPanel />
       ) : dashboardTab === 'audit_logs' && isAdmin && !isReadOnlyImpersonation ? (
         <AuditLogViewerPanel />
       ) : dashboardTab === 'data_export' && isAdmin && !isReadOnlyImpersonation ? (

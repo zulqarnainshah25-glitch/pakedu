@@ -57,6 +57,17 @@ import {
   AuditLogRecord,
   AuditLogRetentionSettings,
   AuditLogTargetType,
+  ChatAttachment,
+  ChatMessage,
+  ChatParticipantProfile,
+  ChatParticipantRole,
+  ChatThread,
+  SupportTicket,
+  SupportTicketCategory,
+  SupportTicketPriority,
+  SupportTicketReply,
+  SupportTicketStatus,
+  BlogPost,
 } from '../types';
 import {
   buildDefaultNotificationTemplates,
@@ -237,7 +248,35 @@ import {
   clearOldAuditLogsInFirestore,
   fetchAuditRetentionSettingsFromFirestore,
   saveAuditRetentionSettingsToFirestore,
+  subscribeToUserChatsInFirestore,
+  subscribeToChatMessagesInFirestore,
+  upsertChatThreadAndSendMessageInFirestore,
+  markChatThreadReadInFirestore,
+  subscribeToSupportTicketsInFirestore,
+  saveSupportTicketToFirestore,
+  fetchPublishedBlogPostsFromFirestore,
+  fetchAllBlogPostsForAdminFromFirestore,
+  saveBlogPostToFirestore,
+  deleteBlogPostFromFirestore,
 } from '../services/smsFirestoreService';
+import {
+  mergeBlogPostsWithSeed,
+  validateBlogPostInput,
+  sanitizeBlogFeaturedImageUrl,
+  slugifyBlogTitle,
+} from '../utils/blogSeoHelpers';
+import {
+  buildChatMessageNotificationItem,
+  buildDirectChatId,
+  buildSupportTicketNotificationItem,
+  buildSupportTicketNumber,
+  canInitiateDirectChat,
+  canUserAccessSupportTickets,
+  canUserUpdateSupportTicketStatus,
+  computeUnreadChatCount,
+  computeUnreadSupportTicketCount,
+  resolveAvailableChatContacts,
+} from '../utils/chatTicketHelpers';
 import { buildSchoolAnalyticsSnapshot } from '../utils/analyticsHelpers';
 import {
   buildAuditLogEntry,
@@ -510,6 +549,61 @@ interface SmsContextType {
   updateAuditRetentionDays: (retentionDays: number, targetSchoolId?: string) => Promise<boolean>;
   clearOldAuditLogs: (targetSchoolId?: string) => Promise<number>;
 
+  // Phase C: Internal Direct Messaging & Support Tickets
+  chatThreads: ChatThread[];
+  activeChatId: string | null;
+  setActiveChatId: (chatId: string | null) => void;
+  activeChatMessages: ChatMessage[];
+  availableChatContacts: ChatParticipantProfile[];
+  unreadChatCount: number;
+  startOrOpenDirectChat: (contact: ChatParticipantProfile) => ChatThread | null;
+  sendDirectChatMessage: (params: {
+    chatId: string;
+    text: string;
+    attachments?: ChatAttachment[];
+  }) => Promise<boolean>;
+  markChatAsRead: (chatId: string) => Promise<void>;
+
+  supportTickets: SupportTicket[];
+  unreadSupportTicketsCount: number;
+  canAccessSupportTickets: boolean;
+  canUpdateSupportTicketStatus: boolean;
+  createSupportTicket: (params: {
+    subject: string;
+    description: string;
+    category: SupportTicketCategory;
+    priority: SupportTicketPriority;
+    attachments?: ChatAttachment[];
+  }) => Promise<SupportTicket | null>;
+  replyToSupportTicket: (params: {
+    ticketId: string;
+    message: string;
+    attachments?: ChatAttachment[];
+  }) => Promise<boolean>;
+  updateSupportTicketStatus: (ticketId: string, status: SupportTicketStatus) => Promise<boolean>;
+  markSupportTicketRead: (ticketId: string) => Promise<void>;
+
+  // SEO & Blog CMS
+  blogPosts: BlogPost[];
+  publishedBlogPosts: BlogPost[];
+  loadingBlogPosts: boolean;
+  refreshBlogPosts: () => Promise<void>;
+  saveBlogPost: (post: {
+    id?: string;
+    title: string;
+    slug?: string;
+    excerpt?: string;
+    content: string;
+    author?: string;
+    featuredImage?: string;
+    tags?: string[] | string;
+    published: boolean;
+    seoTitle?: string;
+    seoDescription?: string;
+    date?: string;
+  }) => Promise<BlogPost | null>;
+  deleteBlogPost: (postId: string) => Promise<boolean>;
+
   // Attendance
   attendanceRegisters: Record<string, DailyClassAttendance>;
   saveAttendance: (attendance: DailyClassAttendance) => void;
@@ -774,6 +868,10 @@ const SMS_BACKUP_SCHEDULE_STORAGE_KEY = 'pakedu_sms_backup_schedule_v1';
 const SMS_ANALYTICS_SNAPSHOTS_STORAGE_KEY = 'pakedu_sms_analytics_snapshots_v1';
 const SMS_AUDIT_LOGS_STORAGE_KEY = 'pakedu_sms_audit_logs_v1';
 const SMS_AUDIT_RETENTION_STORAGE_KEY = 'pakedu_sms_audit_retention_v1';
+const SMS_CHATS_STORAGE_KEY = 'pakedu_sms_chat_threads_v1';
+const SMS_CHAT_MESSAGES_STORAGE_KEY = 'pakedu_sms_chat_messages_v1';
+const SMS_SUPPORT_TICKETS_STORAGE_KEY = 'pakedu_sms_support_tickets_v1';
+const SMS_BLOG_POSTS_STORAGE_KEY = 'pakedu_seo_blog_posts_v1';
 
 const SmsContext = createContext<SmsContextType | undefined>(undefined);
 
@@ -4072,6 +4170,807 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sendCustomOrBulkNotifications,
   ]);
 
+  // =========================================================================
+  // Phase C: Internal Direct Messaging & Support Tickets (Real-Time onSnapshot)
+  // =========================================================================
+  const [chatThreads, setChatThreads] = useState<ChatThread[]>(() => {
+    try {
+      const saved = localStorage.getItem(SMS_CHATS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [chatMessagesById, setChatMessagesById] = useState<Record<string, ChatMessage[]>>(() => {
+    try {
+      const saved = localStorage.getItem(SMS_CHAT_MESSAGES_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>(() => {
+    try {
+      const saved = localStorage.getItem(SMS_SUPPORT_TICKETS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SMS_CHATS_STORAGE_KEY, JSON.stringify(chatThreads));
+    } catch {}
+  }, [chatThreads]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SMS_CHAT_MESSAGES_STORAGE_KEY, JSON.stringify(chatMessagesById));
+    } catch {}
+  }, [chatMessagesById]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SMS_SUPPORT_TICKETS_STORAGE_KEY, JSON.stringify(supportTickets));
+    } catch {}
+  }, [supportTickets]);
+
+  const chatActorUid = useMemo(() => {
+    if (authUserUid) return authUserUid;
+    if (currentUserProfile?.uid) return currentUserProfile.uid;
+    if (demoMode) {
+      if (effectiveRole === 'admin' || effectiveRole === 'principal') return 'demo_school_admin';
+      if (effectiveRole === 'teacher') return 'demo_teacher_1';
+      if (effectiveRole === 'parent') return 'demo_parent_1';
+      if (effectiveRole === 'super-admin') return 'demo_super_admin';
+    }
+    return '';
+  }, [authUserUid, currentUserProfile?.uid, demoMode, effectiveRole]);
+
+  const canAccessSupportTickets = useMemo(
+    () =>
+      canUserAccessSupportTickets({
+        isSuperAdmin,
+        isImpersonating,
+        effectiveRole,
+        activeSchoolId: activeSchool.id,
+      }),
+    [isSuperAdmin, isImpersonating, effectiveRole, activeSchool.id]
+  );
+
+  const canUpdateSupportTicketStatus = useMemo(
+    () => canUserUpdateSupportTicketStatus({ isSuperAdmin, isImpersonating }),
+    [isSuperAdmin, isImpersonating]
+  );
+
+  // Real-time Firestore listener: User Direct Chats
+  useEffect(() => {
+    if (
+      demoMode ||
+      isSuperAdmin ||
+      isImpersonating ||
+      effectiveRole === 'student' ||
+      !chatActorUid ||
+      !activeSchool.id ||
+      activeSchool.id === 'sch_seld_khi_01' ||
+      isDeviceOffline()
+    ) {
+      return;
+    }
+
+    const unsubscribe = subscribeToUserChatsInFirestore(
+      { schoolId: activeSchool.id, uid: chatActorUid },
+      (remoteThreads) => {
+        setChatThreads(remoteThreads);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [demoMode, isSuperAdmin, isImpersonating, effectiveRole, chatActorUid, activeSchool.id, isOnline]);
+
+  // Real-time Firestore listener: Active Chat Thread Messages
+  useEffect(() => {
+    if (
+      demoMode ||
+      !activeChatId ||
+      isSuperAdmin ||
+      isImpersonating ||
+      effectiveRole === 'student' ||
+      isDeviceOffline()
+    ) {
+      return;
+    }
+
+    const unsubscribe = subscribeToChatMessagesInFirestore(activeChatId, (remoteMessages) => {
+      setChatMessagesById((prev) => ({
+        ...prev,
+        [activeChatId]: remoteMessages,
+      }));
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [demoMode, activeChatId, isSuperAdmin, isImpersonating, effectiveRole, isOnline]);
+
+  // Real-time Firestore listener: Support Tickets (School Admin own school OR Super Admin all schools)
+  useEffect(() => {
+    if (demoMode || isImpersonating || isDeviceOffline()) return;
+    const isAdminForTickets = effectiveRole === 'admin' || effectiveRole === 'principal';
+    if (!isSuperAdmin && (!isAdminForTickets || !activeSchool.id || activeSchool.id === 'sch_seld_khi_01')) {
+      return;
+    }
+
+    const unsubscribe = subscribeToSupportTicketsInFirestore(
+      { isSuperAdmin, schoolId: activeSchool.id },
+      (remoteTickets) => {
+        setSupportTickets(remoteTickets);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [demoMode, isImpersonating, isSuperAdmin, effectiveRole, activeSchool.id, isOnline]);
+
+  const activeChatMessages = useMemo<ChatMessage[]>(
+    () => (activeChatId ? chatMessagesById[activeChatId] || [] : []),
+    [activeChatId, chatMessagesById]
+  );
+
+  const visibleChatThreads = useMemo<ChatThread[]>(() => {
+    if (isSuperAdmin || isImpersonating || effectiveRole === 'student') return [];
+    const schoolId = activeSchool.id || '';
+    return chatThreads
+      .filter(
+        (t) =>
+          (!schoolId || t.schoolId === schoolId) &&
+          (!chatActorUid || (t.participants || []).includes(chatActorUid))
+      )
+      .sort((a, b) => (b.lastMessageAt || '').localeCompare(a.lastMessageAt || ''));
+  }, [chatThreads, isSuperAdmin, isImpersonating, effectiveRole, activeSchool.id, chatActorUid]);
+
+  const unreadChatCount = useMemo(
+    () => computeUnreadChatCount(visibleChatThreads, chatActorUid),
+    [visibleChatThreads, chatActorUid]
+  );
+
+  const visibleSupportTickets = useMemo<SupportTicket[]>(() => {
+    if (!canAccessSupportTickets) return [];
+    if (isSuperAdmin) return supportTickets;
+    return supportTickets.filter((t) => t.schoolId === activeSchool.id);
+  }, [supportTickets, canAccessSupportTickets, isSuperAdmin, activeSchool.id]);
+
+  const unreadSupportTicketsCount = useMemo(
+    () =>
+      computeUnreadSupportTicketCount({
+        tickets: visibleSupportTickets,
+        isSuperAdmin,
+        isImpersonating,
+        effectiveRole,
+        activeSchoolId: activeSchool.id,
+      }),
+    [visibleSupportTickets, isSuperAdmin, isImpersonating, effectiveRole, activeSchool.id]
+  );
+
+  const markChatAsRead = useCallback(
+    async (chatId: string): Promise<void> => {
+      if (!chatId || !chatActorUid) return;
+      const targetThread = chatThreads.find((t) => t.id === chatId);
+      setChatThreads((prev) =>
+        prev.map((t) =>
+          t.id === chatId
+            ? {
+                ...t,
+                unreadCountByUid: {
+                  ...(t.unreadCountByUid || {}),
+                  [chatActorUid]: 0,
+                },
+              }
+            : t
+        )
+      );
+      if (
+        !demoMode &&
+        targetThread &&
+        targetThread.schoolId !== 'sch_seld_khi_01' &&
+        !isDeviceOffline()
+      ) {
+        await markChatThreadReadInFirestore(targetThread, chatActorUid);
+      }
+    },
+    [chatActorUid, chatThreads, demoMode]
+  );
+
+  const startOrOpenDirectChat = useCallback(
+    (contact: ChatParticipantProfile): ChatThread | null => {
+      if (
+        isSuperAdmin ||
+        isImpersonating ||
+        !chatActorUid ||
+        !activeSchool.id ||
+        !canInitiateDirectChat(effectiveRole, contact.role)
+      ) {
+        return null;
+      }
+      const chatId = buildDirectChatId(activeSchool.id, chatActorUid, contact.uid);
+      const existing = chatThreads.find((t) => t.id === chatId);
+      if (existing) {
+        setActiveChatId(existing.id);
+        void markChatAsRead(existing.id);
+        return existing;
+      }
+
+      const selfRole: ChatParticipantRole =
+        effectiveRole === 'principal'
+          ? 'principal'
+          : effectiveRole === 'admin'
+          ? 'admin'
+          : effectiveRole === 'parent'
+          ? 'parent'
+          : 'teacher';
+      const selfProfile: ChatParticipantProfile = {
+        uid: chatActorUid,
+        name:
+          currentUserProfile?.fullName ||
+          (selfRole === 'admin'
+            ? 'School Admin'
+            : selfRole === 'parent'
+            ? 'Parent'
+            : 'Teacher'),
+        role: selfRole,
+        email: currentUserProfile?.email,
+        phone: currentUserProfile?.phone,
+      };
+      const nowIso = new Date().toISOString();
+      const sortedParticipants = [chatActorUid, contact.uid].sort();
+      const newThread: ChatThread = {
+        id: chatId,
+        schoolId: activeSchool.id,
+        schoolName: activeSchool.name,
+        participants: sortedParticipants,
+        participantProfiles: {
+          [chatActorUid]: selfProfile,
+          [contact.uid]: contact,
+        },
+        lastMessage: 'Conversation started',
+        lastMessageAt: nowIso,
+        lastSenderUid: chatActorUid,
+        unreadCountByUid: {
+          [chatActorUid]: 0,
+          [contact.uid]: 0,
+        },
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      setChatThreads((prev) => [newThread, ...prev.filter((t) => t.id !== chatId)]);
+      setActiveChatId(chatId);
+      return newThread;
+    },
+    [
+      isSuperAdmin,
+      isImpersonating,
+      chatActorUid,
+      activeSchool.id,
+      activeSchool.name,
+      effectiveRole,
+      chatThreads,
+      currentUserProfile?.fullName,
+      currentUserProfile?.email,
+      currentUserProfile?.phone,
+      markChatAsRead,
+    ]
+  );
+
+  const sendDirectChatMessage = useCallback(
+    async (params: {
+      chatId: string;
+      text: string;
+      attachments?: ChatAttachment[];
+    }): Promise<boolean> => {
+      if (isSuperAdmin || isImpersonating || !chatActorUid || !activeSchool.id) {
+        return false;
+      }
+      const trimmedText = params.text.trim();
+      const attachments = params.attachments?.slice(0, 3) || [];
+      if (!trimmedText && attachments.length === 0) return false;
+
+      const thread = chatThreads.find((t) => t.id === params.chatId);
+      if (!thread || !(thread.participants || []).includes(chatActorUid)) {
+        return false;
+      }
+
+      const nowIso = new Date().toISOString();
+      const selfRole: ChatParticipantRole =
+        effectiveRole === 'principal'
+          ? 'principal'
+          : effectiveRole === 'admin'
+          ? 'admin'
+          : effectiveRole === 'parent'
+          ? 'parent'
+          : 'teacher';
+      const senderName =
+        currentUserProfile?.fullName ||
+        (selfRole === 'admin'
+          ? 'School Admin'
+          : selfRole === 'parent'
+          ? 'Parent'
+          : 'Teacher');
+
+      const message: ChatMessage = {
+        id: `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        chatId: thread.id,
+        schoolId: thread.schoolId,
+        senderUid: chatActorUid,
+        senderName,
+        senderRole: selfRole,
+        text: trimmedText || `[Attachment: ${attachments[0]?.name || 'File'}]`,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        timestamp: nowIso,
+      };
+
+      const nextUnread = { ...(thread.unreadCountByUid || {}) };
+      thread.participants.forEach((pid) => {
+        nextUnread[pid] = pid === chatActorUid ? 0 : (Number(nextUnread[pid]) || 0) + 1;
+      });
+
+      const updatedThread: ChatThread = {
+        ...thread,
+        lastMessage: message.text.slice(0, 200),
+        lastMessageAt: nowIso,
+        lastSenderUid: chatActorUid,
+        unreadCountByUid: nextUnread,
+        updatedAt: nowIso,
+      };
+
+      setChatThreads((prev) =>
+        [updatedThread, ...prev.filter((t) => t.id !== updatedThread.id)].sort((a, b) =>
+          (b.lastMessageAt || '').localeCompare(a.lastMessageAt || '')
+        )
+      );
+      setChatMessagesById((prev) => ({
+        ...prev,
+        [thread.id]: [...(prev[thread.id] || []), message],
+      }));
+
+      // Phase A notification integration for school members notifying recipients
+      const recipientUid = thread.participants.find((pid) => pid !== chatActorUid);
+      const recipientProfile = recipientUid ? thread.participantProfiles?.[recipientUid] : undefined;
+      if (
+        recipientProfile &&
+        (selfRole === 'admin' || selfRole === 'principal' || selfRole === 'teacher') &&
+        (recipientProfile.email || recipientProfile.phone)
+      ) {
+        const notifItem = buildChatMessageNotificationItem({
+          schoolId: thread.schoolId,
+          schoolName: activeSchool.name || thread.schoolName || 'PakEdu School',
+          recipient: recipientProfile,
+          senderUid: chatActorUid,
+          senderName,
+          messagePreview: message.text,
+          chatId: thread.id,
+        });
+        setNotificationQueue((prev) => [notifItem, ...prev]);
+        if (!demoMode && thread.schoolId !== 'sch_seld_khi_01' && !isDeviceOffline()) {
+          void saveNotificationQueueItemToFirestore(thread.schoolId, notifItem).then(() =>
+            dispatchQueueBatch([notifItem])
+          );
+        }
+      }
+
+      if (!demoMode && thread.schoolId !== 'sch_seld_khi_01' && !isDeviceOffline()) {
+        return await performSync('sendDirectChatMessage', () =>
+          upsertChatThreadAndSendMessageInFirestore(updatedThread, message)
+        );
+      }
+      return true;
+    },
+    [
+      isSuperAdmin,
+      isImpersonating,
+      chatActorUid,
+      activeSchool.id,
+      activeSchool.name,
+      chatThreads,
+      effectiveRole,
+      currentUserProfile?.fullName,
+      demoMode,
+      dispatchQueueBatch,
+    ]
+  );
+
+  const createSupportTicket = useCallback(
+    async (params: {
+      subject: string;
+      description: string;
+      category: SupportTicketCategory;
+      priority: SupportTicketPriority;
+      attachments?: ChatAttachment[];
+    }): Promise<SupportTicket | null> => {
+      if (
+        isSuperAdmin ||
+        isImpersonating ||
+        !chatActorUid ||
+        !activeSchool.id ||
+        (effectiveRole !== 'admin' && effectiveRole !== 'principal')
+      ) {
+        return null;
+      }
+
+      const nowIso = new Date().toISOString();
+      const ticket: SupportTicket = {
+        id: `tkt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        ticketNumber: buildSupportTicketNumber(),
+        schoolId: activeSchool.id,
+        schoolName: activeSchool.name || 'School',
+        semisCode: activeSchool.semisCode,
+        subject: params.subject.trim().slice(0, 200),
+        description: params.description.trim().slice(0, 5000),
+        category: params.category,
+        priority: params.priority,
+        status: 'open',
+        createdByUid: chatActorUid,
+        createdByName: currentUserProfile?.fullName || activeSchool.primaryAdminName || 'School Admin',
+        createdByEmail: currentUserProfile?.email || activeSchool.primaryAdminEmail,
+        createdByRole: effectiveRole === 'principal' ? 'principal' : 'admin',
+        attachments: params.attachments?.slice(0, 3),
+        replies: [],
+        unreadBySuperAdmin: true,
+        unreadBySchoolAdmin: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      setSupportTickets((prev) => [ticket, ...prev]);
+
+      // Notify via Phase A notification queue
+      const notifItem = buildSupportTicketNotificationItem({
+        ticket,
+        eventTitle: 'New Support Ticket Submitted',
+        actorUid: chatActorUid,
+        actorName: ticket.createdByName,
+        recipientName: 'PakEdu Super Admin Support',
+        recipientEmail: 'owner@pakedu.com',
+      });
+      setNotificationQueue((prev) => [notifItem, ...prev]);
+
+      if (!demoMode && activeSchool.id !== 'sch_seld_khi_01' && !isDeviceOffline()) {
+        await performSync('createSupportTicket', async () => {
+          await saveSupportTicketToFirestore(ticket);
+          await saveNotificationQueueItemToFirestore(activeSchool.id, notifItem);
+        });
+        void dispatchQueueBatch([notifItem]);
+      }
+
+      return ticket;
+    },
+    [
+      isSuperAdmin,
+      isImpersonating,
+      chatActorUid,
+      activeSchool.id,
+      activeSchool.name,
+      activeSchool.semisCode,
+      activeSchool.primaryAdminName,
+      activeSchool.primaryAdminEmail,
+      effectiveRole,
+      currentUserProfile?.fullName,
+      currentUserProfile?.email,
+      demoMode,
+      dispatchQueueBatch,
+    ]
+  );
+
+  const replyToSupportTicket = useCallback(
+    async (params: {
+      ticketId: string;
+      message: string;
+      attachments?: ChatAttachment[];
+    }): Promise<boolean> => {
+      if (!canAccessSupportTickets || !chatActorUid) return false;
+      const ticket = supportTickets.find((t) => t.id === params.ticketId);
+      if (!ticket) return false;
+      if (!isSuperAdmin && ticket.schoolId !== activeSchool.id) return false;
+
+      const trimmedMsg = params.message.trim();
+      if (!trimmedMsg && !(params.attachments && params.attachments.length > 0)) return false;
+
+      const nowIso = new Date().toISOString();
+      const senderRole: SupportTicketReply['senderRole'] = isSuperAdmin
+        ? 'super-admin'
+        : effectiveRole === 'principal'
+        ? 'principal'
+        : 'admin';
+      const senderName =
+        currentUserProfile?.fullName || (isSuperAdmin ? 'Portal Super Admin' : 'School Admin');
+
+      const reply: SupportTicketReply = {
+        id: `rep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        senderUid: chatActorUid,
+        senderName,
+        senderRole,
+        message: trimmedMsg || '[Screenshot Attached]',
+        attachments: params.attachments?.slice(0, 3),
+        createdAt: nowIso,
+      };
+
+      const nextStatus: SupportTicketStatus =
+        isSuperAdmin && ticket.status === 'open' ? 'in_progress' : ticket.status;
+
+      const updatedTicket: SupportTicket = {
+        ...ticket,
+        status: nextStatus,
+        replies: [...(ticket.replies || []), reply],
+        unreadBySuperAdmin: isSuperAdmin ? false : true,
+        unreadBySchoolAdmin: isSuperAdmin ? true : false,
+        lastReplyAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      setSupportTickets((prev) =>
+        prev.map((t) => (t.id === updatedTicket.id ? updatedTicket : t))
+      );
+
+      // Phase A alert on ticket reply
+      if (isSuperAdmin && updatedTicket.createdByEmail) {
+        const notifItem = buildSupportTicketNotificationItem({
+          ticket: updatedTicket,
+          eventTitle: 'Super Admin Replied to Support Ticket',
+          actorUid: chatActorUid,
+          actorName: senderName,
+          recipientName: updatedTicket.createdByName,
+          recipientEmail: updatedTicket.createdByEmail,
+        });
+        setNotificationQueue((prev) => [notifItem, ...prev]);
+        if (!demoMode && !isDeviceOffline()) {
+          void saveNotificationQueueItemToFirestore(updatedTicket.schoolId, notifItem).then(() =>
+            dispatchQueueBatch([notifItem])
+          );
+        }
+      }
+
+      if (!demoMode && !isDeviceOffline()) {
+        return await performSync('replyToSupportTicket', () =>
+          saveSupportTicketToFirestore(updatedTicket)
+        );
+      }
+      return true;
+    },
+    [
+      canAccessSupportTickets,
+      chatActorUid,
+      supportTickets,
+      isSuperAdmin,
+      activeSchool.id,
+      effectiveRole,
+      currentUserProfile?.fullName,
+      demoMode,
+      dispatchQueueBatch,
+    ]
+  );
+
+  const updateSupportTicketStatus = useCallback(
+    async (ticketId: string, status: SupportTicketStatus): Promise<boolean> => {
+      if (!canUpdateSupportTicketStatus) return false;
+      const ticket = supportTickets.find((t) => t.id === ticketId);
+      if (!ticket) return false;
+
+      const nowIso = new Date().toISOString();
+      const updatedTicket: SupportTicket = {
+        ...ticket,
+        status,
+        unreadBySchoolAdmin: true,
+        unreadBySuperAdmin: false,
+        updatedAt: nowIso,
+      };
+
+      setSupportTickets((prev) =>
+        prev.map((t) => (t.id === updatedTicket.id ? updatedTicket : t))
+      );
+
+      if (updatedTicket.createdByEmail) {
+        const notifItem = buildSupportTicketNotificationItem({
+          ticket: updatedTicket,
+          eventTitle: 'Support Ticket Status Updated',
+          actorUid: chatActorUid || 'super_admin',
+          actorName: currentUserProfile?.fullName || 'Portal Super Admin',
+          recipientName: updatedTicket.createdByName,
+          recipientEmail: updatedTicket.createdByEmail,
+        });
+        setNotificationQueue((prev) => [notifItem, ...prev]);
+        if (!demoMode && !isDeviceOffline()) {
+          void saveNotificationQueueItemToFirestore(updatedTicket.schoolId, notifItem).then(() =>
+            dispatchQueueBatch([notifItem])
+          );
+        }
+      }
+
+      if (!demoMode && !isDeviceOffline()) {
+        return await performSync('updateSupportTicketStatus', () =>
+          saveSupportTicketToFirestore(updatedTicket)
+        );
+      }
+      return true;
+    },
+    [
+      canUpdateSupportTicketStatus,
+      supportTickets,
+      chatActorUid,
+      currentUserProfile?.fullName,
+      demoMode,
+      dispatchQueueBatch,
+    ]
+  );
+
+  const markSupportTicketRead = useCallback(
+    async (ticketId: string): Promise<void> => {
+      const ticket = supportTickets.find((t) => t.id === ticketId);
+      if (!ticket) return;
+      const needsUpdate = isSuperAdmin
+        ? ticket.unreadBySuperAdmin
+        : ticket.unreadBySchoolAdmin;
+      if (!needsUpdate) return;
+
+      const updated: SupportTicket = {
+        ...ticket,
+        unreadBySuperAdmin: isSuperAdmin ? false : ticket.unreadBySuperAdmin,
+        unreadBySchoolAdmin: isSuperAdmin ? ticket.unreadBySchoolAdmin : false,
+        updatedAt: new Date().toISOString(),
+      };
+      setSupportTickets((prev) => prev.map((t) => (t.id === ticketId ? updated : t)));
+      if (!demoMode && !isDeviceOffline()) {
+        void saveSupportTicketToFirestore(updated).catch(() => {});
+      }
+    },
+    [supportTickets, isSuperAdmin, demoMode]
+  );
+
+  // =========================================================================
+  // SEO & BLOG CMS STATE (Public published reads, Super Admin CRUD)
+  // =========================================================================
+  const [blogPosts, setBlogPosts] = useState<BlogPost[]>(() => {
+    try {
+      const saved = localStorage.getItem(SMS_BLOG_POSTS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return mergeBlogPostsWithSeed(parsed, true);
+        }
+      }
+    } catch {}
+    return mergeBlogPostsWithSeed([], true);
+  });
+  const [loadingBlogPosts, setLoadingBlogPosts] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SMS_BLOG_POSTS_STORAGE_KEY, JSON.stringify(blogPosts));
+    } catch {}
+  }, [blogPosts]);
+
+  const refreshBlogPosts = useCallback(async () => {
+    if (demoMode || isDeviceOffline()) return;
+    setLoadingBlogPosts(true);
+    try {
+      const remote = isSuperAdmin
+        ? await fetchAllBlogPostsForAdminFromFirestore()
+        : await fetchPublishedBlogPostsFromFirestore();
+      setBlogPosts((prev) => {
+        const remoteIds = new Set(remote.map((r) => r.id));
+        const localSeedOverrides = isSuperAdmin
+          ? remote
+          : [...remote, ...prev.filter((p) => !p.id.startsWith('seed_') && !remoteIds.has(p.id))];
+        return mergeBlogPostsWithSeed(localSeedOverrides, true);
+      });
+    } catch {
+      // Keep cached + seed posts gracefully
+    } finally {
+      setLoadingBlogPosts(false);
+    }
+  }, [demoMode, isSuperAdmin]);
+
+  useEffect(() => {
+    void refreshBlogPosts();
+  }, [refreshBlogPosts]);
+
+  const publishedBlogPosts = useMemo(
+    () => mergeBlogPostsWithSeed(blogPosts, false),
+    [blogPosts]
+  );
+
+  const saveBlogPost = useCallback(
+    async (input: {
+      id?: string;
+      title: string;
+      slug?: string;
+      excerpt?: string;
+      content: string;
+      author?: string;
+      featuredImage?: string;
+      tags?: string[] | string;
+      published: boolean;
+      seoTitle?: string;
+      seoDescription?: string;
+      date?: string;
+    }): Promise<BlogPost | null> => {
+      if (!isSuperAdmin && !demoMode) return null;
+      const validation = validateBlogPostInput(input);
+      if (!validation.valid) {
+        throw new Error(validation.error || 'Invalid blog article details.');
+      }
+      const nowIso = new Date().toISOString();
+      const postId =
+        input.id?.trim() ||
+        `post_${slugifyBlogTitle(validation.normalized.slug).slice(0, 36)}_${Date.now().toString(36)}`;
+      const existing = blogPosts.find((p) => p.id === postId);
+
+      // Avoid slug collisions on distinct articles
+      const conflictingSlug = blogPosts.find(
+        (p) => p.id !== postId && p.slug === validation.normalized.slug
+      );
+      const uniqueSlug = conflictingSlug
+        ? `${validation.normalized.slug}-${Date.now().toString(36).slice(-4)}`
+        : validation.normalized.slug;
+
+      const nextPost: BlogPost = {
+        id: postId,
+        title: validation.normalized.title,
+        slug: uniqueSlug,
+        excerpt: validation.normalized.excerpt,
+        content: validation.normalized.content,
+        author:
+          (input.author || '').trim() ||
+          currentUserProfile?.fullName ||
+          'PakEdu Editorial Team',
+        authorUid: currentUserProfile?.uid || authUserUid || 'super_admin',
+        date: (input.date || '').trim() || existing?.date || nowIso.slice(0, 10),
+        publishedAt: input.published
+          ? existing?.publishedAt || nowIso
+          : existing?.publishedAt || nowIso,
+        featuredImage: sanitizeBlogFeaturedImageUrl(input.featuredImage),
+        tags: validation.normalized.tags,
+        published: Boolean(input.published),
+        seoTitle: (input.seoTitle || '').trim() || validation.normalized.title,
+        seoDescription: (input.seoDescription || '').trim() || validation.normalized.excerpt,
+        readTimeMinutes: validation.normalized.readTimeMinutes,
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+
+      setBlogPosts((prev) => mergeBlogPostsWithSeed([nextPost, ...prev.filter((p) => p.id !== postId)], true));
+
+      if (!demoMode && !isDeviceOffline()) {
+        await performSync('saveBlogPost', () => saveBlogPostToFirestore(nextPost));
+      }
+      return nextPost;
+    },
+    [isSuperAdmin, demoMode, blogPosts, currentUserProfile?.fullName, currentUserProfile?.uid, authUserUid]
+  );
+
+  const deleteBlogPost = useCallback(
+    async (postId: string): Promise<boolean> => {
+      if (!isSuperAdmin && !demoMode) return false;
+      if (!postId) return false;
+      setBlogPosts((prev) => prev.filter((p) => p.id !== postId));
+      if (!demoMode && !isDeviceOffline() && !postId.startsWith('seed_')) {
+        return await performSync('deleteBlogPost', () => deleteBlogPostFromFirestore(postId));
+      }
+      return true;
+    },
+    [isSuperAdmin, demoMode]
+  );
+
   // Sync Schools Directory & Registration Requests on mount / auth state / mode change
   useEffect(() => {
     if (demoMode || isDeviceOffline()) return;
@@ -6832,6 +7731,36 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const teacherClassIds = new Set((filteredClassesForUser || []).map((c) => c?.id).filter(Boolean));
     return students.filter((s) => s && teacherClassIds.has(s.classId));
   }, [students, effectiveRole, isImpersonating, filteredClassesForUser, currentUserProfile?.childStudentId, currentUserProfile?.studentId]);
+
+  const availableChatContacts = useMemo<ChatParticipantProfile[]>(() => {
+    return resolveAvailableChatContacts({
+      role: effectiveRole,
+      isSuperAdmin,
+      isImpersonating,
+      currentUid: chatActorUid,
+      school: activeSchool,
+      classes,
+      teachers,
+      approvedSchoolStaffUsers,
+      students,
+      assignedStudents: filteredStudentsForUser,
+      timetableEntries,
+      demoMode,
+    });
+  }, [
+    effectiveRole,
+    isSuperAdmin,
+    isImpersonating,
+    chatActorUid,
+    activeSchool,
+    classes,
+    teachers,
+    approvedSchoolStaffUsers,
+    students,
+    filteredStudentsForUser,
+    timetableEntries,
+    demoMode,
+  ]);
 
   // Real-time Today's Attendance Analytics
   const todayAttendanceStats = useMemo<TodayAttendanceStats>(() => {
@@ -9687,6 +10616,29 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loadAllSchoolsAuditLogs,
         updateAuditRetentionDays,
         clearOldAuditLogs,
+        chatThreads: visibleChatThreads,
+        activeChatId,
+        setActiveChatId,
+        activeChatMessages,
+        availableChatContacts,
+        unreadChatCount,
+        startOrOpenDirectChat,
+        sendDirectChatMessage,
+        markChatAsRead,
+        supportTickets: visibleSupportTickets,
+        unreadSupportTicketsCount,
+        canAccessSupportTickets,
+        canUpdateSupportTicketStatus,
+        createSupportTicket,
+        replyToSupportTicket,
+        updateSupportTicketStatus,
+        markSupportTicketRead,
+        blogPosts,
+        publishedBlogPosts,
+        loadingBlogPosts,
+        refreshBlogPosts,
+        saveBlogPost,
+        deleteBlogPost,
         feeStructures,
         feePayments,
         feeConcessions,
