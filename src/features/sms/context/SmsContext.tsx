@@ -1193,6 +1193,12 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     'deleteSubscriptionPlan',
     'updateSchoolSubscriptionBySuperAdmin',
     'extendSchoolTrialDays',
+    'approveSchoolPayment',
+    'rejectSchoolPayment',
+    'saveBlogPost',
+    'deleteBlogPost',
+    'replyToSupportTicket',
+    'updateSupportTicketStatus',
     'saveSalaryStructure',
     'deleteSalaryStructure',
     'savePayslip',
@@ -1206,6 +1212,8 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     'deleteSubscriptionPlan',
     'updateSchoolSubscriptionBySuperAdmin',
     'extendSchoolTrialDays',
+    'approveSchoolPayment',
+    'rejectSchoolPayment',
     'processSchoolSubscriptionPayment',
     'saveSchoolSubscription',
     'saveSchoolBillingPayment',
@@ -1221,7 +1229,10 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentUserProfile?.role === 'parent' ||
         userRole === 'student' ||
         userRole === 'parent');
-    if (isImpersonating || (!demoMode && isSuperAdmin) || isReadOnlyPortalAccount) {
+    const isSuperAdminBlocked =
+      isImpersonating ||
+      (!demoMode && isSuperAdmin && !PLATFORM_SYNC_OPERATIONS.has(operation));
+    if (isSuperAdminBlocked || isReadOnlyPortalAccount) {
       setSyncError({
         id: `rbac_readonly_${Date.now()}`,
         message: isReadOnlyPortalAccount

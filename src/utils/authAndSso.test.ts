@@ -5189,8 +5189,12 @@ async function runAllUnitTests() {
     assert.equal(superPanelsSrc.includes('rejectSchoolPayment'), true);
     assert.equal(smsCtxSrc.includes('approveSchoolPayment'), true);
     assert.equal(smsCtxSrc.includes('rejectSchoolPayment'), true);
+    assert.equal(smsCtxSrc.includes("  'approveSchoolPayment'") || smsCtxSrc.includes("'approveSchoolPayment'"), true);
+    assert.equal(smsCtxSrc.includes("!demoMode && isSuperAdmin && !PLATFORM_SYNC_OPERATIONS.has(operation)"), true);
     assert.equal(rulesSrc.includes("'pending_verification'"), true);
     assert.equal(rulesSrc.includes("!(incoming().gateway in ['jazzcash', 'easypaisa'])"), true);
+    assert.equal(rulesSrc.includes('match /subscription/{subId}'), true);
+    assert.equal(rulesSrc.includes('match /payments/{paymentId}'), true);
 
     // 3. Super Admin Blog CMS visibility & navigation
     assert.equal(superDashSrc.includes('flex-wrap items-center gap-2'), true);
