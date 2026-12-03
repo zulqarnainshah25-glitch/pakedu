@@ -653,20 +653,44 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                       .map((p) => (
                         <div
                           key={p.id}
-                          className="px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-[11px] flex items-center gap-2"
+                          className="px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-[11px] flex flex-wrap items-center gap-2"
                         >
                           <span
                             className={`w-2 h-2 rounded-full ${
-                              p.status === 'succeeded' ? 'bg-emerald-600' : 'bg-red-600'
+                              p.status === 'succeeded'
+                                ? 'bg-emerald-600'
+                                : p.status === 'pending_verification' || p.status === 'pending'
+                                ? 'bg-amber-500 animate-pulse'
+                                : 'bg-red-600'
                             }`}
                           />
                           <span className="font-bold text-[#1C1917]">{p.planName}</span>
                           <span className="text-[#57534E]">
                             Rs. {p.amountPkr.toLocaleString()} ({p.gateway.toUpperCase()})
                           </span>
-                          <span className="font-mono text-[10px] text-[#78716C]">
-                            {p.status.toUpperCase()}
+                          <span
+                            className={`font-mono text-[10px] font-bold ${
+                              p.status === 'succeeded'
+                                ? 'text-emerald-700'
+                                : p.status === 'pending_verification' || p.status === 'pending'
+                                ? 'text-amber-700'
+                                : 'text-red-700'
+                            }`}
+                          >
+                            {p.status === 'pending_verification'
+                              ? 'PENDING VERIFICATION'
+                              : p.status.toUpperCase()}
                           </span>
+                          {p.transactionId && (
+                            <span className="font-mono text-[10px] text-[#57534E]">
+                              TID: {p.transactionId}
+                            </span>
+                          )}
+                          {(p.status === 'rejected' || p.status === 'failed') && p.failureReason && (
+                            <span className="text-[10px] text-red-700">
+                              ({p.failureReason})
+                            </span>
+                          )}
                         </div>
                       ))}
                   </div>

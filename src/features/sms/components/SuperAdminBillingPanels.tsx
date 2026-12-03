@@ -15,6 +15,9 @@ import {
   ShieldAlert,
   Sparkles,
   RefreshCw,
+  Clock,
+  Eye,
+  FileImage,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import { PlanDuration, SubscriptionPlan, SubscriptionTier } from '../types';
@@ -614,10 +617,227 @@ export const SuperAdminSubscriptionsPanel: React.FC<{ initialSchoolId?: string |
 };
 
 export const SuperAdminRevenuePanel: React.FC = () => {
-  const { billingRevenueMetrics, extendSchoolTrialDays } = useSms();
+  const {
+    billingRevenueMetrics,
+    extendSchoolTrialDays,
+    approveSchoolPayment,
+    rejectSchoolPayment,
+    loadAllSchoolsBillingData,
+  } = useSms();
+
+  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
+  const [rejectReasonById, setRejectReasonById] = useState<Record<string, string>>({});
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [previewProof, setPreviewProof] = useState<{
+    schoolName: string;
+    tid: string;
+    imageUrl: string;
+    amountPkr: number;
+    gateway: string;
+  } | null>(null);
+
+  const pendingPayments = billingRevenueMetrics.pendingVerificationPayments || [];
 
   return (
     <div className="space-y-6">
+      {/* Pending JazzCash / Easypaisa Manual Payment Verifications */}
+      <div
+        className={`rounded-2xl border p-5 shadow-sm space-y-4 ${
+          pendingPayments.length > 0
+            ? 'bg-amber-50/70 border-amber-300'
+            : 'bg-[#FFFDF9] border-[#E7E0D4]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-sm sm:text-base font-extrabold text-[#1C1917] flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#C2410C]" />
+              Pending JazzCash / Easypaisa Payment Verifications ({pendingPayments.length})
+            </h4>
+            <p className="text-xs text-[#57534E] mt-0.5">
+              Review uploaded payment screenshots and Transaction IDs (TID) before upgrading any
+              school subscription.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadAllSchoolsBillingData()}
+            className="px-3 py-1.5 rounded-xl border border-[#D6CCC2] bg-white hover:bg-[#FAF8F5] text-xs font-bold text-[#3F1014] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Refresh Queue
+          </button>
+        </div>
+
+        {pendingPayments.length === 0 ? (
+          <p className="text-xs text-[#57534E]">
+            No pending JazzCash or Easypaisa verification requests right now.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {pendingPayments.map((p) => {
+              const displayTid = p.transactionId || p.transactionRef;
+              const isBusy = busyPaymentId === p.id;
+              return (
+                <div
+                  key={p.id}
+                  className="rounded-2xl bg-white border border-amber-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase">
+                        Pending Verification
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#F3EFEA] text-[#3F1014] text-[10px] font-extrabold uppercase">
+                        {p.gateway}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-[#7F1D1D]">
+                        TID: {displayTid}
+                      </span>
+                    </div>
+                    <div className="text-sm font-extrabold text-[#1C1917]">
+                      {p.schoolName || p.schoolId} — {p.planName} ({p.billingCycle})
+                    </div>
+                    <div className="text-xs text-[#57534E] flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span>
+                        Amount: <strong className="text-[#1C1917]">Rs. {p.amountPkr.toLocaleString()} PKR</strong>
+                      </span>
+                      {p.walletNumber && <span>Wallet: {p.walletNumber}</span>}
+                      {p.initiatedByName && <span>Submitted by: {p.initiatedByName}</span>}
+                      <span>
+                        Date: {new Date(p.submittedAt || p.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {p.proofScreenshotDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewProof({
+                            schoolName: p.schoolName || p.schoolId,
+                            tid: displayTid,
+                            imageUrl: p.proofScreenshotDataUrl!,
+                            amountPkr: p.amountPkr,
+                            gateway: p.gateway.toUpperCase(),
+                          })
+                        }
+                        className="px-3 py-2 rounded-xl border border-[#D6CCC2] bg-[#FAF8F5] hover:bg-[#F3EFEA] text-xs font-bold text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#7F1D1D]" />
+                        View Screenshot
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        setBusyPaymentId(p.id);
+                        try {
+                          await approveSchoolPayment(p.id);
+                        } finally {
+                          setBusyPaymentId(null);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Approve &amp; Upgrade
+                    </button>
+
+                    {rejectingId === p.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={rejectReasonById[p.id] || ''}
+                          onChange={(e) =>
+                            setRejectReasonById((prev) => ({
+                              ...prev,
+                              [p.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Rejection reason..."
+                          className="px-2.5 py-1.5 rounded-lg border border-red-300 bg-white text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setBusyPaymentId(p.id);
+                            try {
+                              await rejectSchoolPayment(
+                                p.id,
+                                rejectReasonById[p.id] || 'Invalid TID / unreadable payment proof.'
+                              );
+                              setRejectingId(null);
+                            } finally {
+                              setBusyPaymentId(null);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Confirm Reject
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRejectingId(null)}
+                          className="px-2 py-1.5 text-xs text-[#57534E] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setRejectingId(p.id)}
+                        className="px-3 py-2 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        Reject
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Screenshot Preview Lightbox */}
+      {previewProof && (
+        <div className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-[#1C1917]/75 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-2xl bg-[#FFFDF9] border border-[#E7E0D4] shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-[#2C1215] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileImage className="w-4 h-4 text-[#FED7AA]" />
+                <span className="text-sm font-bold">
+                  {previewProof.schoolName} · {previewProof.gateway} · Rs.{' '}
+                  {previewProof.amountPkr.toLocaleString()} (TID: {previewProof.tid})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewProof(null)}
+                className="p-1 rounded hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-[#FAF8F5] flex items-center justify-center max-h-[75vh] overflow-auto">
+              <img
+                src={previewProof.imageUrl}
+                alt={`Payment proof for ${previewProof.schoolName}`}
+                className="max-w-full max-h-[68vh] rounded-xl border border-[#E7E0D4] object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Revenue KPIs */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl bg-[#FFFDF9] border border-[#E7E0D4] p-4 shadow-sm">

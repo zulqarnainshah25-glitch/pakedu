@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
@@ -27,7 +27,11 @@ import {
   Wallet,
 } from 'lucide-react';
 import { SeoHead } from './SeoHead';
-import { MarketingFooter, MarketingHeader } from './MarketingChrome';
+import {
+  MarketingFooter,
+  MarketingHeader,
+  scrollToMarketingAnchor,
+} from './MarketingChrome';
 import { useSms } from '../features/sms/context/SmsContext';
 import {
   DEFAULT_SUBSCRIPTION_PLANS,
@@ -76,6 +80,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 }) => {
   const { subscriptionPlans, publishedBlogPosts } = useSms();
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
+  const location = useLocation();
+
+  useEffect(() => {
+    const hash = location.hash;
+    if (!hash || hash === '#top') return;
+    const id = hash.replace(/^#/, '');
+    const timer = window.setTimeout(() => {
+      scrollToMarketingAnchor(id);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [location.hash, location.pathname]);
 
   const activePlans = useMemo(() => {
     const merged = mergeWithDefaultPlans(

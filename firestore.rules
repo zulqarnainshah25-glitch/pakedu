@@ -423,6 +423,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'schoolId', 'schoolName', 'planId', 'planName', 'tier', 'billingCycle',
           'amountPkr', 'currency', 'gateway', 'status', 'transactionRef',
+          'transactionId', 'proofScreenshotDataUrl', 'proofFileName', 'walletNumber', 'submittedAt',
+          'reviewedByUid', 'reviewedByName', 'reviewedAt', 'reviewNotes',
           'checkoutSessionId', 'customerPhone', 'customerEmail', 'failureReason',
           'initiatedByUid', 'initiatedByName', 'paidAt', 'createdAt', 'updatedAt'
         ]) &&
@@ -434,7 +436,7 @@ service cloud.firestore {
         (data.billingCycle in ['monthly', 'yearly']) &&
         data.amountPkr is number && data.amountPkr >= 0 &&
         (data.gateway in ['safepay', 'jazzcash', 'easypaisa', 'manual_super_admin']) &&
-        (data.status in ['pending', 'succeeded', 'failed', 'refunded']) &&
+        (data.status in ['pending', 'pending_verification', 'succeeded', 'failed', 'rejected', 'refunded']) &&
         data.transactionRef is string && data.transactionRef.size() >= 3 && data.transactionRef.size() <= 160 &&
         data.createdAt is string;
     }
@@ -1379,8 +1381,15 @@ service cloud.firestore {
       match /payments/{paymentId} {
         allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
         allow create, update: if isValidId(paymentId) &&
-          isValidBillingPayment(incoming(), schoolId) &&
-          (isSuperAdmin() || isSchoolAdmin(schoolId));
+          isValidBillingPayment(incoming(), schoolId) && (
+            isSuperAdmin() || (
+              isSchoolAdmin(schoolId) && (
+                // Manual JazzCash/Easypaisa wallet transfers require Super Admin verification before succeeded
+                !(incoming().gateway in ['jazzcash', 'easypaisa']) ||
+                (incoming().status in ['pending', 'pending_verification', 'failed'])
+              )
+            )
+          );
         allow delete: if false;
       }
 

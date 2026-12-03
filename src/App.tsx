@@ -641,6 +641,7 @@ function AppContent() {
     processSchoolSubscriptionPayment,
     ensureFeatureAllowed,
     billingRevenueMetrics,
+    pendingBillingPaymentsCount,
     unreadChatCount,
     unreadSupportTicketsCount,
   } = useSms();
@@ -1054,8 +1055,7 @@ function AppContent() {
       }
 
       const isAtLandingEntry =
-        location.pathname === '/' ||
-        location.pathname === '/home' ||
+        (location.pathname === '/' && !location.hash) ||
         location.pathname === '/login' ||
         location.pathname === '' ||
         location.pathname.endsWith('/index.html');
@@ -1176,6 +1176,7 @@ function AppContent() {
     location.pathname === '/login';
 
   const isStandalonePublicPage =
+    (location.pathname === '/' && Boolean(location.hash)) ||
     location.pathname === '/home' ||
     location.pathname === '/blog' ||
     location.pathname.startsWith('/blog/') ||
@@ -1841,6 +1842,11 @@ function AppContent() {
                       </span>
                     </div>
                   </div>
+                  {pendingBillingPaymentsCount > 0 && (
+                    <span className="shrink-0 ml-auto min-w-[20px] h-5 px-1.5 inline-flex items-center justify-center rounded-full text-[10px] font-mono font-bold bg-amber-400 text-[#1C1917]">
+                      {pendingBillingPaymentsCount}
+                    </span>
+                  )}
                 </Link>
 
                 <Link
@@ -3043,13 +3049,29 @@ function AppContent() {
                   <Link
                     to="/super-admin"
                     onClick={() => setSuperAdminTab('revenue')}
-                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                       isRouteActive('/super-admin') && superAdminTab === 'revenue'
                         ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
                         : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
                     }`}
                   >
-                    Revenue
+                    <span>Revenue</span>
+                    {pendingBillingPaymentsCount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-amber-400 text-[#1C1917]">
+                        {pendingBillingPaymentsCount}
+                      </span>
+                    )}
+                  </Link>
+                  <Link
+                    to="/super-admin"
+                    onClick={() => setSuperAdminTab('blog_cms')}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isRouteActive('/super-admin') && superAdminTab === 'blog_cms'
+                        ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                        : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                    }`}
+                  >
+                    Blog CMS
                   </Link>
                   <Link
                     to="/sms/salary"

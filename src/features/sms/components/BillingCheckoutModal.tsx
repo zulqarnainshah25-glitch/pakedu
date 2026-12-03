@@ -10,6 +10,9 @@ import {
   AlertCircle,
   CheckCircle2,
   XCircle,
+  Upload,
+  Clock,
+  FileImage,
 } from 'lucide-react';
 import { auth } from '../../../firebase';
 import {
@@ -35,9 +38,13 @@ export interface BillingCheckoutModalProps {
     gateway: PaymentGatewayProvider;
     transactionRef: string;
     checkoutSessionId?: string;
-    status: 'succeeded' | 'failed';
+    status: 'succeeded' | 'failed' | 'pending_verification' | 'rejected';
     failureReason?: string;
     customerPhone?: string;
+    transactionId?: string;
+    proofScreenshotDataUrl?: string;
+    proofFileName?: string;
+    walletNumber?: string;
   }) => Promise<void | boolean>;
 }
 
@@ -49,6 +56,59 @@ interface SandboxSessionState {
   amountPkr: number;
   message: string;
   checkoutUrl?: string;
+}
+
+interface ManualProofSessionState {
+  paymentRef: string;
+  gateway: 'jazzcash' | 'easypaisa';
+  amountPkr: number;
+}
+
+const WALLET_RECEIVING_ACCOUNTS: Record<
+  'jazzcash' | 'easypaisa',
+  { title: string; accountNumber: string; accountTitle: string }
+> = {
+  jazzcash: {
+    title: 'JazzCash Business Account',
+    accountNumber: '0300-8204115',
+    accountTitle: 'PakEdu Portal Technologies',
+  },
+  easypaisa: {
+    title: 'Easypaisa Merchant Wallet',
+    accountNumber: '0345-8204115',
+    accountTitle: 'PakEdu Portal Technologies',
+  },
+};
+
+function compressProofImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read uploaded screenshot file.'));
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => resolve(result.slice(0, 600_000));
+      img.onload = () => {
+        const maxDim = 960;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(result);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.72);
+        resolve(compressed);
+      };
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
@@ -78,9 +138,26 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sandboxSession, setSandboxSession] = useState<SandboxSessionState | null>(null);
 
+  // Manual verification state for JazzCash / Easypaisa
+  const [manualProofStep, setManualProofStep] = useState<ManualProofSessionState | null>(null);
+  const [transactionId, setTransactionId] = useState('');
+  const [proofScreenshotDataUrl, setProofScreenshotDataUrl] = useState('');
+  const [proofFileName, setProofFileName] = useState('');
+  const [submittedPendingNotice, setSubmittedPendingNotice] = useState<{
+    gateway: string;
+    amountPkr: number;
+    tid: string;
+    planName: string;
+  } | null>(null);
+
   useEffect(() => {
     if (!isOpen) {
       setSandboxSession(null);
+      setManualProofStep(null);
+      setSubmittedPendingNotice(null);
+      setTransactionId('');
+      setProofScreenshotDataUrl('');
+      setProofFileName('');
       setErrorMsg(null);
       setIsProcessing(false);
       return;
@@ -91,7 +168,7 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
       paidPlans[0];
     if (targetPlan) {
       setSelectedPlanId(targetPlan.id);
-      if (targetPlan.duration === 'yearly') setBillingCycle('yearly');
+      setBillingCycle(targetPlan.duration === 'yearly' ? 'yearly' : 'monthly');
     }
   }, [isOpen, initialPlanId, paidPlans]);
 
@@ -100,27 +177,90 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
   const selectedPlan = paidPlans.find((p) => p.id === selectedPlanId) || paidPlans[0];
   const payableAmount = selectedPlan ? getPlanPriceForCycle(selectedPlan, billingCycle) : 0;
 
-  const submitHostedPostForm = (actionUrl: string, fields: Record<string, string>) => {
-    const form = document.createElement('form');
-    form.method = 'POST';
-    form.action = actionUrl;
-    Object.entries(fields).forEach(([key, value]) => {
-      const input = document.createElement('input');
-      input.type = 'hidden';
-      input.name = key;
-      input.value = value;
-      form.appendChild(input);
-    });
-    document.body.appendChild(form);
-    form.submit();
+  const handleProofFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Please upload a PNG, JPG, or WebP screenshot image.');
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      setErrorMsg('Screenshot file is too large (max 6 MB).');
+      return;
+    }
+    setErrorMsg(null);
+    try {
+      const compressed = await compressProofImageToDataUrl(file);
+      setProofScreenshotDataUrl(compressed);
+      setProofFileName(file.name);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to process uploaded screenshot.');
+    }
+  };
+
+  const handleSubmitManualProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPlan || !manualProofStep) return;
+    setErrorMsg(null);
+
+    const cleanTid = transactionId.trim();
+    if (cleanTid.length < 4 && !proofScreenshotDataUrl) {
+      setErrorMsg(
+        'Please enter your Transaction ID (TID) or upload a payment screenshot for Super Admin verification.'
+      );
+      return;
+    }
+
+    setIsProcessing(true);
+    try {
+      const finalRef = cleanTid || manualProofStep.paymentRef;
+      const saved = await onPaymentCompleted({
+        plan: selectedPlan,
+        billingCycle,
+        gateway: manualProofStep.gateway,
+        transactionRef: finalRef,
+        transactionId: cleanTid || undefined,
+        proofScreenshotDataUrl: proofScreenshotDataUrl || undefined,
+        proofFileName: proofFileName || undefined,
+        walletNumber: customerPhone.trim() || undefined,
+        customerPhone: customerPhone.trim() || undefined,
+        status: 'pending_verification',
+      });
+
+      if (saved === false) {
+        setErrorMsg('Unable to record pending payment verification. Please retry.');
+        return;
+      }
+
+      setSubmittedPendingNotice({
+        gateway: manualProofStep.gateway.toUpperCase(),
+        amountPkr: manualProofStep.amountPkr,
+        tid: finalRef,
+        planName: selectedPlan.name,
+      });
+      setManualProofStep(null);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to submit payment verification proof.');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleInitiateCheckout = async () => {
     if (!selectedPlan) return;
     setErrorMsg(null);
 
-    if ((gateway === 'jazzcash' || gateway === 'easypaisa') && customerPhone.trim().length > 0 && customerPhone.trim().length < 10) {
-      setErrorMsg('Please enter a valid 11-digit mobile wallet number (e.g. 03001234567).');
+    if (gateway === 'jazzcash' || gateway === 'easypaisa') {
+      if (customerPhone.trim().length > 0 && customerPhone.trim().replace(/\D/g, '').length < 10) {
+        setErrorMsg('Please enter a valid 11-digit mobile wallet number (e.g. 03001234567).');
+        return;
+      }
+      // Show Manual Transaction ID (TID) + Screenshot Verification form instead of auto-upgrading!
+      setManualProofStep({
+        paymentRef: `${gateway.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`,
+        gateway,
+        amountPkr: payableAmount,
+      });
       return;
     }
 
@@ -174,15 +314,6 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
 
       if (data.mode === 'safepay_live' && data.checkoutUrl) {
         window.location.assign(data.checkoutUrl);
-        return;
-      }
-
-      if (
-        (data.mode === 'jazzcash_live' || data.mode === 'easypaisa_live') &&
-        data.formActionUrl &&
-        data.formFields
-      ) {
-        submitHostedPostForm(data.formActionUrl, data.formFields);
         return;
       }
 
@@ -278,7 +409,7 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
               <Crown className="w-5 h-5 text-[#FED7AA]" />
             </div>
             <div>
-              <h2 className="text-lg font-bold">Upgrade & Renew School Subscription</h2>
+              <h2 className="text-lg font-bold">Upgrade &amp; Renew School Subscription</h2>
               <p className="text-xs text-white/80">
                 {schoolName} • Current: {currentSubscription?.planName || 'Free Trial'}
               </p>
@@ -302,7 +433,168 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
             </div>
           )}
 
-          {sandboxSession ? (
+          {submittedPendingNotice ? (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-6 space-y-4 text-center">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-[#C2410C] flex items-center justify-center mx-auto">
+                <Clock className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <span className="inline-block px-3 py-1 rounded-full bg-amber-200/80 text-amber-950 text-[11px] font-extrabold uppercase tracking-wider">
+                  Pending Verification
+                </span>
+                <h3 className="text-lg font-extrabold text-[#1C1917] pt-1">
+                  Payment Proof Submitted for Super Admin Review
+                </h3>
+                <p className="text-xs sm:text-sm text-[#57534E] max-w-lg mx-auto leading-relaxed">
+                  Your <strong>{submittedPendingNotice.gateway}</strong> transfer of{' '}
+                  <strong>Rs. {submittedPendingNotice.amountPkr.toLocaleString()} PKR</strong> (Ref/TID:{' '}
+                  <code className="font-mono font-bold text-[#3F1014]">
+                    {submittedPendingNotice.tid}
+                  </code>
+                  ) has been logged for <strong>{submittedPendingNotice.planName}</strong>. Super
+                  Admin has been notified and your school plan will upgrade as soon as verification
+                  is approved.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-6 py-2.5 rounded-xl bg-[#3F1014] hover:bg-[#58181D] text-white text-xs font-bold cursor-pointer"
+              >
+                Done — Return to Dashboard
+              </button>
+            </div>
+          ) : manualProofStep && selectedPlan ? (
+            <form
+              onSubmit={handleSubmitManualProof}
+              className="rounded-2xl bg-[#F3EFEA] border border-[#E7E0D4] p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#D6CCC2] pb-3">
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-[#C2410C] border border-amber-300">
+                    {manualProofStep.gateway.toUpperCase()} Verification Required
+                  </span>
+                  <h3 className="text-base font-extrabold text-[#1C1917] mt-2">
+                    Send Rs. {manualProofStep.amountPkr.toLocaleString()} PKR &amp; Submit Proof
+                  </h3>
+                  <p className="text-xs text-[#57534E] mt-0.5">
+                    Plan: <strong>{selectedPlan.name}</strong> ({billingCycle})
+                  </p>
+                </div>
+                <div className="text-left sm:text-right bg-white border border-[#E7E0D4] rounded-xl px-3.5 py-2.5 text-xs">
+                  <div className="font-bold text-[#3F1014]">
+                    {WALLET_RECEIVING_ACCOUNTS[manualProofStep.gateway].title}
+                  </div>
+                  <div className="font-mono font-extrabold text-[#1C1917] text-sm mt-0.5">
+                    {WALLET_RECEIVING_ACCOUNTS[manualProofStep.gateway].accountNumber}
+                  </div>
+                  <div className="text-[11px] text-[#57534E]">
+                    {WALLET_RECEIVING_ACCOUNTS[manualProofStep.gateway].accountTitle}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#1C1917] mb-1">
+                    Transaction ID (TID / Trx Ref) *
+                  </label>
+                  <input
+                    type="text"
+                    value={transactionId}
+                    onChange={(e) => setTransactionId(e.target.value)}
+                    placeholder="e.g. TID-9482018472"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#D6CCC2] bg-white text-sm font-mono text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#7F1D1D]/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#1C1917] mb-1">
+                    Sender Wallet Mobile Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="0300-1234567"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#D6CCC2] bg-white text-sm text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#7F1D1D]/20"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-[#1C1917]">
+                  Upload Payment Receipt Screenshot (JPG / PNG)
+                </label>
+                <div className="rounded-xl border-2 border-dashed border-[#D6CCC2] bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#FEF2F2] text-[#7F1D1D] flex items-center justify-center shrink-0">
+                      <FileImage className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#1C1917] truncate">
+                        {proofFileName || 'No screenshot selected yet'}
+                      </div>
+                      <div className="text-[11px] text-[#57534E]">
+                        Attach transaction confirmation image (auto-compressed for fast upload)
+                      </div>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#3F1014] hover:bg-[#58181D] text-white text-xs font-bold cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{proofScreenshotDataUrl ? 'Replace Image' : 'Choose Screenshot'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleProofFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {proofScreenshotDataUrl && (
+                  <div className="relative rounded-xl border border-[#D6CCC2] bg-white p-2 inline-block">
+                    <img
+                      src={proofScreenshotDataUrl}
+                      alt="Uploaded payment proof"
+                      className="max-h-44 rounded-lg object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProofScreenshotDataUrl('');
+                        setProofFileName('');
+                      }}
+                      className="mt-1 text-[11px] font-bold text-red-700 hover:underline block"
+                    >
+                      Remove screenshot
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#D6CCC2]">
+                <button
+                  type="button"
+                  onClick={() => setManualProofStep(null)}
+                  className="px-4 py-2 rounded-xl border border-[#D6CCC2] bg-white text-xs font-bold text-[#57534E] hover:bg-[#FAF8F5] cursor-pointer"
+                >
+                  ← Change Method
+                </button>
+                <button
+                  type="submit"
+                  disabled={isProcessing}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#3F1014] to-[#7F1D1D] text-white text-xs sm:text-sm font-bold shadow-md hover:opacity-95 disabled:opacity-60 inline-flex items-center gap-2 cursor-pointer"
+                >
+                  {isProcessing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-[#FED7AA]" />
+                  )}
+                  Submit Payment Proof for Verification
+                </button>
+              </div>
+            </form>
+          ) : sandboxSession ? (
             <div className="rounded-2xl bg-[#F3EFEA] border border-[#E7E0D4] p-5 space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
@@ -335,7 +627,7 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
                   ) : (
                     <CheckCircle2 className="w-4 h-4" />
                   )}
-                  Confirm & Activate Plan
+                  Confirm &amp; Activate Plan
                 </button>
                 <button
                   type="button"
@@ -460,7 +752,7 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
                             ) : (
                               <X className="w-3.5 h-3.5 text-[#A8A29E] shrink-0" />
                             )}
-                            <span>SMS & Broadcast Alerts</span>
+                            <span>SMS &amp; Broadcast Alerts</span>
                           </li>
                         </ul>
                       </div>
@@ -485,13 +777,13 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
                     {
                       id: 'jazzcash' as const,
                       label: 'JazzCash',
-                      sub: 'Mobile Wallet & MPIN',
+                      sub: 'Wallet Transfer + TID / Screenshot',
                       icon: Smartphone,
                     },
                     {
                       id: 'easypaisa' as const,
                       label: 'Easypaisa',
-                      sub: 'Mobile Account / Shop',
+                      sub: 'Mobile Account + TID / Screenshot',
                       icon: Smartphone,
                     },
                   ].map((item) => {
@@ -525,8 +817,8 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
                 </div>
 
                 {(gateway === 'jazzcash' || gateway === 'easypaisa') && (
-                  <div className="rounded-xl bg-[#F3EFEA] border border-[#E7E0D4] p-3.5">
-                    <label className="block text-xs font-semibold text-[#57534E] mb-1.5">
+                  <div className="rounded-xl bg-[#F3EFEA] border border-[#E7E0D4] p-3.5 space-y-2">
+                    <label className="block text-xs font-semibold text-[#57534E]">
                       {gateway === 'jazzcash' ? 'JazzCash' : 'Easypaisa'} Wallet Mobile Number
                     </label>
                     <input
@@ -536,6 +828,10 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
                       placeholder="0300-1234567"
                       className="w-full sm:max-w-xs px-3 py-2 rounded-lg border border-[#D6CCC2] bg-white text-sm text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#7F1D1D]/20"
                     />
+                    <p className="text-[11px] text-[#57534E]">
+                      Click <strong>Pay Now</strong> next to enter your Transaction ID (TID) or
+                      upload your transfer screenshot for Super Admin verification.
+                    </p>
                   </div>
                 )}
               </div>
@@ -544,7 +840,11 @@ export const BillingCheckoutModal: React.FC<BillingCheckoutModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-[#E7E0D4]">
                 <div className="flex items-center gap-2 text-xs text-[#57534E]">
                   <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                  <span>Encrypted server-verified checkout & instant plan activation</span>
+                  <span>
+                    {gateway === 'safepay'
+                      ? 'Encrypted server-verified checkout & instant plan activation'
+                      : 'Verified by Super Admin before activating subscription tier'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-3">
                   <button

@@ -5101,6 +5101,122 @@ async function runAllUnitTests() {
     console.log('✅ PASS: SEO, Marketing Landing Page, Blog CMS, Dynamic Meta, Sitemap & Robots.txt Tests');
   }
 
+  // Test 43: Critical Fixes (JazzCash/Easypaisa Proof Verification, Enterprise Rs. 15,000/mo, Blog CMS Visibility & Footer Links)
+  console.log('\n[Test 43] Testing JazzCash/Easypaisa Proof Verification, Enterprise Plan Pricing, Blog CMS & Footer Links...');
+  {
+    const {
+      DEFAULT_SUBSCRIPTION_PLANS,
+      getPlanPriceForCycle,
+      mergeWithDefaultPlans,
+      computeBillingRevenueMetrics,
+    } = await import('../features/sms/utils/billingHelpers');
+
+    // 1. Enterprise plan must be Rs. 15,000/mo on monthly cycle & Rs. 150,000/yr on yearly cycle
+    const enterpriseDefault = DEFAULT_SUBSCRIPTION_PLANS.find((p) => p.id === 'enterprise')!;
+    assert.equal(enterpriseDefault.pricePkr, 15000);
+    assert.equal(enterpriseDefault.duration, 'monthly');
+    assert.equal(getPlanPriceForCycle(enterpriseDefault, 'monthly'), 15000);
+    assert.equal(getPlanPriceForCycle(enterpriseDefault, 'yearly'), 150000);
+
+    // Legacy cached Firestore enterprise doc with duration:'yearly' must normalize back to monthly Rs. 15,000/mo
+    const normalizedFromLegacy = mergeWithDefaultPlans([
+      {
+        ...enterpriseDefault,
+        duration: 'yearly',
+        durationDays: 365,
+        pricePkr: 15000,
+        yearlyPricePkr: 150000,
+      },
+    ]);
+    const mergedEnt = normalizedFromLegacy.find((p) => p.id === 'enterprise')!;
+    assert.equal(mergedEnt.duration, 'monthly');
+    assert.equal(getPlanPriceForCycle(mergedEnt, 'monthly'), 15000);
+    assert.equal(getPlanPriceForCycle(mergedEnt, 'yearly'), 150000);
+
+    // 2. Pending JazzCash / Easypaisa payments appear in pendingVerificationPayments without counting as revenue
+    const metricsWithPending = computeBillingRevenueMetrics({
+      schools: [],
+      subscriptionsBySchool: {},
+      payments: [
+        {
+          id: 'pay_jc_pending',
+          schoolId: 'sch_1',
+          schoolName: 'Model School',
+          planId: 'enterprise',
+          planName: 'Enterprise',
+          tier: 'enterprise',
+          billingCycle: 'monthly',
+          amountPkr: 15000,
+          currency: 'PKR',
+          gateway: 'jazzcash',
+          status: 'pending_verification',
+          transactionRef: 'TID-99887766',
+          transactionId: 'TID-99887766',
+          submittedAt: '2026-12-03T10:00:00.000Z',
+          createdAt: '2026-12-03T10:00:00.000Z',
+        },
+      ],
+    });
+    assert.equal(metricsWithPending.pendingVerificationPayments.length, 1);
+    assert.equal(metricsWithPending.totalRevenuePkr, 0);
+
+    const root = process.cwd();
+    const checkoutSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/BillingCheckoutModal.tsx'),
+      'utf-8'
+    );
+    const superPanelsSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SuperAdminBillingPanels.tsx'),
+      'utf-8'
+    );
+    const superDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SuperAdminDashboard.tsx'),
+      'utf-8'
+    );
+    const smsCtxSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/context/SmsContext.tsx'),
+      'utf-8'
+    );
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const chromeSrc = fs.readFileSync(path.resolve(root, 'src/components/MarketingChrome.tsx'), 'utf-8');
+    const landingSrc = fs.readFileSync(path.resolve(root, 'src/components/LandingPage.tsx'), 'utf-8');
+
+    assert.equal(checkoutSrc.includes("status: 'pending_verification'"), true);
+    assert.equal(checkoutSrc.includes('Transaction ID (TID'), true);
+    assert.equal(checkoutSrc.includes('Upload Payment Receipt Screenshot'), true);
+    assert.equal(superPanelsSrc.includes('Approve &amp; Upgrade'), true);
+    assert.equal(superPanelsSrc.includes('View Screenshot'), true);
+    assert.equal(superPanelsSrc.includes('rejectSchoolPayment'), true);
+    assert.equal(smsCtxSrc.includes('approveSchoolPayment'), true);
+    assert.equal(smsCtxSrc.includes('rejectSchoolPayment'), true);
+    assert.equal(rulesSrc.includes("'pending_verification'"), true);
+    assert.equal(rulesSrc.includes("!(incoming().gateway in ['jazzcash', 'easypaisa'])"), true);
+
+    // 3. Super Admin Blog CMS visibility & navigation
+    assert.equal(superDashSrc.includes('flex-wrap items-center gap-2'), true);
+    assert.equal(superDashSrc.includes("setActiveTab('blog_cms')"), true);
+    assert.equal(superDashSrc.includes('<span>Blog CMS</span>'), true);
+
+    // 4. Footer links & smooth hash scrolling
+    for (const expectedLink of [
+      '/about',
+      '/contact',
+      '/privacy-policy',
+      '/terms-of-service',
+      '/blog',
+      '/#sms-features',
+      '/#ai-studio',
+      '/#teacher-tools',
+      '/#pricing',
+    ]) {
+      assert.equal(chromeSrc.includes(expectedLink), true, `Missing footer link ${expectedLink}`);
+    }
+    assert.equal(chromeSrc.includes('scrollToMarketingAnchor'), true);
+    assert.equal(landingSrc.includes('scrollToMarketingAnchor'), true);
+
+    console.log('✅ PASS: JazzCash/Easypaisa Proof Verification, Enterprise Plan Rs. 15,000/mo, Blog CMS & Footer Links Tests');
+  }
+
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');
 }
 

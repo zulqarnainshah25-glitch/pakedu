@@ -786,11 +786,18 @@ interface SmsContextType {
     gateway: PaymentGatewayProvider;
     transactionRef: string;
     checkoutSessionId?: string;
-    status: 'succeeded' | 'failed';
+    status: 'succeeded' | 'failed' | 'pending_verification' | 'rejected';
     failureReason?: string;
     customerPhone?: string;
     schoolIdOverride?: string;
+    transactionId?: string;
+    proofScreenshotDataUrl?: string;
+    proofFileName?: string;
+    walletNumber?: string;
   }) => Promise<boolean>;
+  pendingBillingPaymentsCount: number;
+  approveSchoolPayment: (paymentId: string, reviewNotes?: string) => Promise<boolean>;
+  rejectSchoolPayment: (paymentId: string, reason: string) => Promise<boolean>;
   loadAllSchoolsBillingData: () => Promise<void>;
 
   // Phase A - Feature 2: SMS / WhatsApp Notification System
@@ -3475,22 +3482,30 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       gateway: PaymentGatewayProvider;
       transactionRef: string;
       checkoutSessionId?: string;
-      status: 'succeeded' | 'failed';
+      status: 'succeeded' | 'failed' | 'pending_verification' | 'rejected';
       failureReason?: string;
       customerPhone?: string;
       schoolIdOverride?: string;
+      transactionId?: string;
+      proofScreenshotDataUrl?: string;
+      proofFileName?: string;
+      walletNumber?: string;
     }): Promise<boolean> => {
       const targetSchoolId = params.schoolIdOverride || activeSchool.id;
       if (!targetSchoolId) return false;
       const targetSchool = registeredSchools.find((s) => s.id === targetSchoolId);
+      const targetSchoolName = targetSchool?.name || activeSchool.name || targetSchoolId;
       const nowIso = new Date().toISOString();
       const paymentId = `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const amountPkr = getPlanPriceForCycle(params.plan, params.billingCycle);
+      const actorUid = currentUserProfile?.uid || authUserUid || '';
+      const actorName =
+        currentUserProfile?.fullName || activeSchool.primaryAdminName || 'School Admin';
 
       const paymentRecord: BillingPaymentRecord = {
         id: paymentId,
         schoolId: targetSchoolId,
-        schoolName: targetSchool?.name || activeSchool.name || targetSchoolId,
+        schoolName: targetSchoolName,
         planId: params.plan.id,
         planName: params.plan.name,
         tier: params.plan.tier,
@@ -3501,11 +3516,16 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: params.status,
         transactionRef: params.transactionRef,
         checkoutSessionId: params.checkoutSessionId,
-        customerPhone: params.customerPhone,
+        transactionId: params.transactionId,
+        proofScreenshotDataUrl: params.proofScreenshotDataUrl,
+        proofFileName: params.proofFileName,
+        walletNumber: params.walletNumber || params.customerPhone,
+        submittedAt: params.status === 'pending_verification' ? nowIso : undefined,
+        customerPhone: params.customerPhone || params.walletNumber,
         customerEmail: currentUserProfile?.email,
         failureReason: params.failureReason,
-        initiatedByUid: currentUserProfile?.uid || authUserUid || undefined,
-        initiatedByName: currentUserProfile?.fullName || undefined,
+        initiatedByUid: actorUid || undefined,
+        initiatedByName: actorName,
         paidAt: params.status === 'succeeded' ? nowIso : undefined,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -3520,8 +3540,8 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           plan: params.plan,
           billingCycle: params.billingCycle,
           paymentId,
-          actorUid: currentUserProfile?.uid || authUserUid || undefined,
-          actorName: currentUserProfile?.fullName || undefined,
+          actorUid: actorUid || undefined,
+          actorName,
         });
         setSchoolSubscriptionsBySchool((prev) => ({
           ...prev,
@@ -3529,13 +3549,74 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
         appendAuditLog({
           schoolId: targetSchoolId,
-          schoolName: targetSchool?.name || activeSchool.name,
+          schoolName: targetSchoolName,
           action: 'subscription_changed',
           description: `Subscription renewed/activated: ${params.plan.name} (${params.billingCycle}) — PKR ${amountPkr.toLocaleString()} via ${params.gateway}`,
           targetId: paymentId,
           targetType: 'subscription',
-          metadata: { planId: params.plan.id, amountPkr, gateway: params.gateway, transactionRef: params.transactionRef },
+          metadata: {
+            planId: params.plan.id,
+            amountPkr,
+            gateway: params.gateway,
+            transactionRef: params.transactionRef,
+          },
         });
+      } else if (params.status === 'pending_verification') {
+        appendAuditLog({
+          schoolId: targetSchoolId,
+          schoolName: targetSchoolName,
+          action: 'subscription_changed',
+          description: `Submitted ${params.gateway.toUpperCase()} payment verification for ${params.plan.name} (PKR ${amountPkr.toLocaleString()}, TID: ${params.transactionId || params.transactionRef})`,
+          targetId: paymentId,
+          targetType: 'subscription',
+          metadata: {
+            planId: params.plan.id,
+            amountPkr,
+            gateway: params.gateway,
+            transactionId: params.transactionId || params.transactionRef,
+            status: 'pending_verification',
+          },
+        });
+      }
+
+      // Create real-time Support/Billing Alert for Super Admin when JazzCash/Easypaisa proof is submitted
+      let billingTicket: SupportTicket | null = null;
+      if (
+        params.status === 'pending_verification' &&
+        actorUid &&
+        (effectiveRole === 'admin' || effectiveRole === 'principal')
+      ) {
+        billingTicket = {
+          id: `tkt_pay_${paymentId}`,
+          ticketNumber: buildSupportTicketNumber(),
+          schoolId: targetSchoolId,
+          schoolName: targetSchoolName,
+          semisCode: targetSchool?.semisCode || activeSchool.semisCode,
+          subject: `Payment Verification Required: ${targetSchoolName} (${params.gateway.toUpperCase()} — Rs. ${amountPkr.toLocaleString()})`,
+          description: [
+            `A school submitted a manual ${params.gateway.toUpperCase()} subscription payment for verification.`,
+            `• Plan: ${params.plan.name} (${params.billingCycle})`,
+            `• Amount: Rs. ${amountPkr.toLocaleString()} PKR`,
+            `• Transaction ID (TID): ${params.transactionId || params.transactionRef}`,
+            `• Wallet Number: ${params.walletNumber || params.customerPhone || 'Not provided'}`,
+            `• Screenshot Uploaded: ${params.proofScreenshotDataUrl ? 'Yes (view in Revenue -> Pending Verifications)' : 'No'}`,
+            `• Payment ID: ${paymentId}`,
+            `Open Super Admin -> Revenue & Billing to Approve or Reject this payment.`,
+          ].join('\n'),
+          category: 'billing',
+          priority: 'high',
+          status: 'open',
+          createdByUid: actorUid,
+          createdByName: actorName,
+          createdByEmail: currentUserProfile?.email || activeSchool.primaryAdminEmail,
+          createdByRole: effectiveRole === 'principal' ? 'principal' : 'admin',
+          replies: [],
+          unreadBySuperAdmin: true,
+          unreadBySchoolAdmin: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        setSupportTickets((prev) => [billingTicket!, ...prev]);
       }
 
       if (!demoMode) {
@@ -3544,22 +3625,35 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (nextSub) {
             await saveSchoolSubscriptionToFirestore(nextSub);
           }
+          if (billingTicket && !isDeviceOffline()) {
+            await saveSupportTicketToFirestore(billingTicket).catch(() => {});
+          }
         });
         return saved;
       }
 
-      return params.status === 'succeeded';
+      return params.status === 'succeeded' || params.status === 'pending_verification';
     },
     [
       activeSchool.id,
       activeSchool.name,
+      activeSchool.semisCode,
+      activeSchool.primaryAdminName,
+      activeSchool.primaryAdminEmail,
       registeredSchools,
       currentUserProfile?.email,
       currentUserProfile?.uid,
       currentUserProfile?.fullName,
+      effectiveRole,
       authUserUid,
       demoMode,
+      appendAuditLog,
     ]
+  );
+
+  const pendingBillingPaymentsCount = useMemo(
+    () => billingPayments.filter((p) => p.status === 'pending_verification').length,
+    [billingPayments]
   );
 
   // =========================================================================
@@ -4834,6 +4928,212 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     },
     [supportTickets, isSuperAdmin, demoMode]
+  );
+
+  const approveSchoolPayment = useCallback(
+    async (paymentId: string, reviewNotes?: string): Promise<boolean> => {
+      if (!isSuperAdmin && !demoMode) return false;
+      const target = billingPayments.find((p) => p.id === paymentId);
+      if (!target) return false;
+
+      const plan =
+        subscriptionPlans.find((p) => p.id === target.planId) ||
+        subscriptionPlans.find((p) => p.tier === target.tier) ||
+        subscriptionPlans[0];
+      if (!plan) return false;
+
+      const nowIso = new Date().toISOString();
+      const reviewerUid = currentUserProfile?.uid || authUserUid || 'super_admin';
+      const reviewerName = currentUserProfile?.fullName || 'Portal Super Admin';
+
+      const updatedPayment: BillingPaymentRecord = {
+        ...target,
+        status: 'succeeded',
+        paidAt: nowIso,
+        reviewedByUid: reviewerUid,
+        reviewedByName: reviewerName,
+        reviewedAt: nowIso,
+        reviewNotes: (reviewNotes || '').trim() || 'Verified and approved by Super Admin',
+        updatedAt: nowIso,
+      };
+
+      const nextSub = buildUpdatedSubscription({
+        schoolId: target.schoolId,
+        plan,
+        billingCycle: target.billingCycle,
+        paymentId: target.id,
+        actorUid: reviewerUid,
+        actorName: reviewerName,
+      });
+
+      setBillingPayments((prev) =>
+        prev.map((p) => (p.id === target.id ? updatedPayment : p))
+      );
+      setSchoolSubscriptionsBySchool((prev) => ({
+        ...prev,
+        [target.schoolId]: nextSub,
+      }));
+
+      appendAuditLog({
+        schoolId: target.schoolId,
+        schoolName: target.schoolName,
+        action: 'subscription_changed',
+        description: `Approved ${target.gateway.toUpperCase()} payment (${target.transactionId || target.transactionRef}) — upgraded ${target.schoolName || target.schoolId} to ${plan.name} (${target.billingCycle})`,
+        targetId: target.id,
+        targetType: 'subscription',
+        metadata: {
+          planId: plan.id,
+          amountPkr: target.amountPkr,
+          gateway: target.gateway,
+          transactionId: target.transactionId || target.transactionRef,
+          reviewedByName: reviewerName,
+        },
+      });
+
+      const matchingTicket = supportTickets.find(
+        (t) => t.id === `tkt_pay_${target.id}` || t.description?.includes(target.id)
+      );
+      let resolvedTicket: SupportTicket | null = null;
+      if (matchingTicket && matchingTicket.status !== 'resolved') {
+        resolvedTicket = {
+          ...matchingTicket,
+          status: 'resolved',
+          unreadBySuperAdmin: false,
+          unreadBySchoolAdmin: true,
+          lastReplyAt: nowIso,
+          updatedAt: nowIso,
+          replies: [
+            ...(matchingTicket.replies || []),
+            {
+              id: `rep_ok_${Date.now().toString(36)}`,
+              senderUid: reviewerUid,
+              senderName: reviewerName,
+              senderRole: 'super-admin',
+              message: `Payment verified and approved. Subscription upgraded to ${plan.name} (${target.billingCycle}).`,
+              createdAt: nowIso,
+            },
+          ],
+        };
+        setSupportTickets((prev) =>
+          prev.map((t) => (t.id === resolvedTicket!.id ? resolvedTicket! : t))
+        );
+      }
+
+      if (!demoMode) {
+        return await performSync('approveSchoolPayment', async () => {
+          await saveSchoolBillingPaymentToFirestore(updatedPayment);
+          await saveSchoolSubscriptionToFirestore(nextSub);
+          if (resolvedTicket && !isDeviceOffline()) {
+            await saveSupportTicketToFirestore(resolvedTicket).catch(() => {});
+          }
+        });
+      }
+      return true;
+    },
+    [
+      isSuperAdmin,
+      demoMode,
+      billingPayments,
+      subscriptionPlans,
+      currentUserProfile?.uid,
+      currentUserProfile?.fullName,
+      authUserUid,
+      supportTickets,
+      appendAuditLog,
+    ]
+  );
+
+  const rejectSchoolPayment = useCallback(
+    async (paymentId: string, reason: string): Promise<boolean> => {
+      if (!isSuperAdmin && !demoMode) return false;
+      const target = billingPayments.find((p) => p.id === paymentId);
+      if (!target) return false;
+
+      const cleanReason =
+        (reason || '').trim() || 'Transaction ID / payment proof could not be verified.';
+      const nowIso = new Date().toISOString();
+      const reviewerUid = currentUserProfile?.uid || authUserUid || 'super_admin';
+      const reviewerName = currentUserProfile?.fullName || 'Portal Super Admin';
+
+      const updatedPayment: BillingPaymentRecord = {
+        ...target,
+        status: 'rejected',
+        failureReason: cleanReason,
+        reviewedByUid: reviewerUid,
+        reviewedByName: reviewerName,
+        reviewedAt: nowIso,
+        reviewNotes: cleanReason,
+        updatedAt: nowIso,
+      };
+
+      setBillingPayments((prev) =>
+        prev.map((p) => (p.id === target.id ? updatedPayment : p))
+      );
+
+      appendAuditLog({
+        schoolId: target.schoolId,
+        schoolName: target.schoolName,
+        action: 'subscription_changed',
+        description: `Rejected ${target.gateway.toUpperCase()} payment (${target.transactionId || target.transactionRef}): ${cleanReason}`,
+        targetId: target.id,
+        targetType: 'subscription',
+        metadata: {
+          planId: target.planId,
+          amountPkr: target.amountPkr,
+          gateway: target.gateway,
+          reason: cleanReason,
+        },
+      });
+
+      const matchingTicket = supportTickets.find(
+        (t) => t.id === `tkt_pay_${target.id}` || t.description?.includes(target.id)
+      );
+      let updatedTicket: SupportTicket | null = null;
+      if (matchingTicket) {
+        updatedTicket = {
+          ...matchingTicket,
+          status: 'closed',
+          unreadBySuperAdmin: false,
+          unreadBySchoolAdmin: true,
+          lastReplyAt: nowIso,
+          updatedAt: nowIso,
+          replies: [
+            ...(matchingTicket.replies || []),
+            {
+              id: `rep_rej_${Date.now().toString(36)}`,
+              senderUid: reviewerUid,
+              senderName: reviewerName,
+              senderRole: 'super-admin',
+              message: `Payment rejected: ${cleanReason}. Subscription was NOT changed; please re-submit valid proof or pay via Safepay.`,
+              createdAt: nowIso,
+            },
+          ],
+        };
+        setSupportTickets((prev) =>
+          prev.map((t) => (t.id === updatedTicket!.id ? updatedTicket! : t))
+        );
+      }
+
+      if (!demoMode) {
+        return await performSync('rejectSchoolPayment', async () => {
+          await saveSchoolBillingPaymentToFirestore(updatedPayment);
+          if (updatedTicket && !isDeviceOffline()) {
+            await saveSupportTicketToFirestore(updatedTicket).catch(() => {});
+          }
+        });
+      }
+      return true;
+    },
+    [
+      isSuperAdmin,
+      demoMode,
+      billingPayments,
+      currentUserProfile?.uid,
+      currentUserProfile?.fullName,
+      authUserUid,
+      supportTickets,
+      appendAuditLog,
+    ]
   );
 
   // =========================================================================
@@ -10733,6 +11033,9 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateSchoolSubscriptionBySuperAdmin,
         extendSchoolTrialDays,
         processSchoolSubscriptionPayment,
+        pendingBillingPaymentsCount,
+        approveSchoolPayment,
+        rejectSchoolPayment,
         loadAllSchoolsBillingData,
         notificationTemplates,
         notificationSettings,

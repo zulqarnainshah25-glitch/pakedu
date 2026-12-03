@@ -671,7 +671,13 @@ export type PaymentGatewayProvider =
   | 'jazzcash'
   | 'easypaisa'
   | 'manual_super_admin';
-export type BillingPaymentStatus = 'pending' | 'succeeded' | 'failed' | 'refunded';
+export type BillingPaymentStatus =
+  | 'pending'
+  | 'pending_verification'
+  | 'succeeded'
+  | 'failed'
+  | 'rejected'
+  | 'refunded';
 
 export type BillingFeatureKey =
   | 'add_student'
@@ -744,6 +750,15 @@ export interface BillingPaymentRecord {
   status: BillingPaymentStatus;
   transactionRef: string;
   checkoutSessionId?: string;
+  transactionId?: string;
+  proofScreenshotDataUrl?: string;
+  proofFileName?: string;
+  walletNumber?: string;
+  submittedAt?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNotes?: string;
   customerPhone?: string;
   customerEmail?: string;
   failureReason?: string;

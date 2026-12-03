@@ -269,7 +269,7 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
 
           <div className="pt-4 border-t border-[#E7E0D4] flex flex-wrap items-center justify-between gap-3">
             <Link
-              to="/home"
+              to="/"
               className="text-xs font-bold text-[#7F1D1D] hover:underline"
             >
               ← Return to Home Page

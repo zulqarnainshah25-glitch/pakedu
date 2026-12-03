@@ -367,6 +367,14 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               <Megaphone className="w-4 h-4" />
               <span>Compose Notice</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('blog_cms')}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FFFDF9] hover:bg-[#FAF8F5] text-[#58181D] text-xs font-extrabold shadow-md transition cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-[#7F1D1D]" />
+              <span>Blog CMS</span>
+            </button>
             {onOpenPayroll && (
               <button
                 type="button"
@@ -583,8 +591,37 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         </div>
       </div>
 
-      {/* Super Admin Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] pb-2 overflow-x-auto">
+      {/* Pending JazzCash / Easypaisa Manual Payment Verification Alert */}
+      {(billingRevenueMetrics.pendingVerificationPayments || []).length > 0 && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-3 shadow-xs"
+        >
+          <div className="flex items-start gap-2.5">
+            <Clock className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5 animate-pulse" />
+            <div className="space-y-0.5">
+              <div className="text-xs sm:text-sm font-extrabold">
+                {(billingRevenueMetrics.pendingVerificationPayments || []).length} Subscription Payment
+                Verification(s) Pending Review
+              </div>
+              <div className="text-xs text-amber-900/90">
+                A school has uploaded a JazzCash / Easypaisa TID or receipt screenshot. Approve it in{' '}
+                <strong>Revenue</strong> to upgrade their subscription tier.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('revenue')}
+            className="px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-extrabold shadow-xs cursor-pointer"
+          >
+            Review Payments ({(billingRevenueMetrics.pendingVerificationPayments || []).length}) →
+          </button>
+        </div>
+      )}
+
+      {/* Super Admin Tabs (flex-wrap so Blog CMS and all panels remain visible without horizontal clipping) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] pb-2.5">
         <button
           type="button"
           onClick={() => setActiveTab('analytics')}
@@ -684,6 +721,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         >
           <Wallet className="w-4 h-4" />
           <span>Revenue (Rs. {billingRevenueMetrics.totalRevenuePkr.toLocaleString()})</span>
+          {(billingRevenueMetrics.pendingVerificationPayments || []).length > 0 && (
+            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-amber-400 text-[#1C1917]">
+              {(billingRevenueMetrics.pendingVerificationPayments || []).length}
+            </span>
+          )}
         </button>
 
         <button

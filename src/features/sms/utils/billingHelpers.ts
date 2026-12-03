@@ -103,8 +103,8 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     description: 'Flagship multi-campus plan with unlimited capacity and dedicated priority support.',
     pricePkr: 15000,
     yearlyPricePkr: 150000,
-    duration: 'yearly',
-    durationDays: 365,
+    duration: 'monthly',
+    durationDays: 30,
     maxStudents: null,
     maxTeachers: null,
     features: {
@@ -133,9 +133,18 @@ export function mergeWithDefaultPlans(plans?: SubscriptionPlan[] | null): Subscr
   (plans || []).forEach((p) => {
     if (p && p.id) {
       const existing = byId.get(p.id);
+      const isLegacyYearlyEnterprise =
+        (p.id === 'enterprise' || p.tier === 'enterprise') &&
+        p.duration === 'yearly' &&
+        p.pricePkr === 15000 &&
+        (p.yearlyPricePkr === 150000 || !p.yearlyPricePkr);
+
       byId.set(p.id, {
         ...(existing || {}),
         ...p,
+        ...(isLegacyYearlyEnterprise
+          ? { duration: 'monthly' as PlanDuration, durationDays: 30, yearlyPricePkr: 150000 }
+          : {}),
         features: {
           aiLessonPlanner: Boolean(p.features?.aiLessonPlanner),
           aiQuestionPaper: Boolean(p.features?.aiQuestionPaper),
@@ -159,11 +168,8 @@ export function getPlanPriceForCycle(
     if (typeof plan.yearlyPricePkr === 'number' && plan.yearlyPricePkr > 0) {
       return plan.yearlyPricePkr;
     }
-    if (plan.duration === 'yearly') return plan.pricePkr;
-    return Math.round(plan.pricePkr * 10); // 2 months free on annual billing
-  }
-  if (plan.duration === 'yearly' && plan.pricePkr > 0) {
-    return Math.round(plan.pricePkr / 10);
+    if (plan.duration === 'yearly') return Math.max(0, plan.pricePkr || 0);
+    return Math.round((plan.pricePkr || 0) * 10); // 2 months free on annual billing
   }
   return Math.max(0, plan.pricePkr || 0);
 }
@@ -560,6 +566,7 @@ export interface BillingRevenueDashboardMetrics {
   }>;
   failedPaymentsList: BillingPaymentRecord[];
   recentSucceededPayments: BillingPaymentRecord[];
+  pendingVerificationPayments: BillingPaymentRecord[];
 }
 
 export function computeBillingRevenueMetrics(params: {
@@ -578,6 +585,7 @@ export function computeBillingRevenueMetrics(params: {
   let yearlyRevenuePkr = 0;
   const failedPaymentsList: BillingPaymentRecord[] = [];
   const recentSucceededPayments: BillingPaymentRecord[] = [];
+  const pendingVerificationPayments: BillingPaymentRecord[] = [];
 
   (payments || []).forEach((p) => {
     if (p.status === 'succeeded') {
@@ -592,11 +600,16 @@ export function computeBillingRevenueMetrics(params: {
         yearlyRevenuePkr += amount;
       }
       recentSucceededPayments.push(p);
-    } else if (p.status === 'failed') {
+    } else if (p.status === 'pending_verification') {
+      pendingVerificationPayments.push(p);
+    } else if (p.status === 'failed' || p.status === 'rejected') {
       failedPaymentsList.push(p);
     }
   });
 
+  pendingVerificationPayments.sort((a, b) =>
+    (b.submittedAt || b.createdAt || '').localeCompare(a.submittedAt || a.createdAt || '')
+  );
   failedPaymentsList.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   recentSucceededPayments.sort((a, b) => (b.paidAt || b.createdAt || '').localeCompare(a.paidAt || a.createdAt || ''));
 
@@ -641,5 +654,6 @@ export function computeBillingRevenueMetrics(params: {
     expiringSoonList,
     failedPaymentsList,
     recentSucceededPayments,
+    pendingVerificationPayments,
   };
 }
