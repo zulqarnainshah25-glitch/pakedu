@@ -384,7 +384,7 @@ export const CertificatesManager: React.FC<{ onBack: () => void }> = ({ onBack }
 
         <div className="overflow-x-auto">
           <table className="min-w-[680px] w-full text-xs text-left">
-            <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/80 text-[11px] uppercase text-[#57534E]">
+            <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/80 text-[11px] uppercase text-[#57534E] dark:text-[#D6CCC2]">
               <tr>
                 <th className="py-3 px-4">Serial No</th>
                 <th className="py-3 px-4">Type</th>

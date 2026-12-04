@@ -20,6 +20,7 @@ import {
   consumePostLoginRedirectPath,
   clearPostLoginRedirectPath,
 } from '../components/ProtectedRoute';
+import { logger } from '../utils/logger';
 
 export { determineSmartRoute, hasAdminCapabilities };
 export type { SmartRouteResult, ActiveToolId };
@@ -189,7 +190,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         } else {
           bootstrapLastError = bootRes.error;
-          console.warn(
+          logger.warn(
             '[AuthContext] Super Admin claim bootstrap did not complete automatically:',
             bootRes.error
           );
@@ -267,7 +268,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await saveUserProfileToFirestore(profile);
             hasActualFirestoreSuperAdminDoc = true;
           } catch (repairErr) {
-            console.warn('[AuthContext] Repair Super Admin profile failed:', repairErr);
+            logger.warn('[AuthContext] Repair Super Admin profile failed:', repairErr);
           }
         }
       }
@@ -352,7 +353,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         if (needsUpdate) {
           saveUserProfileToFirestore(profile).catch((err) =>
-            console.warn('[AuthContext] Admin profile sync notice:', err)
+            logger.warn('[AuthContext] Admin profile sync notice:', err)
           );
         }
       }
@@ -373,7 +374,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return profile;
     } catch (err) {
-      console.warn('[AuthContext] Error in profile routing:', err);
+      logger.warn('[AuthContext] Error in profile routing:', err);
       const userEmail = (user.email || '').trim().toLowerCase();
       const isOwner = userEmail === 'owner@pakedu.com';
       const fallbackProfile: UserProfile = isOwner
@@ -475,7 +476,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       await signOut(auth);
     } catch (err) {
-      console.warn('[AuthContext] Sign-out warning:', err);
+      logger.warn('[AuthContext] Sign-out warning:', err);
     }
     setCurrentUser(null);
     setCurrentUserProfile(null);

@@ -20,6 +20,7 @@ import {
   DEFAULT_SUBSCRIPTION_PLANS,
   getPlanPriceForCycle,
 } from '../src/features/sms/utils/billingHelpers';
+import { logger } from '../src/utils/logger';
 
 export const config = {
   api: {
@@ -317,7 +318,7 @@ export default async function handler(req: any, res: any) {
         payerName: typeof body.payerName === 'string' ? body.payerName : undefined,
         createdAt: new Date().toISOString(),
       }).catch((err) => {
-        console.warn('[api/billing] Optional Admin pending-session pre-write skipped:', err);
+        logger.warn('[api/billing] Optional Admin pending-session pre-write skipped:', err);
       });
 
       return res.status(200).json({

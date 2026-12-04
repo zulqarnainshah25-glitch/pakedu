@@ -366,7 +366,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 sm:p-5 shadow-xs">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11px] font-bold text-[#57534E] uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-[#57534E] dark:text-[#D6CCC2] uppercase tracking-wider">
                 Monthly Attendance
               </span>
               <CalendarCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -381,7 +381,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
 
           <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 sm:p-5 shadow-xs">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11px] font-bold text-[#57534E] uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-[#57534E] dark:text-[#D6CCC2] uppercase tracking-wider">
                 Homework Diary
               </span>
               <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />

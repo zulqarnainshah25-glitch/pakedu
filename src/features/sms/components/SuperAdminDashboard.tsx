@@ -574,7 +574,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               className={`w-8 h-8 rounded-lg flex items-center justify-center ${
                 pendingSchoolRegistrationRequests.length > 0
                   ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-600 dark:text-amber-300 animate-pulse'
-                  : 'bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E]'
+                  : 'bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
               }`}
             >
               <Clock className="w-4 h-4" />
@@ -852,11 +852,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               <h2 className="text-sm font-bold text-[#1C1917] dark:text-[#FAF8F5]">
                 District-Wise Aggregated Oversight
               </h2>
-              <span className="text-[11px] text-[#78716C]">Read-only aggregated totals</span>
+              <span className="text-[11px] text-[#78716C] dark:text-[#D6CCC2]">Read-only aggregated totals</span>
             </div>
             <div className="overflow-x-auto">
               <table className="min-w-[560px] w-full text-xs text-left">
-                <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/70 text-[11px] uppercase text-[#57534E]">
+                <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/70 text-[11px] uppercase text-[#57534E] dark:text-[#D6CCC2]">
                   <tr>
                     <th className="py-3 px-4">District</th>
                     <th className="py-3 px-4 text-right">Schools</th>
@@ -868,7 +868,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 <tbody className="divide-y divide-[#E7E0D4] dark:divide-[rgba(255,253,249,0.10)]">
                   {districtBreakdown.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-[#78716C]">
+                      <td colSpan={5} className="py-8 text-center text-[#78716C] dark:text-[#D6CCC2]">
                         No registered schools in directory yet.
                       </td>
                     </tr>
@@ -1146,7 +1146,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           <div className="p-4 sm:p-6">
             {schoolRegistrationRequests.length === 0 ? (
               <div className="py-12 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-[#F3EFEA] dark:bg-[#2C1215] text-[#78716C] flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-[#F3EFEA] dark:bg-[#2C1215] text-[#78716C] dark:text-[#D6CCC2] flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-6 h-6 text-emerald-500" />
                 </div>
                 <h3 className="text-sm font-bold text-[#1C1917] dark:text-[#FAF8F5]">
@@ -1455,12 +1455,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       )}
 
       {/* Governance Info Footer */}
-      <div className="p-5 rounded-2xl bg-[#2C1215] border border-[rgba(255,253,249,0.14)] text-[#E7E0D4] space-y-2 text-xs">
+      <div className="p-5 rounded-2xl bg-[#2C1215] border border-[rgba(255,253,249,0.14)] text-[#FAF8F5] space-y-2 text-xs">
         <div className="flex items-center gap-2 font-bold text-white text-sm">
           <Info className="w-4 h-4 text-[#FED7AA]" />
           <span>Strict Platform Oversight Policy</span>
         </div>
-        <p className="text-[#78716C] leading-relaxed">
+        <p className="text-[#E7E0D4] leading-relaxed">
           Super Admin oversight is restricted to school registration governance, aggregated metrics, and global notices. Clicking <strong className="text-[#FED7AA]">View as School Admin</strong> opens a strictly <strong className="text-amber-300">Read-Only</strong> school dashboard inspection session without student PII queries or write permissions.
         </p>
       </div>

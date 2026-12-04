@@ -181,7 +181,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-classes': {
     title: 'Classes & Sections',
     subtitle: 'Grade levels (KG–12), instruction mediums, and class teacher allocations',
-    badge: 'Phase 1 Ready',
+    badge: 'Live',
     icon: <GraduationCap className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -189,7 +189,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-students': {
     title: 'Student Register (SIS)',
     subtitle: 'General Register (GR) admissions, B-Form records, and student demographics',
-    badge: 'Active · Phase 2',
+    badge: 'Live Registry',
     icon: <Users className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -197,7 +197,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-attendance': {
     title: 'Daily Attendance Register',
     subtitle: 'Class roll call, batch attendance, and monthly A4 attendance ledgers',
-    badge: 'Active · Phase 3',
+    badge: 'Live Attendance',
     icon: <CalendarCheck2 className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -229,7 +229,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-fees': {
     title: 'Fee Management & Accounts',
     subtitle: 'Dynamic class fee structures, monthly fee collection, printable vouchers, and defaulters',
-    badge: 'Accounts · Phase 5',
+    badge: 'Accounts · Finance',
     icon: <Receipt className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -237,7 +237,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-exams': {
     title: 'Exams & Student Results',
     subtitle: 'Exam setup, subject-wise marks entry, class positions, and printable A4 report cards',
-    badge: 'Academics · Phase B',
+    badge: 'Academics · Exams',
     icon: <Award className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -245,7 +245,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-timetable': {
     title: 'Class Timetable & Schedules',
     subtitle: 'Weekly period-by-period class routine, subject teachers & mobile daily schedule',
-    badge: 'Schedule · Phase D',
+    badge: 'Schedule · Routine',
     icon: <CalendarDays className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -253,7 +253,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-homework': {
     title: 'Homework & Class Diary',
     subtitle: 'Daily teacher homework assignments, submission due dates & class filters',
-    badge: 'Academics · Phase D',
+    badge: 'Academics · Diary',
     icon: <BookOpen className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -261,7 +261,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-certificates': {
     title: 'Transfer & Character Certificates',
     subtitle: 'Issue official School Leaving Certificates (TC) and Character Certificates in A4 PDF',
-    badge: 'Admin · Phase D',
+    badge: 'Admin · Certificates',
     icon: <FileBadge2 className="w-5 h-5" />,
     iconBg: 'bg-amber-50 dark:bg-amber-950/60',
     iconColor: 'text-amber-600 dark:text-amber-400',
@@ -277,7 +277,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-analytics': {
     title: 'Advanced Analytics & Custom Reports',
     subtitle: 'Attendance trends, fee collection charts, enrollment growth, class defaulters & report builder',
-    badge: 'Analytics · Phase B',
+    badge: 'Analytics · Insights',
     icon: <BarChart3 className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -301,7 +301,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-messages': {
     title: 'School Messages & Direct Chat',
     subtitle: 'Real-time direct messaging between School Admins, Teachers & Verified Parents',
-    badge: 'Chat · Phase C',
+    badge: 'Messaging · Live',
     icon: <MessageSquare className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -309,7 +309,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-support': {
     title: 'Platform Support & Tickets',
     subtitle: 'Create and track billing, technical, and access support tickets with Super Admin',
-    badge: 'Support · Phase C',
+    badge: 'Helpdesk · Support',
     icon: <LifeBuoy className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -1215,7 +1215,7 @@ function AppContent() {
   const renderPublicRoutes = (isSignedIn: boolean) => (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#FAF8F5] text-[#57534E] text-sm font-semibold">
+        <div className="min-h-[100dvh] flex items-center justify-center bg-[#FAF8F5] text-[#57534E] text-sm font-semibold app-safe-screen">
           Loading PakEdu Portal...
         </div>
       }
@@ -1376,7 +1376,7 @@ function AppContent() {
   if (portalAccess.isInitializing && !isPublicMarketingPath) {
     return (
       <div
-        className="min-h-[100dvh] w-[100vw] max-w-full flex flex-col items-center justify-center px-[6vw] py-[5vh] text-[#FAF8F5] relative overflow-hidden select-none"
+        className="app-safe-screen min-h-[100dvh] w-[100vw] max-w-full flex flex-col items-center justify-center px-[6vw] py-[5dvh] text-[#FAF8F5] relative overflow-hidden select-none"
         style={{
           background: 'linear-gradient(145deg, #2C1215 0%, #58181D 55%, #3F1014 100%)',
         }}
@@ -1464,7 +1464,7 @@ function AppContent() {
   return (
     <div
       key={shellIdentityKey}
-      className={`min-h-screen flex flex-col lg:flex-row transition-colors w-full max-w-full overflow-x-hidden ${
+      className={`app-shell-viewport min-h-[100dvh] flex flex-col lg:flex-row transition-colors w-full max-w-full overflow-x-clip ${
         darkMode ? 'bg-[#160D0E] text-[#FAF8F5]' : 'bg-[#FAF8F5] text-[#1C1917]'
       }`}
     >
@@ -1511,7 +1511,7 @@ function AppContent() {
       {/* DESKTOP & MOBILE SIDEBAR NAVIGATION (Deep Espresso-Burgundy)        */}
       {/* =================================================================== */}
       <aside
-        className={`app-sidebar no-print fixed inset-y-0 left-0 z-50 w-[272px] lg:w-72 h-[100dvh] max-h-[100dvh] overflow-y-auto overscroll-contain bg-[#2C1215] border-r border-[rgba(255,253,249,0.10)] text-[#FAF8F5] flex flex-col justify-between transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:z-30 lg:translate-x-0 shrink-0 shadow-xl ${
+        className={`app-sidebar no-print fixed inset-y-0 left-0 z-[65] w-[272px] lg:w-72 h-[100dvh] max-h-[100dvh] overflow-y-auto overscroll-contain bg-[#2C1215] border-r border-[rgba(255,253,249,0.10)] text-[#FAF8F5] flex flex-col justify-between transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:z-30 lg:translate-x-0 shrink-0 shadow-xl ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -1914,7 +1914,7 @@ function AppContent() {
                     </div>
                   </div>
                   <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30">
-                    Phase B
+                    Live
                   </span>
                 </Link>
 
@@ -2191,11 +2191,11 @@ function AppContent() {
                     </div>
                   </div>
                   <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                    {userRole === 'teacher' ? 'Marks' : 'Phase B'}
+                    {userRole === 'teacher' ? 'Marks' : 'Results'}
                   </span>
                 </Link>
 
-                {/* Phase D: Class Timetable */}
+                {/* Class Timetable */}
                 <Link
                   to="/sms/timetable"
                   onClick={() => setMobileMenuOpen(false)}
@@ -2215,11 +2215,11 @@ function AppContent() {
                     </div>
                   </div>
                   <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30">
-                    Phase D
+                    Routine
                   </span>
                 </Link>
 
-                {/* Phase D: Daily Homework Diary */}
+                {/* Daily Homework Diary */}
                 <Link
                   to="/sms/homework"
                   onClick={() => setMobileMenuOpen(false)}
@@ -2243,7 +2243,7 @@ function AppContent() {
                   </span>
                 </Link>
 
-                {/* Phase D (Admin Only): Transfer & Character Certificates */}
+                {/* Transfer & Character Certificates (Admin Only) */}
                 {userRole === 'admin' && (
                   <Link
                     to="/sms/certificates"
@@ -2755,14 +2755,14 @@ function AppContent() {
       {mobileMenuOpen && (
         <div
           onClick={() => setMobileMenuOpen(false)}
-          className="no-print fixed inset-0 z-40 bg-[#2C1215]/60 backdrop-blur-xs lg:hidden"
+          className="no-print fixed inset-0 z-[60] bg-[#2C1215]/60 backdrop-blur-xs lg:hidden"
         />
       )}
 
       {/* =================================================================== */}
       {/* MAIN WORKSPACE VIEWPORT                                             */}
       {/* =================================================================== */}
-      <div className="app-main-wrapper flex-1 flex flex-col min-w-0 w-full max-w-full overflow-x-hidden">
+      <div className="app-main-wrapper flex-1 flex flex-col min-w-0 w-full max-w-full overflow-x-clip">
         {/* Impersonation Mode Banner */}
         {isImpersonating && (
           <div className="no-print bg-amber-400 text-[#1C1917] px-4 sm:px-6 py-2.5 text-xs font-semibold flex items-center justify-between shadow-xs">
@@ -3319,27 +3319,38 @@ function AppContent() {
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     <span>Conflicts ({conflictItems.length})</span>
                   </button>
-                ) : !isOnline || pendingSyncCount > 0 || isSyncing ? (
+                ) : pendingSyncCount > 0 || isSyncing ? (
                   <button
                     type="button"
-                    onClick={() => void syncNow()}
+                    onClick={() => {
+                      if (!isOnline) {
+                        setIsSyncCenterOpen(true);
+                      } else {
+                        void syncNow();
+                      }
+                    }}
                     disabled={isSyncing}
                     className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-bold rounded-full shadow-xs transition cursor-pointer disabled:opacity-60 ${
                       !isOnline
-                        ? 'bg-red-600 hover:bg-red-700 text-white'
+                        ? 'bg-orange-600 hover:bg-orange-700 text-white'
                         : 'bg-[#C2410C] hover:bg-[#9A3412] text-[#FFFDF9]'
                     }`}
                     title={
                       !isOnline
-                        ? 'Offline: Data saved locally. Click Sync Now when reconnected.'
+                        ? `Offline: ${pendingSyncCount} change(s) queued locally. Will sync when online.`
                         : `Sync ${pendingSyncCount} locally queued change(s) to Firestore`
                     }
                   >
                     <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
-                    <span>
-                      {isSyncing ? 'Syncing...' : 'Sync Now'}
-                      {pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}
-                    </span>
+                    <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
+                    {pendingSyncCount > 0 && (
+                      <span
+                        data-testid="sync-pending-badge"
+                        className="px-1.5 py-0.5 text-[10px] leading-none font-extrabold rounded-full bg-[#FFFDF9]/20 text-white border border-[#FFFDF9]/30"
+                      >
+                        {pendingSyncCount} pending
+                      </span>
+                    )}
                   </button>
                 ) : (
                   <button
@@ -3419,6 +3430,31 @@ function AppContent() {
                 </button>
               </div>
             )}
+
+            {/* Real-Time Network Connectivity Pill (Next to User Profile) */}
+            <div
+              data-testid="connection-status-pill"
+              role="status"
+              aria-live="polite"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-full border transition-colors ${
+                isOnline
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                  : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800/70'
+              }`}
+              title={
+                isOnline
+                  ? 'Online · Connected to Firestore cloud sync'
+                  : 'Offline · Data saved locally and will sync automatically when online.'
+              }
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isOnline ? 'bg-emerald-500' : 'bg-red-500 animate-pulse'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{isOnline ? 'Online' : 'Offline'}</span>
+            </div>
 
             {/* In Real Production Mode: Clean User Header with Logout */}
             {currentUser ? (
@@ -3508,7 +3544,7 @@ function AppContent() {
         </header>
 
         {/* Main Content Container */}
-        <main className="app-content-container flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 pt-4 pb-24 lg:py-6 space-y-5 sm:space-y-6 min-w-0 overflow-x-hidden">
+        <main className="app-content-container flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 pt-4 pb-24 lg:py-6 space-y-5 sm:space-y-6 min-w-0 overflow-x-clip">
           {/* Route Authorization / Access Error Banner */}
           {routeError && (
             <div
@@ -3738,8 +3774,8 @@ function AppContent() {
                           <div>
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-bold text-[#FAF8F5]">School Management System (SMS)</span>
-                              <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-[#FFFDF9]/10 text-[#FED7AA] border border-[#FFFDF9]/20">
-                                Phase 1 Ready
+                              <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                                Live
                               </span>
                             </div>
                             <p className="text-xs text-[#E7E0D4] mt-0.5">
@@ -4444,7 +4480,7 @@ function AppContent() {
       {/* =================================================================== */}
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="app-bottom-nav no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#2C1215] border-t border-[rgba(255,253,249,0.14)] text-[#D6CCC2] shadow-[0_-4px_20px_rgba(0,0,0,0.3)]"
+        className="app-bottom-nav no-print lg:hidden fixed bottom-0 inset-x-0 z-[55] pointer-events-auto bg-[#2C1215] border-t border-[rgba(255,253,249,0.16)] text-[#E7E0D4] shadow-[0_-4px_20px_rgba(0,0,0,0.35)]"
       >
         <div className="grid grid-cols-5 h-16 max-w-full">
           {/* 1. Home (Dashboard) */}
@@ -4452,6 +4488,8 @@ function AppContent() {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
+              setNoticesModalOpen(false);
+              setIsSyncCenterOpen(false);
               if (isParentUser) {
                 navigate('/parent/dashboard');
               } else if (isStudentUser) {
@@ -4464,7 +4502,7 @@ function AppContent() {
                   setSuperAdminTab('analytics');
                   navigate('/super-admin');
                 }
-              } else if (isAffiliatedUser) {
+              } else if (isAffiliatedUser || (demoMode && location.pathname.startsWith('/sms'))) {
                 setShowPublicTools(false);
                 setSmsDashboardTab('overview');
                 navigate('/sms');
@@ -4472,7 +4510,7 @@ function AppContent() {
                 navigate('/dashboard');
               }
             }}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer ${
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer pointer-events-auto ${
               !mobileMenuOpen &&
               !noticesModalOpen &&
               (isRouteActive('/dashboard') ||
@@ -4481,11 +4519,11 @@ function AppContent() {
                 (isRouteActive('/sms') && smsDashboardTab === 'overview') ||
                 (isRouteActive('/super-admin') && superAdminTab === 'analytics'))
                 ? 'text-[#FED7AA] bg-[#C2410C]/20'
-                : 'text-[#D6CCC2] hover:text-white'
+                : 'text-[#E7E0D4] hover:text-white'
             }`}
           >
-            <Home className="w-5 h-5 shrink-0" />
-            <span className="truncate max-w-full">Home</span>
+            <Home className="w-5 h-5 shrink-0 pointer-events-none" />
+            <span className="truncate max-w-full pointer-events-none">Home</span>
           </button>
 
           {/* 2. Profile (User Profile) */}
@@ -4493,6 +4531,8 @@ function AppContent() {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
+              setNoticesModalOpen(false);
+              setIsSyncCenterOpen(false);
               if (isParentUser) {
                 navigate('/parent/dashboard');
               } else if (isStudentUser) {
@@ -4501,6 +4541,7 @@ function AppContent() {
                 setSuperAdminTab('directory');
                 navigate('/super-admin');
               } else if (isAffiliatedUser || demoMode) {
+                setShowPublicTools(false);
                 navigate('/sms/profile');
               } else if (currentUser) {
                 navigate('/sms/onboarding');
@@ -4508,15 +4549,16 @@ function AppContent() {
                 openAuthModal('signin');
               }
             }}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer ${
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer pointer-events-auto ${
               !mobileMenuOpen &&
+              !noticesModalOpen &&
               (isRouteActive('/sms/profile') || isRouteActive('/sms/onboarding'))
                 ? 'text-[#FED7AA] bg-[#C2410C]/20'
-                : 'text-[#D6CCC2] hover:text-white'
+                : 'text-[#E7E0D4] hover:text-white'
             }`}
           >
-            <UserCheck className="w-5 h-5 shrink-0" />
-            <span className="truncate max-w-full">Profile</span>
+            <UserCheck className="w-5 h-5 shrink-0 pointer-events-none" />
+            <span className="truncate max-w-full pointer-events-none">Profile</span>
           </button>
 
           {/* 3. Sync (Offline Sync Status & Sync Center) */}
@@ -4524,19 +4566,20 @@ function AppContent() {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
+              setNoticesModalOpen(false);
               setIsSyncCenterOpen(true);
             }}
-            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer ${
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer pointer-events-auto ${
               conflictItems.length > 0
                 ? 'text-rose-300'
                 : !isOnline
                 ? 'text-orange-300'
                 : pendingSyncCount > 0
                 ? 'text-amber-300'
-                : 'text-[#D6CCC2] hover:text-white'
+                : 'text-[#E7E0D4] hover:text-white'
             }`}
           >
-            <div className="relative inline-flex items-center justify-center">
+            <div className="relative inline-flex items-center justify-center pointer-events-none">
               {!isOnline ? (
                 <WifiOff className="w-5 h-5 shrink-0 text-red-400" />
               ) : conflictItems.length > 0 ? (
@@ -4564,7 +4607,7 @@ function AppContent() {
                 </span>
               )}
             </div>
-            <span className="truncate max-w-full">Sync</span>
+            <span className="truncate max-w-full pointer-events-none">Sync</span>
           </button>
 
           {/* 4. Notifications (Notice Board) */}
@@ -4572,10 +4615,13 @@ function AppContent() {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
+              setIsSyncCenterOpen(false);
               if (isSuperAdminActive && !isImpersonating) {
+                setNoticesModalOpen(false);
                 setSuperAdminTab('notices');
                 navigate('/super-admin');
               } else if (isAffiliatedUser || (demoMode && userRole !== 'super-admin')) {
+                setNoticesModalOpen(false);
                 setShowPublicTools(false);
                 setSmsDashboardTab('notifications');
                 navigate('/sms');
@@ -4583,16 +4629,16 @@ function AppContent() {
                 setNoticesModalOpen(true);
               }
             }}
-            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer ${
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer pointer-events-auto ${
               !mobileMenuOpen &&
               (noticesModalOpen ||
                 (isRouteActive('/super-admin') && superAdminTab === 'notices') ||
                 (isRouteActive('/sms') && smsDashboardTab === 'notifications'))
                 ? 'text-[#FED7AA] bg-[#C2410C]/20'
-                : 'text-[#D6CCC2] hover:text-white'
+                : 'text-[#E7E0D4] hover:text-white'
             }`}
           >
-            <div className="relative inline-flex items-center justify-center">
+            <div className="relative inline-flex items-center justify-center pointer-events-none">
               <Bell className="w-5 h-5 shrink-0" />
               {unreadNoticesCount > 0 && (
                 <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center">
@@ -4600,19 +4646,23 @@ function AppContent() {
                 </span>
               )}
             </div>
-            <span className="truncate max-w-full">Notices</span>
+            <span className="truncate max-w-full pointer-events-none">Notices</span>
           </button>
 
           {/* 5. More (Opens Full Sidebar Drawer) */}
           <button
             type="button"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer ${
-              mobileMenuOpen ? 'text-[#FED7AA] bg-[#C2410C]/25' : 'text-[#D6CCC2] hover:text-white'
+            onClick={() => {
+              setNoticesModalOpen(false);
+              setIsSyncCenterOpen(false);
+              setMobileMenuOpen((prev) => !prev);
+            }}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer pointer-events-auto ${
+              mobileMenuOpen ? 'text-[#FED7AA] bg-[#C2410C]/25' : 'text-[#E7E0D4] hover:text-white'
             }`}
           >
-            <Menu className="w-5 h-5 shrink-0" />
-            <span className="truncate max-w-full">More</span>
+            <Menu className="w-5 h-5 shrink-0 pointer-events-none" />
+            <span className="truncate max-w-full pointer-events-none">More</span>
           </button>
         </div>
       </nav>
@@ -4620,7 +4670,7 @@ function AppContent() {
       {/* Mobile Quick Notice Board Modal (for roles outside SMS Command Center) */}
       {noticesModalOpen && (
         <div
-          className="no-print fixed inset-0 z-50 bg-[#2C1215]/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          className="app-safe-screen no-print fixed inset-0 z-[70] bg-[#2C1215]/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label="Notice Board"

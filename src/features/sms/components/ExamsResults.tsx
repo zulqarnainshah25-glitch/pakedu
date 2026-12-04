@@ -1602,7 +1602,7 @@ export const ExamsResults: React.FC<ExamsResultsProps> = ({
                                     className={`px-1.5 py-1 rounded text-[10px] font-bold border transition cursor-pointer ${
                                       isAbsent
                                         ? 'bg-rose-600 text-white border-rose-600'
-                                        : 'bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E] border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:bg-[#E7E0D4]'
+                                        : 'bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2] border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:bg-[#E7E0D4]'
                                     }`}
                                   >
                                     AB

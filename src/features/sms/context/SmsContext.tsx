@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { AlertCircle, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
+import { logger } from '../../../utils/logger';
 import {
   UserRole,
   School,
@@ -370,10 +371,22 @@ export interface TodayAttendanceStats {
   totalStudentsRecorded: number;
 }
 
+export type SaveStatusPhase = 'saving' | 'saved' | 'offline' | 'error';
+
+export interface SaveStatusNotification {
+  id: string;
+  phase: SaveStatusPhase;
+  message: string;
+  operation?: string;
+  updatedAt: number;
+}
+
 interface SmsContextType {
   // Cloud Sync & Resilience Status
   syncError: SyncErrorInfo | null;
   clearSyncError: () => void;
+  saveStatus: SaveStatusNotification | null;
+  clearSaveStatus: () => void;
   isPendingSync: boolean;
   isOnline: boolean;
   offlineQueue: OfflineSyncItem[];
@@ -1112,8 +1125,13 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Cloud Sync Resilience, IndexedDB Queue & Conflict Resolution State
   const [syncError, setSyncError] = useState<SyncErrorInfo | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveStatusNotification | null>(null);
+  const saveStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isPendingSyncState, setIsPendingSyncState] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() => {
+    if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
+      return navigator.onLine && !isDeviceOffline();
+    }
     return !isDeviceOffline();
   });
   const [offlineQueue, setOfflineQueue] = useState<OfflineSyncItem[]>([]);
@@ -1156,7 +1174,50 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubscribe();
   }, [refreshOfflineQueue]);
 
+  const clearSaveStatus = useCallback(() => {
+    if (saveStatusTimerRef.current) {
+      clearTimeout(saveStatusTimerRef.current);
+      saveStatusTimerRef.current = null;
+    }
+    setSaveStatus(null);
+  }, []);
+
+  const emitSaveStatus = useCallback(
+    (phase: SaveStatusPhase, message: string, operation?: string, autoDismissMs?: number) => {
+      if (saveStatusTimerRef.current) {
+        clearTimeout(saveStatusTimerRef.current);
+        saveStatusTimerRef.current = null;
+      }
+      const nextId = `save_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setSaveStatus({
+        id: nextId,
+        phase,
+        message,
+        operation,
+        updatedAt: Date.now(),
+      });
+      if (autoDismissMs && autoDismissMs > 0) {
+        saveStatusTimerRef.current = setTimeout(() => {
+          setSaveStatus((prev) => (prev && prev.id === nextId ? null : prev));
+        }, autoDismissMs);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
+    return () => {
+      if (saveStatusTimerRef.current) {
+        clearTimeout(saveStatusTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
+      setIsOnline(navigator.onLine);
+    }
+
     const handleOnline = () => {
       setIsOnline(true);
       setIsPendingSyncState(false);
@@ -1179,6 +1240,8 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearSyncError = () => setSyncError(null);
   const clearLastSyncSummary = () => setLastSyncSummary(null);
+
+  const SILENT_SAVE_OPERATIONS = new Set(['markNoticeAsRead']);
 
   const PLATFORM_SYNC_OPERATIONS = new Set([
     'toggleSchoolStatus',
@@ -1244,6 +1307,12 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         operation,
         retry: async () => {},
       });
+      emitSaveStatus(
+        'error',
+        `Save failed: ${isReadOnlyPortalAccount ? 'Read-only account cannot modify records' : 'Super Admin read-only mode'}`,
+        operation,
+        5000
+      );
       return true;
     }
 
@@ -1260,6 +1329,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         operation,
         retry: async () => {},
       });
+      emitSaveStatus('error', 'Save failed: Subscription expired (read-only mode)', operation, 5000);
       return true;
     }
 
@@ -1617,6 +1687,19 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSyncError(null);
         }
 
+        if (syncedCount > 0 && remaining.length === 0 && conflictCount === 0 && failedCount === 0) {
+          emitSaveStatus('saved', 'All changes synced', 'syncNow', 3000);
+        } else if (syncedCount > 0 && remaining.length > 0) {
+          emitSaveStatus(
+            'offline',
+            `${syncedCount} synced · ${remaining.length} pending`,
+            'syncNow',
+            4000
+          );
+        } else if (!options?.backgroundAuto && processable.length === 0 && remaining.length === 0) {
+          emitSaveStatus('saved', 'All changes synced', 'syncNow', 2500);
+        }
+
         const summary: OfflineSyncRunSummary = {
           startedAt,
           finishedAt: new Date().toISOString(),
@@ -1639,7 +1722,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsSyncing(false);
       }
     },
-    [demoMode, lastSyncSummary, refreshOfflineQueue]
+    [demoMode, emitSaveStatus, lastSyncSummary, refreshOfflineQueue]
   );
 
   useEffect(() => {
@@ -1771,13 +1854,14 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     queueEntries?: EnqueueOfflineMutationInput[]
   ): Promise<boolean> => {
     if (demoMode) return true;
+    const showSaveToast = !SILENT_SAVE_OPERATIONS.has(operation);
     const isReadOnlyPortalAccount =
       currentUserProfile?.role === 'student' ||
       currentUserProfile?.role === 'parent' ||
       userRole === 'student' ||
       userRole === 'parent';
     if ((isImpersonating || isSuperAdmin || isReadOnlyPortalAccount) && !PLATFORM_SYNC_OPERATIONS.has(operation)) {
-      console.warn(`[RBAC] Blocked school mutation "${operation}" for Super Admin / Read-Only mode.`);
+      logger.warn(`[RBAC] Blocked school mutation "${operation}" for Super Admin / Read-Only mode.`);
       setSyncError({
         id: `rbac_superadmin_${Date.now()}`,
         message: 'Read-Only Oversight: Super Admin is restricted from modifying school records.',
@@ -1785,6 +1869,14 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         operation,
         retry: async () => {},
       });
+      if (showSaveToast) {
+        emitSaveStatus(
+          'error',
+          'Save failed: Super Admin accounts can only manage platform approvals and announcements',
+          operation,
+          6000
+        );
+      }
       return false;
     }
 
@@ -1802,15 +1894,28 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsOnline(false);
       if (queueEntries && queueEntries.length > 0) {
         await enqueueAll();
+        if (showSaveToast) {
+          emitSaveStatus('offline', 'Saved offline. Will sync when online.', operation, 4000);
+        }
         return true;
       }
       setIsPendingSyncState(true);
+      if (showSaveToast) {
+        emitSaveStatus('offline', 'Saved offline. Will sync when online.', operation, 4000);
+      }
       return false;
+    }
+
+    if (showSaveToast) {
+      emitSaveStatus('saving', 'Saving...', operation);
     }
 
     try {
       await syncFn();
       setSyncError(null);
+      if (showSaveToast) {
+        emitSaveStatus('saved', 'Saved successfully', operation, 2500);
+      }
       if (queueEntries && queueEntries.length > 0) {
         await Promise.all(
           queueEntries.map((entry) =>
@@ -1853,9 +1958,15 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (isDeviceOffline()) setIsOnline(false);
         if (queueEntries && queueEntries.length > 0) {
           await enqueueAll();
+          if (showSaveToast) {
+            emitSaveStatus('offline', 'Saved offline. Will sync when online.', operation, 4000);
+          }
           return true;
         }
         setIsPendingSyncState(true);
+        if (showSaveToast) {
+          emitSaveStatus('offline', 'Saved offline. Will sync when online.', operation, 4000);
+        }
       } else {
         const failedOperation = classified.operation || operation;
         const failedPath = classified.path || queueEntries?.[0]?.docPath || 'unspecified-path';
@@ -1934,6 +2045,9 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             await performSync(operation, syncFn, queueEntries);
           },
         });
+        if (showSaveToast) {
+          emitSaveStatus('error', `Save failed: ${baseReason}`, failedOperation, 6000);
+        }
       }
       return false;
     }
@@ -2132,7 +2246,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return isDemo ? INITIAL_MOCK_CLASSES : [];
     } catch (e) {
-      console.warn('Failed to parse saved SMS classes:', e);
+      logger.warn('Failed to parse saved SMS classes:', e);
       return [];
     }
   });
@@ -2150,7 +2264,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return isDemo ? INITIAL_MOCK_STUDENTS : [];
     } catch (e) {
-      console.warn('Failed to parse saved SMS students:', e);
+      logger.warn('Failed to parse saved SMS students:', e);
       return [];
     }
   });
@@ -2174,7 +2288,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return isDemo ? INITIAL_MOCK_ATTENDANCE : {};
     } catch (e) {
-      console.warn('Failed to parse saved SMS attendance:', e);
+      logger.warn('Failed to parse saved SMS attendance:', e);
       return {};
     }
   });
@@ -2192,7 +2306,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return isDemo ? INITIAL_MOCK_FEE_STRUCTURES : [];
     } catch (e) {
-      console.warn('Failed to parse saved fee structures:', e);
+      logger.warn('Failed to parse saved fee structures:', e);
       return [];
     }
   });
@@ -2210,7 +2324,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return isDemo ? INITIAL_MOCK_FEE_PAYMENTS : [];
     } catch (e) {
-      console.warn('Failed to parse saved fee payments:', e);
+      logger.warn('Failed to parse saved fee payments:', e);
       return [];
     }
   });
@@ -2228,7 +2342,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return isDemo ? INITIAL_MOCK_FEE_CONCESSIONS : [];
     } catch (e) {
-      console.warn('Failed to parse saved fee concessions:', e);
+      logger.warn('Failed to parse saved fee concessions:', e);
       return [];
     }
   });
@@ -2246,7 +2360,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return isDemo ? INITIAL_MOCK_EXAMS : [];
     } catch (e) {
-      console.warn('Failed to parse saved exams:', e);
+      logger.warn('Failed to parse saved exams:', e);
       return [];
     }
   });
@@ -2264,7 +2378,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return isDemo ? INITIAL_MOCK_EXAM_MARKS : [];
     } catch (e) {
-      console.warn('Failed to parse saved exam marks:', e);
+      logger.warn('Failed to parse saved exam marks:', e);
       return [];
     }
   });
@@ -2800,7 +2914,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setClasses(merged);
       return merged;
     } catch (err) {
-      console.warn('[Firestore] Notice: Classes refresh error:', err);
+      logger.warn('[Firestore] Notice: Classes refresh error:', err);
       return classes;
     } finally {
       setLoadingClasses(false);
@@ -3052,7 +3166,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const remote = await fetchAllSchoolsAnalyticsSnapshotsFromFirestore(schoolIds);
       setAnalyticsSnapshotsBySchool((prev) => ({ ...prev, ...remote }));
     } catch (err) {
-      console.warn('[SmsContext][Analytics] Failed to load fleet analytics snapshots:', err);
+      logger.warn('[SmsContext][Analytics] Failed to load fleet analytics snapshots:', err);
     } finally {
       setLoadingAnalyticsSnapshots(false);
     }
@@ -3188,7 +3302,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return remoteLogs;
       } catch (err) {
-        console.warn('[AuditLog] Failed to load logs:', err);
+        logger.warn('[AuditLog] Failed to load logs:', err);
         return auditLogsBySchool[sid] || [];
       } finally {
         setLoadingAuditLogs(false);
@@ -3208,7 +3322,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const remote = await fetchAllSchoolsAuditLogsFromFirestore(schoolIds);
       setAuditLogsBySchool((prev) => ({ ...prev, ...remote }));
     } catch (err) {
-      console.warn('[AuditLog] Failed to load fleet audit logs:', err);
+      logger.warn('[AuditLog] Failed to load fleet audit logs:', err);
     } finally {
       setLoadingAuditLogs(false);
     }
@@ -3242,7 +3356,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           await saveAuditRetentionSettingsToFirestore(sid, nextCfg);
         } catch (err) {
-          console.warn('[AuditLog] Retention settings save warning:', err);
+          logger.warn('[AuditLog] Retention settings save warning:', err);
         }
       }
       return true;
@@ -3284,7 +3398,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const remoteDeleted = await clearOldAuditLogsInFirestore(sid, retDays);
             totalDeleted += Math.max(expiredIdSet.size, remoteDeleted);
           } catch (err) {
-            console.warn(`[AuditLog] Cleanup failed for school ${sid}:`, err);
+            logger.warn(`[AuditLog] Cleanup failed for school ${sid}:`, err);
             totalDeleted += expiredIdSet.size;
           }
         } else {
@@ -3951,7 +4065,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
       } catch (err) {
-        console.warn('[Notifications] Server dispatch fallback to TEST_MODE mock:', err);
+        logger.warn('[Notifications] Server dispatch fallback to TEST_MODE mock:', err);
       }
 
       // Console mock fallback when offline/demo or local without serverless auth token
@@ -5361,7 +5475,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             );
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: School notices fetch error:', err));
+        .catch((err) => logger.warn('[Firestore] Notice: School notices fetch error:', err));
     }
 
     fetchSubscriptionPlansFromFirestore()
@@ -5370,7 +5484,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSubscriptionPlans(mergeWithDefaultPlans(remotePlans));
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Plans fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Plans fetch error:', err));
 
     return () => {
       cancelled = true;
@@ -5625,7 +5739,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Classes fetch error:', err))
+      .catch((err) => logger.warn('[Firestore] Notice: Classes fetch error:', err))
       .finally(() => {
         if (!cancelled) setLoadingClasses(false);
       });
@@ -5639,7 +5753,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Teachers fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Teachers fetch error:', err));
 
     // 3. Sync students for active school (overlaying queued offline mutations)
     fetchStudentsFromFirestore(schoolId)
@@ -5655,7 +5769,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Students fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Students fetch error:', err));
 
     // 4. Sync attendance for active school (overlaying queued offline registers)
     fetchAttendanceFromFirestore(schoolId)
@@ -5666,7 +5780,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Attendance fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Attendance fetch error:', err));
 
     // 5. Sync join requests for active school
     fetchJoinRequestsFromFirestore(schoolId)
@@ -5675,7 +5789,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setJoinRequests(remoteRequests || []);
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Join requests fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Join requests fetch error:', err));
 
     // 6. Sync fee structures for active school
     fetchFeeStructuresFromFirestore(schoolId)
@@ -5686,7 +5800,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Fee structures fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Fee structures fetch error:', err));
 
     // 7. Sync fee payments for active school (overlaying queued offline fee payments)
     fetchFeePaymentsFromFirestore(schoolId)
@@ -5697,7 +5811,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Fee payments fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Fee payments fetch error:', err));
 
     // 8. Sync fee concessions & discount rules for active school
     fetchFeeConcessionsFromFirestore(schoolId)
@@ -5708,7 +5822,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Fee concessions fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Fee concessions fetch error:', err));
 
     // 9. Sync exams for active school
     fetchExamsFromFirestore(schoolId)
@@ -5719,7 +5833,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Exams fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Exams fetch error:', err));
 
     // 10. Sync exam marks for active school
     fetchMarksFromFirestore(schoolId)
@@ -5730,7 +5844,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Exam marks fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Exam marks fetch error:', err));
 
     // 11. Sync Phase D: Timetable, Homework & Certificates
     fetchTimetableFromFirestore(schoolId)
@@ -5741,7 +5855,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Timetable fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Timetable fetch error:', err));
 
     fetchHomeworkFromFirestore(schoolId)
       .then((remoteHomework) => {
@@ -5751,7 +5865,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Homework fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Homework fetch error:', err));
 
     fetchCertificatesFromFirestore(schoolId)
       .then((remoteCertificates) => {
@@ -5761,7 +5875,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Certificates fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Certificates fetch error:', err));
 
     fetchStudentPortalLinksForSchoolFromFirestore(schoolId)
       .then((linksMap) => {
@@ -5811,7 +5925,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 );
               }
             })
-            .catch((err) => console.warn('[Firestore] Notice: Salary structures fetch error:', err));
+            .catch((err) => logger.warn('[Firestore] Notice: Salary structures fetch error:', err));
 
           fetchPayslipsFromFirestore(schoolId)
             .then((remotePayslips) => {
@@ -5826,7 +5940,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 );
               }
             })
-            .catch((err) => console.warn('[Firestore] Notice: Payslips fetch error:', err));
+            .catch((err) => logger.warn('[Firestore] Notice: Payslips fetch error:', err));
           setOwnTeacherSalaryStructureState(null);
         } else {
           setSalaryStructures([]);
@@ -5889,7 +6003,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Lesson plans fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Lesson plans fetch error:', err));
 
     fetchSchoolQuestionPapersFromFirestore(schoolId, teacherAssignedClassIdsForAi)
       .then((remotePapers) => {
@@ -5904,7 +6018,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Question papers fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Question papers fetch error:', err));
 
     // 14. Sync School SaaS Subscription & Billing Payments (auto-assign 14-day Free Trial if missing)
     fetchSchoolSubscriptionFromFirestore(schoolId)
@@ -5923,11 +6037,11 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             [schoolId]: initialTrial,
           }));
           void saveSchoolSubscriptionToFirestore(initialTrial).catch((e) =>
-            console.warn('[Billing] Auto trial init error:', e)
+            logger.warn('[Billing] Auto trial init error:', e)
           );
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Subscription fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Subscription fetch error:', err));
 
     if (isAdminForSync) {
       fetchSchoolBillingPaymentsFromFirestore(schoolId)
@@ -5941,7 +6055,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: Billing payments fetch error:', err));
+        .catch((err) => logger.warn('[Firestore] Notice: Billing payments fetch error:', err));
     }
 
     // 15. Sync Notification Templates, Settings, Queue & Parent Preferences
@@ -5951,7 +6065,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setNotificationTemplates(mergeWithDefaultNotificationTemplates(schoolId, remoteTemplates));
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Notification templates fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Notification templates fetch error:', err));
 
     fetchNotificationSettingsFromFirestore(schoolId)
       .then((remoteNotifSettings) => {
@@ -5959,13 +6073,13 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setNotificationSettings(remoteNotifSettings || buildDefaultNotificationSettings(schoolId));
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Notification settings fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Notification settings fetch error:', err));
 
     fetchNotificationQueueFromFirestore(schoolId)
       .then((remoteQueue) => {
         if (!cancelled) setNotificationQueue(remoteQueue || []);
       })
-      .catch((err) => console.warn('[Firestore] Notice: Notification queue fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Notification queue fetch error:', err));
 
     fetchAllParentNotificationPrefsFromFirestore(schoolId)
       .then((remotePrefs) => {
@@ -5977,7 +6091,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setParentNotificationPrefsByStudent(nextMap);
         }
       })
-      .catch((err) => console.warn('[Firestore] Notice: Parent notification prefs fetch error:', err));
+      .catch((err) => logger.warn('[Firestore] Notice: Parent notification prefs fetch error:', err));
 
     const isAdmissionInchargeForSync = Boolean(currentUserProfile?.isAdmissionIncharge);
     if (isAdminForSync || isAdmissionInchargeForSync) {
@@ -5993,7 +6107,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }));
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: Import mappings fetch error:', err));
+        .catch((err) => logger.warn('[Firestore] Notice: Import mappings fetch error:', err));
     }
 
     if (isAdminForSync) {
@@ -6006,7 +6120,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }));
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: Export history fetch error:', err));
+        .catch((err) => logger.warn('[Firestore] Notice: Export history fetch error:', err));
 
       fetchBackupScheduleSettingsFromFirestore(schoolId)
         .then((remoteSched) => {
@@ -6017,7 +6131,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }));
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: Backup schedule fetch error:', err));
+        .catch((err) => logger.warn('[Firestore] Notice: Backup schedule fetch error:', err));
 
       fetchSchoolAnalyticsSnapshotsFromFirestore(schoolId)
         .then((remoteSnapshots) => {
@@ -6028,7 +6142,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }));
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: Analytics snapshots fetch error:', err));
+        .catch((err) => logger.warn('[Firestore] Notice: Analytics snapshots fetch error:', err));
 
       fetchAuditLogsFromFirestore(schoolId)
         .then((remoteLogs) => {
@@ -6039,7 +6153,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }));
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: Audit logs fetch error:', err));
+        .catch((err) => logger.warn('[Firestore] Notice: Audit logs fetch error:', err));
 
       fetchAuditRetentionSettingsFromFirestore(schoolId)
         .then((remoteRetCfg) => {
@@ -6050,7 +6164,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }));
           }
         })
-        .catch((err) => console.warn('[Firestore] Notice: Audit retention fetch error:', err));
+        .catch((err) => logger.warn('[Firestore] Notice: Audit retention fetch error:', err));
     }
 
     return () => {
@@ -6873,7 +6987,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const built = buildStudentLinkPayloads(student);
     if (!built) return;
     saveParentStudentLinkToFirestore(built.parentLink).catch((err) =>
-      console.warn('[ParentLink] Sync notice:', err)
+      logger.warn('[ParentLink] Sync notice:', err)
     );
   };
 
@@ -6893,7 +7007,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
     if (isDeviceOffline()) return;
     Promise.all(built.studentLinks.map((lnk) => saveStudentPortalLinkToFirestore(lnk))).catch((err) =>
-      console.warn('[StudentLink] Sync notice:', err)
+      logger.warn('[StudentLink] Sync notice:', err)
     );
   };
 
@@ -7050,7 +7164,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (!demoMode && !isDeviceOffline()) {
       void saveBulkImportMappingToFirestore(activeSchool.id, profile).catch((err) =>
-        console.warn('[BulkImport] Failed to persist school mapping:', err)
+        logger.warn('[BulkImport] Failed to persist school mapping:', err)
       );
     }
   };
@@ -7139,34 +7253,53 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
-    const { importedStudents, failedRows, classCountDeltas } =
-      await batchWriteStudentsToFirestore({
-        schoolId: activeSchool.id,
-        items: prepared,
-        existingClasses: classes,
-        onProgress,
-      });
+    emitSaveStatus('saving', 'Saving...', 'bulkImportStudents');
+    try {
+      const { importedStudents, failedRows, classCountDeltas } =
+        await batchWriteStudentsToFirestore({
+          schoolId: activeSchool.id,
+          items: prepared,
+          existingClasses: classes,
+          onProgress,
+        });
 
-    if (importedStudents.length > 0) {
-      setStudents((prev) => [...importedStudents, ...prev]);
-      setClasses((prev) =>
-        prev.map((c) =>
-          classCountDeltas[c.id]
-            ? { ...c, totalStudents: (c.totalStudents || 0) + classCountDeltas[c.id] }
-            : c
-        )
+      if (importedStudents.length > 0) {
+        setStudents((prev) => [...importedStudents, ...prev]);
+        setClasses((prev) =>
+          prev.map((c) =>
+            classCountDeltas[c.id]
+              ? { ...c, totalStudents: (c.totalStudents || 0) + classCountDeltas[c.id] }
+              : c
+          )
+        );
+        emitSaveStatus('saved', 'Saved successfully', 'bulkImportStudents', 3000);
+      } else if (failedRows.length > 0) {
+        emitSaveStatus(
+          'error',
+          `Save failed: ${failedRows.length} student row(s) failed`,
+          'bulkImportStudents',
+          5000
+        );
+      }
+
+      return {
+        entityType: 'students',
+        totalRows: prepared.length,
+        validCount: prepared.length,
+        importedCount: importedStudents.length,
+        failedCount: failedRows.length,
+        failedRows,
+        classCountDeltas,
+      };
+    } catch (err: any) {
+      emitSaveStatus(
+        'error',
+        `Save failed: ${err?.message || 'Bulk student import failed'}`,
+        'bulkImportStudents',
+        5000
       );
+      throw err;
     }
-
-    return {
-      entityType: 'students',
-      totalRows: prepared.length,
-      validCount: prepared.length,
-      importedCount: importedStudents.length,
-      failedCount: failedRows.length,
-      failedRows,
-      classCountDeltas,
-    };
   };
 
   const bulkImportTeachers = async (
@@ -7234,25 +7367,44 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
-    const { importedTeachers, failedRows } = await batchWriteTeachersToFirestore({
-      schoolId: activeSchool.id,
-      items: prepared,
-      onProgress,
-    });
+    emitSaveStatus('saving', 'Saving...', 'bulkImportTeachers');
+    try {
+      const { importedTeachers, failedRows } = await batchWriteTeachersToFirestore({
+        schoolId: activeSchool.id,
+        items: prepared,
+        onProgress,
+      });
 
-    if (importedTeachers.length > 0) {
-      setTeachers((prev) => [...importedTeachers, ...prev]);
+      if (importedTeachers.length > 0) {
+        setTeachers((prev) => [...importedTeachers, ...prev]);
+        emitSaveStatus('saved', 'Saved successfully', 'bulkImportTeachers', 3000);
+      } else if (failedRows.length > 0) {
+        emitSaveStatus(
+          'error',
+          `Save failed: ${failedRows.length} teacher row(s) failed`,
+          'bulkImportTeachers',
+          5000
+        );
+      }
+
+      return {
+        entityType: 'teachers',
+        totalRows: prepared.length,
+        validCount: prepared.length,
+        importedCount: importedTeachers.length,
+        failedCount: failedRows.length,
+        failedRows,
+        classCountDeltas: {},
+      };
+    } catch (err: any) {
+      emitSaveStatus(
+        'error',
+        `Save failed: ${err?.message || 'Bulk teacher import failed'}`,
+        'bulkImportTeachers',
+        5000
+      );
+      throw err;
     }
-
-    return {
-      entityType: 'teachers',
-      totalRows: prepared.length,
-      validCount: prepared.length,
-      importedCount: importedTeachers.length,
-      failedCount: failedRows.length,
-      failedRows,
-      classCountDeltas: {},
-    };
   };
 
   // =========================================================================
@@ -7346,7 +7498,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
         return list;
       } catch (err) {
-        console.warn('[DataExport] Failed to load export history:', err);
+        logger.warn('[DataExport] Failed to load export history:', err);
         return exportHistoryBySchool[schoolId] || [];
       }
     },
@@ -7380,7 +7532,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         await saveBackupScheduleSettingsToFirestore(activeSchool.id, merged);
       } catch (err) {
-        console.warn('[DataExport] Backup schedule Firestore sync warning:', err);
+        logger.warn('[DataExport] Backup schedule Firestore sync warning:', err);
         return false;
       }
     }
@@ -7517,7 +7669,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     upsertLocalRecord(pendingRecord);
     if (!demoMode && !isDeviceOffline()) {
       void saveExportHistoryRecordToFirestore(school.id, pendingRecord).catch((e) =>
-        console.warn('[DataExport] Pending history sync notice:', e)
+        logger.warn('[DataExport] Pending history sync notice:', e)
       );
     }
 
@@ -7709,7 +7861,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void runSchoolDataExport({
       exportType: backupScheduleSettings.exportType,
       format: backupScheduleSettings.format,
-    }).catch((err) => console.warn('[ScheduledBackup] Auto-backup notice:', err));
+    }).catch((err) => logger.warn('[ScheduledBackup] Auto-backup notice:', err));
   }, [
     effectiveRole,
     isSuperAdmin,
@@ -8182,7 +8334,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         prev.map((s) => (s.id === activeSchool.id ? { ...s, analytics: nextAnalytics } : s))
       );
       saveSchoolAnalyticsToFirestore(activeSchool.id, nextAnalytics).catch((err) =>
-        console.warn('[Firestore] Notice: School analytics sync error:', err)
+        logger.warn('[Firestore] Notice: School analytics sync error:', err)
       );
 
       // Also persist daily & monthly pre-calculated zero-PII snapshots when admin is signed in
@@ -8226,7 +8378,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           saveSchoolAnalyticsSnapshotToFirestore(activeSchool.id, monthlySnap),
           saveSchoolAnalyticsSnapshotToFirestore(activeSchool.id, dailySnap),
         ]).catch((err) =>
-          console.warn('[Firestore] Notice: Analytics snapshot sync error:', err)
+          logger.warn('[Firestore] Notice: Analytics snapshot sync error:', err)
         );
       }
     }, 1500);
@@ -8315,7 +8467,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ]);
         return true;
       } catch (err) {
-        console.warn('[Firestore] Notice: Manual analytics snapshot refresh error:', err);
+        logger.warn('[Firestore] Notice: Manual analytics snapshot refresh error:', err);
         return false;
       }
     },
@@ -9331,7 +9483,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             )
           );
         } catch (err) {
-          console.warn('[ParentDashboard] Student invite init notice:', err);
+          logger.warn('[ParentDashboard] Student invite init notice:', err);
         }
       }
     }
@@ -10842,6 +10994,8 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         syncError,
         clearSyncError,
+        saveStatus,
+        clearSaveStatus,
         superAdminSyncStatus,
         retrySuperAdminSync: async () =>
           retrySuperAdminSyncFn ? await retrySuperAdminSyncFn() : false,
@@ -11068,6 +11222,54 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         stats,
       }}
     >
+      {/* Real-Time Data Save & Sync Status Toast */}
+      {saveStatus && (
+        <div
+          data-testid="save-status-toast"
+          role={saveStatus.phase === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`no-print fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-[9998] max-w-sm px-4 py-2.5 rounded-xl shadow-xl border flex items-center gap-2.5 text-xs sm:text-sm font-semibold animate-in fade-in slide-in-from-bottom-2 duration-150 ${
+            saveStatus.phase === 'saving'
+              ? 'bg-amber-50 dark:bg-amber-950/95 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100'
+              : saveStatus.phase === 'saved'
+              ? 'bg-emerald-600 dark:bg-emerald-700 border-emerald-500 text-white'
+              : saveStatus.phase === 'offline'
+              ? 'bg-orange-600 dark:bg-orange-700 border-orange-500 text-white'
+              : 'bg-red-600 dark:bg-red-700 border-red-500 text-white'
+          }`}
+        >
+          {saveStatus.phase === 'saving' && (
+            <Loader2 className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 animate-spin" />
+          )}
+          {saveStatus.phase === 'saved' && (
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-100" />
+          )}
+          {saveStatus.phase === 'offline' && (
+            <AlertTriangle className="w-4 h-4 shrink-0 text-orange-100" />
+          )}
+          {saveStatus.phase === 'error' && (
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-100" />
+          )}
+          <span className="truncate">{saveStatus.message}</span>
+          {saveStatus.phase !== 'saving' && (
+            <button
+              type="button"
+              onClick={clearSaveStatus}
+              className={`ml-1 p-0.5 rounded transition cursor-pointer ${
+                saveStatus.phase === 'saved'
+                  ? 'text-emerald-100 hover:bg-emerald-700/60 hover:text-white'
+                  : saveStatus.phase === 'offline'
+                  ? 'text-orange-100 hover:bg-orange-700/60 hover:text-white'
+                  : 'text-red-100 hover:bg-red-700/60 hover:text-white'
+              }`}
+              title="Dismiss"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Cloud Sync Failure Toast Banner with Retry */}
       {syncError && (
         <div

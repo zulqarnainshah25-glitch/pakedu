@@ -15,6 +15,7 @@ import {
   getAdminSdkDiagnostics,
   verifyFirebaseAdminHealth,
 } from './_firebaseAdmin';
+import { logger } from '../src/utils/logger';
 
 const SITE_ORIGIN = 'https://pakedu.vercel.app';
 
@@ -98,7 +99,7 @@ async function handleSitemap(_req: any, res: any) {
       });
     }
   } catch (err) {
-    console.warn('[api/system?action=sitemap] Falling back to static/seed URLs:', err);
+    logger.warn('[api/system?action=sitemap] Falling back to static/seed URLs:', err);
   }
 
   const urls: string[] = [

@@ -1,5 +1,6 @@
 import type { Express } from 'express';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { logger } from './logger';
 import {
   cleanCVDocumentText,
   cleanText,
@@ -631,7 +632,7 @@ export async function handleCvBuild(
         };
       }
     } catch (err) {
-      console.warn('[CV-API] Gemini call error, falling back to deterministic rewriter:', err);
+      logger.warn('[CV-API] Gemini call error, falling back to deterministic rewriter:', err);
     }
   }
 

@@ -2618,10 +2618,10 @@ export const FeeManagement: React.FC<FeeManagementProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="p-8 text-center bg-[#FAF8F5] dark:bg-[#2C1215]/40 rounded-xl border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#57534E]">
-                  <UserCheck className="w-8 h-8 mx-auto text-[#78716C] mb-2 opacity-60" />
+                <div className="p-8 text-center bg-[#FAF8F5] dark:bg-[#2C1215]/40 rounded-xl border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#57534E] dark:text-[#D6CCC2]">
+                  <UserCheck className="w-8 h-8 mx-auto text-[#78716C] dark:text-[#D6CCC2] mb-2 opacity-60" />
                   <p className="font-semibold">No student selected</p>
-                  <p className="text-[11px] text-[#78716C] mt-0.5">
+                  <p className="text-[11px] text-[#78716C] dark:text-[#D6CCC2] mt-0.5">
                     Select a class and student above to calculate monthly fees and generate voucher.
                   </p>
                 </div>
@@ -3308,7 +3308,7 @@ export const FeeManagement: React.FC<FeeManagementProps> = ({
                 </div>
                 <div className="overflow-x-auto max-h-72">
                   <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/60 text-[#57534E] font-bold uppercase text-[10px]">
+                    <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/60 text-[#57534E] dark:text-[#D6CCC2] font-bold uppercase text-[10px]">
                       <tr>
                         <th className="py-2.5 px-4">GR No</th>
                         <th className="py-2.5 px-4">Student Name</th>

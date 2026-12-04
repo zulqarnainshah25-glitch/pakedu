@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { logger } from '../../../utils/logger';
 
 export interface CachedExportArchiveEntry {
   exportId: string;
@@ -47,7 +48,7 @@ export async function cacheExportArchiveBlob(entry: CachedExportArchiveEntry): P
     const db = await promise;
     await db.put('exportArchives', entry);
   } catch (err) {
-    console.warn('[ExportCache] Failed to cache export archive:', err);
+    logger.warn('[ExportCache] Failed to cache export archive:', err);
   }
 }
 

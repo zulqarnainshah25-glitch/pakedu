@@ -937,8 +937,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     <div
       className={
         isMandatoryGate
-          ? 'no-print min-h-[100dvh] w-full flex flex-col items-center justify-center p-0 sm:p-4 lg:p-6 bg-[#F3EFEA] relative overflow-y-auto'
-          : 'no-print fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#2C1215]/75 backdrop-blur-sm animate-fadeIn overflow-y-auto'
+          ? 'no-print min-h-[100dvh] w-full flex flex-col items-center justify-center p-0 sm:p-4 lg:p-6 bg-[#F3EFEA] relative overflow-y-auto app-safe-screen'
+          : 'no-print fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-[#2C1215]/75 backdrop-blur-sm animate-fadeIn overflow-y-auto app-safe-screen'
       }
       role="dialog"
       aria-modal="true"
@@ -966,7 +966,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       <div className="relative w-full max-w-5xl bg-[#FFFDF9] dark:bg-[#211415] sm:rounded-2xl lg:rounded-3xl shadow-2xl border-0 sm:border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[100dvh] sm:min-h-0">
         {/* Right Branding Panel on Desktop | Slim Top Banner on Mobile */}
         <div
-          className="order-1 lg:order-2 lg:col-span-5 p-4 sm:p-6 lg:p-8 text-[#FAF8F5] flex flex-col justify-between relative overflow-hidden"
+          className="order-1 lg:order-2 lg:col-span-5 px-4 pb-4 pt-[max(1rem,var(--app-safe-top,0px))] sm:p-6 lg:p-8 text-[#FAF8F5] flex flex-col justify-between relative overflow-hidden"
           style={{
             background: 'linear-gradient(155deg, #58181D 0%, #3F1014 100%)',
           }}
@@ -1166,7 +1166,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                 <div className="relative my-4 flex items-center justify-center">
                   <div className="border-t border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] w-full" />
-                  <span className="bg-[#FFFDF9] dark:bg-[#211415] px-3 text-[11px] uppercase tracking-wider text-[#78716C] font-medium whitespace-nowrap">
+                  <span className="bg-[#FFFDF9] dark:bg-[#211415] px-3 text-[11px] uppercase tracking-wider text-[#78716C] dark:text-[#D6CCC2] font-medium whitespace-nowrap">
                     or continue with email
                   </span>
                   <div className="border-t border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] w-full" />
@@ -1203,7 +1203,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
-                            <div className={`p-1 rounded-md ${accountIntent === 'general' ? 'bg-[#7F1D1D] text-white' : 'bg-[#F3EFEA] dark:bg-[#3F1014] text-[#78716C]'}`}>
+                            <div className={`p-1 rounded-md ${accountIntent === 'general' ? 'bg-[#7F1D1D] text-white' : 'bg-[#F3EFEA] dark:bg-[#3F1014] text-[#78716C] dark:text-[#D6CCC2]'}`}>
                               <Sparkles className="w-3.5 h-3.5" />
                             </div>
                             <span className="text-xs font-bold leading-tight">General User</span>
@@ -1232,7 +1232,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
-                            <div className={`p-1 rounded-md ${accountIntent === 'sms' ? 'bg-[#7F1D1D] text-white' : 'bg-[#F3EFEA] dark:bg-[#3F1014] text-[#78716C]'}`}>
+                            <div className={`p-1 rounded-md ${accountIntent === 'sms' ? 'bg-[#7F1D1D] text-white' : 'bg-[#F3EFEA] dark:bg-[#3F1014] text-[#78716C] dark:text-[#D6CCC2]'}`}>
                               <Building className="w-3.5 h-3.5" />
                             </div>
                             <span className="text-xs font-bold leading-tight">School Staff</span>
@@ -1261,7 +1261,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
-                            <div className={`p-1 rounded-md ${accountIntent === 'parent' ? 'bg-[#7F1D1D] text-white' : 'bg-[#F3EFEA] dark:bg-[#3F1014] text-[#78716C]'}`}>
+                            <div className={`p-1 rounded-md ${accountIntent === 'parent' ? 'bg-[#7F1D1D] text-white' : 'bg-[#F3EFEA] dark:bg-[#3F1014] text-[#78716C] dark:text-[#D6CCC2]'}`}>
                               <GraduationCap className="w-3.5 h-3.5" />
                             </div>
                             <span className="text-xs font-bold leading-tight">Parent / Guardian</span>
@@ -1290,7 +1290,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
-                            <div className={`p-1 rounded-md ${accountIntent === 'student' ? 'bg-[#C2410C] text-white' : 'bg-[#F3EFEA] dark:bg-[#3F1014] text-[#78716C]'}`}>
+                            <div className={`p-1 rounded-md ${accountIntent === 'student' ? 'bg-[#C2410C] text-white' : 'bg-[#F3EFEA] dark:bg-[#3F1014] text-[#78716C] dark:text-[#D6CCC2]'}`}>
                               <GraduationCap className="w-3.5 h-3.5" />
                             </div>
                             <span className="text-xs font-bold leading-tight">Student Account (Read-Only Portal)</span>

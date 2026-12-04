@@ -1,4 +1,5 @@
 import { jwtVerify, createRemoteJWKSet, JWTPayload } from 'jose';
+import { logger } from '../src/utils/logger';
 
 /**
  * Serverless Security Suite for PakEdu Vercel Endpoints (/api/*)
@@ -77,7 +78,7 @@ export async function authenticateRequest(
 
     return { uid, email, payload };
   } catch (err: any) {
-    console.warn('[ServerlessAuth] Token verification failed:', err.message || err);
+    logger.warn('[ServerlessAuth] Token verification failed:', err.message || err);
     res.status(401).json({
       error: 'Unauthorized: The provided Firebase ID token is invalid or expired.',
       code: err.code || 'auth/invalid-token',
@@ -193,7 +194,7 @@ async function incrementCounter(
         return { count, ttlSeconds: ttl };
       }
     } catch (err) {
-      console.warn('[RateLimit] Upstash/KV REST failed, using in-memory store:', err);
+      logger.warn('[RateLimit] Upstash/KV REST failed, using in-memory store:', err);
     }
   }
 

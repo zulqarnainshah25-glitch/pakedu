@@ -27,6 +27,7 @@ import {
   type ConflictResolutionChoice,
   type EnqueueOfflineMutationInput,
 } from '../../../services/offlineSyncService';
+import { logger } from '../../../utils/logger';
 import {
   School,
   UserProfile,
@@ -663,7 +664,7 @@ export async function fetchApprovedSchoolStaffUsersFromFirestore(
     });
     return staff;
   } catch (err) {
-    console.warn('[Firestore] Approved staff users fetch notice:', err);
+    logger.warn('[Firestore] Approved staff users fetch notice:', err);
     return [];
   }
 }
@@ -3430,7 +3431,7 @@ export async function batchWriteStudentsToFirestore(params: {
           await classBatch.commit();
         }
       } catch (classErr) {
-        console.warn('[Firestore][BulkImport] Class count update notice:', classErr);
+        logger.warn('[Firestore][BulkImport] Class count update notice:', classErr);
       }
     }
   }
@@ -3722,7 +3723,7 @@ export async function saveAuditLogToFirestore(
     await setDoc(doc(db, 'schools', schoolId, 'auditLogs', record.id), payload);
     return true;
   } catch (err) {
-    console.warn(`[AuditLog] Non-blocking write notice at ${path}:`, err);
+    logger.warn(`[AuditLog] Non-blocking write notice at ${path}:`, err);
     return false;
   }
 }
@@ -3886,7 +3887,7 @@ export function subscribeToUserChatsInFirestore(
       onUpdate(threads);
     },
     (err) => {
-      console.warn('[Firestore] Chat threads listener notice:', err);
+      logger.warn('[Firestore] Chat threads listener notice:', err);
       onError?.(err);
     }
   );
@@ -3916,7 +3917,7 @@ export function subscribeToChatMessagesInFirestore(
       onUpdate(messages);
     },
     (err) => {
-      console.warn(`[Firestore] Chat messages listener notice for ${chatId}:`, err);
+      logger.warn(`[Firestore] Chat messages listener notice for ${chatId}:`, err);
       onError?.(err);
     }
   );
@@ -3981,7 +3982,7 @@ export async function markChatThreadReadInFirestore(
       { merge: true }
     );
   } catch (err) {
-    console.warn('[Firestore] Mark chat read notice:', err);
+    logger.warn('[Firestore] Mark chat read notice:', err);
   }
 }
 
@@ -4013,7 +4014,7 @@ export function subscribeToSupportTicketsInFirestore(
       onUpdate(tickets);
     },
     (err) => {
-      console.warn('[Firestore] Support tickets listener notice:', err);
+      logger.warn('[Firestore] Support tickets listener notice:', err);
       onError?.(err);
     }
   );
@@ -4054,7 +4055,7 @@ export async function fetchPublishedBlogPostsFromFirestore(): Promise<BlogPost[]
         )
       );
   } catch (err) {
-    console.warn('[Firestore] Fetch published blog posts notice:', err);
+    logger.warn('[Firestore] Fetch published blog posts notice:', err);
     return [];
   }
 }
@@ -4071,7 +4072,7 @@ export async function fetchAllBlogPostsForAdminFromFirestore(): Promise<BlogPost
         )
       );
   } catch (err) {
-    console.warn('[Firestore] Fetch all blog posts (admin) notice:', err);
+    logger.warn('[Firestore] Fetch all blog posts (admin) notice:', err);
     return [];
   }
 }
@@ -4091,7 +4092,7 @@ export async function fetchBlogPostBySlugFromFirestore(
     const d = snap.docs[0];
     return normalizeTimestamps({ id: d.id, ...(d.data() as any) }) as BlogPost;
   } catch (err) {
-    console.warn('[Firestore] Fetch blog post by slug notice:', err);
+    logger.warn('[Firestore] Fetch blog post by slug notice:', err);
     return null;
   }
 }

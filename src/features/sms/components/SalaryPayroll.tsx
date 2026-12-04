@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
+import { logger } from '../../../utils/logger';
 import {
   EmployeePayslip,
   PayrollSettings,
@@ -176,7 +177,7 @@ export const SalaryPayroll: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
         }
       })
       .catch((err) => {
-        console.warn('[SalaryPayroll] Super Admin school load error:', err);
+        logger.warn('[SalaryPayroll] Super Admin school load error:', err);
       })
       .finally(() => {
         if (!cancelled) setLoadingSchoolPayroll(false);
@@ -1370,7 +1371,7 @@ export const SalaryPayroll: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
         </div>
 
         {loadingSchoolPayroll && (
-          <div className="p-4 bg-[#FAF8F5] dark:bg-[#2C1215]/40 border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#57534E] flex items-center gap-2">
+          <div className="p-4 bg-[#FAF8F5] dark:bg-[#2C1215]/40 border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#57534E] dark:text-[#D6CCC2] flex items-center gap-2">
             <RefreshCw className="w-4 h-4 animate-spin text-[#7F1D1D]" />
             <span>Loading payroll records for {targetSchool?.name}...</span>
           </div>
@@ -1791,7 +1792,7 @@ export const SalaryPayroll: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                                 <button
                                   type="button"
                                   onClick={() => handleReopenToDraft(slip)}
-                                  className="min-h-[34px] p-1.5 rounded-lg bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E] hover:text-[#1C1917] cursor-pointer"
+                                  className="min-h-[34px] p-1.5 rounded-lg bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2] hover:text-[#1C1917] dark:hover:text-[#FAF8F5] cursor-pointer"
                                   title="Unlock draft to adjust before payment"
                                 >
                                   <Unlock className="w-3.5 h-3.5" />
@@ -2168,7 +2169,7 @@ export const SalaryPayroll: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                 Salary Payment Ledger ({filteredHistoryPayslips.length} Record{filteredHistoryPayslips.length === 1 ? '' : 's'})
               </h3>
               {filteredHistoryPayslips.length === 0 ? (
-                <div className="py-10 text-center bg-[#FAF8F5] dark:bg-[#2C1215]/40 rounded-xl border border-dashed border-[#E7E0D4] text-xs text-[#78716C]">
+                <div className="py-10 text-center bg-[#FAF8F5] dark:bg-[#2C1215]/40 rounded-xl border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#78716C] dark:text-[#D6CCC2]">
                   No salary payment records match the selected year, employee, or status filters.
                 </div>
               ) : (
@@ -2259,7 +2260,7 @@ export const SalaryPayroll: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                 </span>
               </div>
               {filteredStructureAuditRows.length === 0 ? (
-                <div className="py-8 text-center bg-[#FAF8F5] dark:bg-[#2C1215]/40 rounded-xl border border-dashed border-[#E7E0D4] text-xs text-[#78716C]">
+                <div className="py-8 text-center bg-[#FAF8F5] dark:bg-[#2C1215]/40 rounded-xl border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#78716C] dark:text-[#D6CCC2]">
                   No salary structure additions or edits recorded yet.
                 </div>
               ) : (

@@ -23,6 +23,7 @@ import {
   parseServerEnv,
 } from './src/utils/envConfig';
 import { registerCvBuilderEndpoints } from './src/utils/cvBuilderApi';
+import { logger } from './src/utils/logger';
 import {
   generateLessonPlanWithGemini,
   generateQuestionPaperWithGemini,
@@ -145,7 +146,7 @@ async function generateStructuredJsonWithRetry(
       lastError = new Error(`Empty response from ${attempt.model}`);
     } catch (err) {
       lastError = err;
-      console.warn(`Gemini attempt with ${attempt.model} failed, trying fallback model...`, err);
+      logger.warn(`Gemini attempt with ${attempt.model} failed, trying fallback model...`, err);
     }
   }
 
@@ -331,7 +332,7 @@ app.post('/api/generate-lesson-plan', async (req, res) => {
       plan,
     });
   } catch (error) {
-    console.warn('Gemini generation encountered an issue, serving curriculum fallback:', error);
+    logger.warn('Gemini generation encountered an issue, serving curriculum fallback:', error);
     const fallbackPlan = buildFallbackLessonPlan({
       board,
       section,
@@ -572,7 +573,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
+    logger.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 }
 

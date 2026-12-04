@@ -1,3 +1,5 @@
+import { logger } from './logger';
+
 /**
  * Applies the `printing-mode` CSS class to document.body which hides the sidebar,
  * header, input forms, and action buttons, leaving ONLY the A4 printable document container visible,
@@ -19,10 +21,10 @@ export function triggerPrintDocument(): void {
           printBackground: true,
         });
         if (result && !result.success && result.error && result.error !== 'cancelled') {
-          console.warn('[printDocument] Electron print failed:', result.error);
+          logger.warn('[printDocument] Electron print failed:', result.error);
         }
       } catch (err) {
-        console.warn('[printDocument] Electron print IPC error:', err);
+        logger.warn('[printDocument] Electron print IPC error:', err);
       } finally {
         cleanup();
       }

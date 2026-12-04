@@ -1,3 +1,5 @@
+import { logger } from '../../../utils/logger';
+
 /**
  * Desktop, Mobile & WebView-Compatible File Saver Utility
  * Supports Desktop Electron Native Save Dialog (IPC), Capacitor Native Filesystem,
@@ -57,7 +59,7 @@ export async function saveFileUniversal(
       }
     }
   } catch (capErr) {
-    console.warn('[mobileFileSaver] Capacitor native save fallback:', capErr);
+    logger.warn('[mobileFileSaver] Capacitor native save fallback:', capErr);
   }
 
   // Strategy 2: Web Share API for Mobile Android browsers & WebViews

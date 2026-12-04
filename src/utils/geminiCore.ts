@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { getEffectiveGeminiApiKey } from './envConfig';
+import { logger } from './logger';
 import {
   computeBalancedMarksDistribution,
   GeneratedQuestionPaper,
@@ -194,7 +195,7 @@ Return ONLY a raw JSON object (no markdown, no backticks, no code blocks) with E
       };
     } catch (err) {
       lastError = err;
-      console.warn(`Attempt with ${model} failed, failing over to next model:`, err);
+      logger.warn(`Attempt with ${model} failed, failing over to next model:`, err);
     }
   }
 
@@ -361,7 +362,7 @@ Verify every single question comes directly from the Syllabus Covered and matche
       };
     } catch (err) {
       lastError = err;
-      console.warn(`Question paper generation attempt with ${model} failed, trying next model:`, err);
+      logger.warn(`Question paper generation attempt with ${model} failed, trying next model:`, err);
     }
   }
 

@@ -1099,7 +1099,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[11px] font-semibold text-[#57534E] uppercase tracking-wider">
+                <tr className="border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[11px] font-semibold text-[#57534E] dark:text-[#D6CCC2] uppercase tracking-wider">
                   <th className="py-3 px-4">Date / Time</th>
                   <th className="py-3 px-4">User</th>
                   <th className="py-3 px-4">Plan &amp; Amount</th>
@@ -1219,7 +1219,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[11px] font-semibold text-[#57534E] uppercase tracking-wider">
+                  <tr className="border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[11px] font-semibold text-[#57534E] dark:text-[#D6CCC2] uppercase tracking-wider">
                     <th className="py-3 px-4">Name</th>
                     <th className="py-3 px-4">Email</th>
                     <th className="py-3 px-4">Current Plan</th>
@@ -1287,7 +1287,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[11px] font-semibold text-[#57534E] uppercase tracking-wider">
+                  <tr className="border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[11px] font-semibold text-[#57534E] dark:text-[#D6CCC2] uppercase tracking-wider">
                     <th className="py-3 px-4">CV Title</th>
                     <th className="py-3 px-4">Candidate</th>
                     <th className="py-3 px-4">Target Role</th>

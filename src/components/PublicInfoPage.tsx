@@ -56,7 +56,7 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
   }[kind];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917]">
+    <div className="min-h-[100dvh] flex flex-col bg-[#FAF8F5] text-[#1C1917]">
       <SeoHead
         title={meta.title}
         description={meta.description}

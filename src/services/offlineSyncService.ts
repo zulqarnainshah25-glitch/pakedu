@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { logger } from '../utils/logger';
 
 export type OfflineEntityType =
   | 'attendance'
@@ -150,7 +151,7 @@ async function getDb(): Promise<IDBPDatabase<PakEduOfflineSyncSchema> | null> {
         }
       },
     }).catch((err) => {
-      console.warn('[OfflineSync] IndexedDB unavailable, falling back to memory queue:', err);
+      logger.warn('[OfflineSync] IndexedDB unavailable, falling back to memory queue:', err);
       dbPromise = null;
       throw err;
     });

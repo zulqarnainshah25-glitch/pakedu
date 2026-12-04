@@ -518,7 +518,7 @@ export const DataExportPanel: React.FC<DataExportPanelProps> = ({
 
         <div className="overflow-x-auto">
           <table className="min-w-[680px] w-full text-xs text-left">
-            <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/70 text-[11px] uppercase text-[#57534E]">
+            <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/70 text-[11px] uppercase text-[#57534E] dark:text-[#D6CCC2]">
               <tr>
                 <th className="py-2.5 px-4">Export Type</th>
                 <th className="py-2.5 px-4">Records &amp; Size</th>

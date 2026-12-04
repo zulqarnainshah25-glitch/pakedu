@@ -181,7 +181,7 @@ export const AnalyticsDashboardPanel: React.FC<{
 
   if (resolvedMode === 'restricted') {
     return (
-      <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] rounded-2xl p-8 text-center text-xs text-[#57534E]">
+      <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-8 text-center text-xs text-[#57534E] dark:text-[#D6CCC2]">
         Analytics dashboard access is restricted to Administrators, Super Admin, and assigned Class Teachers.
       </div>
     );
@@ -226,21 +226,21 @@ export const AnalyticsDashboardPanel: React.FC<{
           {preset === 'custom' && (
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <div className="flex items-center gap-2 text-xs">
-                <span className="font-semibold text-[#57534E]">From:</span>
+                <span className="font-semibold text-[#57534E] dark:text-[#D6CCC2]">From:</span>
                 <input
                   type="date"
                   value={customStart}
                   onChange={(e) => setCustomStart(e.target.value)}
-                  className="px-2.5 py-1 rounded-lg border border-[#E7E0D4] bg-[#FAF8F5] text-xs font-semibold"
+                  className="px-2.5 py-1 rounded-lg border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-xs font-semibold text-[#1C1917] dark:text-[#FAF8F5]"
                 />
               </div>
               <div className="flex items-center gap-2 text-xs">
-                <span className="font-semibold text-[#57534E]">To:</span>
+                <span className="font-semibold text-[#57534E] dark:text-[#D6CCC2]">To:</span>
                 <input
                   type="date"
                   value={customEnd}
                   onChange={(e) => setCustomEnd(e.target.value)}
-                  className="px-2.5 py-1 rounded-lg border border-[#E7E0D4] bg-[#FAF8F5] text-xs font-semibold"
+                  className="px-2.5 py-1 rounded-lg border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-xs font-semibold text-[#1C1917] dark:text-[#FAF8F5]"
                 />
               </div>
             </div>
@@ -248,29 +248,29 @@ export const AnalyticsDashboardPanel: React.FC<{
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="p-4 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/60 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.12)]">
-              <div className="text-[11px] font-bold uppercase text-[#57534E]">Assigned Classes</div>
+              <div className="text-[11px] font-bold uppercase text-[#57534E] dark:text-[#D6CCC2]">Assigned Classes</div>
               <div className="text-2xl font-extrabold text-[#1C1917] dark:text-[#FAF8F5] mt-1">
                 {teacherMetrics.classSummaries.length}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/60 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.12)]">
-              <div className="text-[11px] font-bold uppercase text-[#57534E]">Assigned Students</div>
+              <div className="text-[11px] font-bold uppercase text-[#57534E] dark:text-[#D6CCC2]">Assigned Students</div>
               <div className="text-2xl font-extrabold text-[#1C1917] dark:text-[#FAF8F5] mt-1">
                 {teacherMetrics.totalAssignedStudents}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/60 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.12)]">
-              <div className="text-[11px] font-bold uppercase text-[#57534E]">Class Attendance</div>
+              <div className="text-[11px] font-bold uppercase text-[#57534E] dark:text-[#D6CCC2]">Class Attendance</div>
               <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-1">
                 {teacherMetrics.overallAttendancePct}%
               </div>
             </div>
             <div className="p-4 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/60 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.12)]">
-              <div className="text-[11px] font-bold uppercase text-[#57534E]">Homework Completion</div>
+              <div className="text-[11px] font-bold uppercase text-[#57534E] dark:text-[#D6CCC2]">Homework Completion</div>
               <div className="text-2xl font-extrabold text-[#C2410C] mt-1">
                 {teacherMetrics.homeworkCompletionPct}%
               </div>
-              <div className="text-[11px] text-[#57534E]">
+              <div className="text-[11px] text-[#57534E] dark:text-[#D6CCC2]">
                 {teacherMetrics.totalHomeworkAssigned} task(s) in period
               </div>
             </div>
@@ -278,7 +278,7 @@ export const AnalyticsDashboardPanel: React.FC<{
         </div>
 
         {teacherMetrics.classSummaries.length === 0 ? (
-          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] rounded-2xl p-8 text-center text-xs text-[#78716C]">
+          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-8 text-center text-xs text-[#78716C] dark:text-[#D6CCC2]">
             No assigned classes found for your account yet. Contact School Admin to assign sections.
           </div>
         ) : (
@@ -503,15 +503,15 @@ export const AnalyticsDashboardPanel: React.FC<{
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 shadow-xs">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#57534E] dark:text-[#D6CCC2]">
                   Active Enrollment
                 </span>
-                <Users className="w-4 h-4 text-[#7F1D1D]" />
+                <Users className="w-4 h-4 text-[#7F1D1D] dark:text-[#FCA5A5]" />
               </div>
               <div className="text-2xl font-extrabold text-[#1C1917] dark:text-[#FAF8F5] mt-1">
                 {headlineTotalStudents.toLocaleString()}
               </div>
-              <div className="text-[11px] text-[#57534E] mt-1">
+              <div className="text-[11px] text-[#57534E] dark:text-[#D6CCC2] mt-1">
                 {isSuper
                   ? `Across ${superMetrics.schoolsCount} school(s) · ${superMetrics.totalTeachers} faculty`
                   : `+${schoolMetrics?.kpis.newAdmissionsInPeriod ?? 0} admitted in range`}

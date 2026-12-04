@@ -28,8 +28,8 @@ export const AttendancePreview: React.FC<{ onBack: () => void }> = ({ onBack }) 
             <h1 className="text-lg font-bold text-[#1C1917] dark:text-[#FAF8F5]">
               Daily Attendance Register
             </h1>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-              Phase 3 Target
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+              Live
             </span>
           </div>
           <p className="text-xs text-[#57534E] dark:text-[#D6CCC2] mt-1 ml-7">
@@ -41,9 +41,9 @@ export const AttendancePreview: React.FC<{ onBack: () => void }> = ({ onBack }) 
       <div className="bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3">
         <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <div className="font-bold">Daily Attendance Architecture (Phase 3 Architecture Preview)</div>
+          <div className="font-bold">Daily Attendance Overview (Sample Ledger)</div>
           <p className="text-[#57534E] dark:text-[#E7E0D4] leading-relaxed">
-            In Phase 3, this screen will load the class roster and allow the teacher to take roll call in seconds using a single <strong>"Mark All Present"</strong> button, click to toggle <em>Absent</em> or <em>Leave</em>, and save the entire class ledger as a single composite document (<code className="font-mono text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/60 px-1 py-0.5 rounded">YYYY-MM-DD_classId</code>) to minimize Firestore operations.
+            The live Attendance Register loads the class roster and allows teachers to take roll call in seconds using a single <strong>"Mark All Present"</strong> button, click to toggle <em>Absent</em> or <em>Leave</em>, and save the entire class ledger as a single composite document (<code className="font-mono text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/60 px-1 py-0.5 rounded">YYYY-MM-DD_classId</code>) to minimize Firestore operations.
           </p>
         </div>
       </div>

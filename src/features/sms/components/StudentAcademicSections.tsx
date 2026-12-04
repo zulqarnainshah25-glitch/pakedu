@@ -57,7 +57,7 @@ export const AttendanceLogSection: React.FC<{
     ) : (
       <div className="overflow-x-auto max-h-64">
         <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/80 text-[#57534E] uppercase text-[10px]">
+          <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/80 text-[#57534E] dark:text-[#D6CCC2] uppercase text-[10px]">
             <tr>
               <th className="py-2.5 px-3">Date</th>
               <th className="py-2.5 px-3">Attendance Status</th>
@@ -143,13 +143,13 @@ export const TimetableAndHomeworkSection: React.FC<{
         )}
 
         {displayedTimetable.length === 0 ? (
-          <div className="p-6 text-center text-xs text-[#78716C] border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl">
+          <div className="p-6 text-center text-xs text-[#78716C] dark:text-[#D6CCC2] border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl">
             Timetable schedule has not been published for this selection yet.
           </div>
         ) : (
           <div className="overflow-x-auto max-h-64">
             <table className="min-w-[420px] w-full text-xs text-left">
-              <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/70 text-[10px] uppercase text-[#57534E]">
+              <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/70 text-[10px] uppercase text-[#57534E] dark:text-[#D6CCC2]">
                 <tr>
                   <th className="py-2 px-3">Day</th>
                   <th className="py-2 px-3">Period</th>
@@ -166,13 +166,13 @@ export const TimetableAndHomeworkSection: React.FC<{
                     <td className="py-2 px-3 font-mono text-[#7F1D1D] dark:text-[#FCA5A5]">
                       P{slot.periodNumber}
                       {slot.timeSlot ? (
-                        <span className="block text-[9px] text-[#78716C] font-sans">
+                        <span className="block text-[9px] text-[#78716C] dark:text-[#D6CCC2] font-sans">
                           {slot.timeSlot}
                         </span>
                       ) : null}
                     </td>
-                    <td className="py-2 px-3 font-semibold">{slot.subject}</td>
-                    <td className="py-2 px-3 text-[#57534E]">{slot.teacherName}</td>
+                    <td className="py-2 px-3 font-semibold text-[#1C1917] dark:text-[#FAF8F5]">{slot.subject}</td>
+                    <td className="py-2 px-3 text-[#57534E] dark:text-[#D6CCC2]">{slot.teacherName}</td>
                   </tr>
                 ))}
               </tbody>
@@ -189,13 +189,13 @@ export const TimetableAndHomeworkSection: React.FC<{
               Daily Homework Diary
             </h2>
           </div>
-          <span className="text-[11px] font-semibold text-[#78716C]">
+          <span className="text-[11px] font-semibold text-[#78716C] dark:text-[#D6CCC2]">
             {homeworkItems.length} assigned
           </span>
         </div>
 
         {homeworkItems.length === 0 ? (
-          <div className="p-6 text-center text-xs text-[#78716C] border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl">
+          <div className="p-6 text-center text-xs text-[#78716C] dark:text-[#D6CCC2] border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl">
             No active homework assigned for {classLabel}.
           </div>
         ) : (
@@ -209,7 +209,7 @@ export const TimetableAndHomeworkSection: React.FC<{
                   <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
                     {hw.subject}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[#57534E]">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[#57534E] dark:text-[#D6CCC2]">
                     <Clock className="w-3 h-3" />
                     Due: {hw.dueDate}
                   </span>
@@ -223,7 +223,7 @@ export const TimetableAndHomeworkSection: React.FC<{
                   {hw.description}
                 </p>
                 {hw.teacherName && (
-                  <div className="text-[10px] text-[#78716C]">
+                  <div className="text-[10px] text-[#78716C] dark:text-[#D6CCC2]">
                     Assigned by: {hw.teacherName}
                   </div>
                 )}
@@ -256,7 +256,7 @@ export const FeeStatusSection: React.FC<{
 
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
       <div className="p-3.5 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/70 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)]">
-        <span className="text-[10px] font-bold uppercase text-[#78716C] block">Total Due</span>
+        <span className="text-[10px] font-bold uppercase text-[#78716C] dark:text-[#D6CCC2] block">Total Due</span>
         <strong className="text-base font-mono text-[#1C1917] dark:text-[#FAF8F5]">
           Rs. {feeLedger.totalDue.toLocaleString()}
         </strong>
@@ -283,7 +283,7 @@ export const FeeStatusSection: React.FC<{
 
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs border-collapse">
-        <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/80 text-[#57534E] uppercase text-[10px]">
+        <thead className="bg-[#FAF8F5] dark:bg-[#2C1215]/80 text-[#57534E] dark:text-[#D6CCC2] uppercase text-[10px]">
           <tr>
             <th className="py-2.5 px-3">Billing Month</th>
             <th className="py-2.5 px-3 text-right">Net Due</th>

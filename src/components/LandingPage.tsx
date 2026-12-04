@@ -122,7 +122,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917] selection:bg-[#7F1D1D] selection:text-white">
+    <div className="min-h-[100dvh] flex flex-col bg-[#FAF8F5] text-[#1C1917] selection:bg-[#7F1D1D] selection:text-white">
       <SeoHead
         title="PakEdu Portal — The Intelligent School & AI Education Ecosystem for Pakistan"
         description="Complete School Management System (SMS), AI Lesson Planner (Sindh STBB & Punjab PTB), Question Paper Maker, AtlierCV Studio, Sindh BPS Salary & Service Book Tools, and Parent-Student Portal."
@@ -243,7 +243,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         <div className="text-xs font-bold text-white">
                           Unified Campus Overview
                         </div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[10px] text-slate-300">
                           Real-Time Institutional Pulse
                         </div>
                       </div>
@@ -255,14 +255,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-2xl bg-slate-800/80 border border-slate-700/60 p-3.5">
-                      <div className="text-[11px] text-slate-400">Attendance Today</div>
+                      <div className="text-[11px] text-slate-300">Attendance Today</div>
                       <div className="text-xl font-extrabold text-white mt-0.5">94.8%</div>
                       <div className="text-[10px] text-emerald-300 mt-1">
                         Synced across all sections
                       </div>
                     </div>
                     <div className="rounded-2xl bg-slate-800/80 border border-slate-700/60 p-3.5">
-                      <div className="text-[11px] text-slate-400">Fee Collection</div>
+                      <div className="text-[11px] text-slate-300">Fee Collection</div>
                       <div className="text-xl font-extrabold text-[#FED7AA] mt-0.5">Rs. 485k</div>
                       <div className="text-[10px] text-slate-300 mt-1">
                         Automated digital challans
@@ -626,15 +626,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
                   <div className="grid grid-cols-3 gap-2.5 text-center">
                     <div className="rounded-xl bg-slate-800/80 p-3">
-                      <div className="text-[10px] text-slate-400">Fee Status</div>
+                      <div className="text-[10px] text-slate-300">Fee Status</div>
                       <div className="text-xs font-bold text-emerald-300 mt-0.5">Paid Nov</div>
                     </div>
                     <div className="rounded-xl bg-slate-800/80 p-3">
-                      <div className="text-[10px] text-slate-400">Mid-Term</div>
+                      <div className="text-[10px] text-slate-300">Mid-Term</div>
                       <div className="text-xs font-bold text-[#FED7AA] mt-0.5">88.4% (A+)</div>
                     </div>
                     <div className="rounded-xl bg-slate-800/80 p-3">
-                      <div className="text-[10px] text-slate-400">Homework</div>
+                      <div className="text-[10px] text-slate-300">Homework</div>
                       <div className="text-xs font-bold text-white mt-0.5">3 Tasks Today</div>
                     </div>
                   </div>

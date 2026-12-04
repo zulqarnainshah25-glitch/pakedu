@@ -58,7 +58,7 @@ export const MarketingHeader: React.FC<MarketingHeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-800 text-[#FAF8F5]">
+    <header className="marketing-topbar sticky top-0 z-40 bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-800 text-[#FAF8F5]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         <Link to="/#top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="flex items-center gap-2.5 group shrink-0">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#7F1D1D] to-[#C2410C] border border-[#FED7AA]/30 flex items-center justify-center shadow-sm">
@@ -238,7 +238,7 @@ export const MarketingFooter: React.FC = () => {
                 <div className="text-[11px] text-[#FED7AA]">Complete Education Ecosystem</div>
               </div>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               Modern School Management System, Sindh STBB &amp; Punjab PTB AI Teacher Studio,
               BPS Payroll &amp; Leave Tools, and Parent-Student Portal for Pakistani schools.
             </p>

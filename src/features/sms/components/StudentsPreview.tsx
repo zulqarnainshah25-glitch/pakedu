@@ -28,8 +28,8 @@ export const StudentsPreview: React.FC<{ onBack: () => void }> = ({ onBack }) =>
             <h1 className="text-lg font-bold text-[#1C1917] dark:text-[#FAF8F5]">
               Student Register &amp; Information System (SIS)
             </h1>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FFF7ED] dark:bg-[#7C2D12]/60 text-[#C2410C] dark:text-[#FDBA74] border border-[#FED7AA] dark:border-[#C2410C]/50">
-              Phase 2 Target
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+              Live
             </span>
           </div>
           <p className="text-xs text-[#57534E] dark:text-[#D6CCC2] mt-1 ml-7">
@@ -41,10 +41,10 @@ export const StudentsPreview: React.FC<{ onBack: () => void }> = ({ onBack }) =>
           <button
             type="button"
             disabled
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#F3EFEA] dark:bg-[#2C1215] text-[#78716C] text-xs font-semibold rounded-xl cursor-not-allowed"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#F3EFEA] dark:bg-[#2C1215] text-[#78716C] dark:text-[#D6CCC2] text-xs font-semibold rounded-xl cursor-not-allowed"
           >
             <Plus className="w-4 h-4" />
-            <span>Admit Student (Phase 2)</span>
+            <span>Admit Student (Live Register)</span>
           </button>
         </div>
       </div>
@@ -52,9 +52,9 @@ export const StudentsPreview: React.FC<{ onBack: () => void }> = ({ onBack }) =>
       <div className="bg-[#FFF7ED]/80 dark:bg-[#7C2D12]/40 border border-[#FED7AA] dark:border-[#C2410C]/50 rounded-2xl p-4 text-xs text-[#C2410C] dark:text-[#FDBA74] flex items-start gap-3">
         <Sparkles className="w-5 h-5 text-[#C2410C] dark:text-[#FDBA74] shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <div className="font-bold">Student Information System (Phase 2 Architecture Preview)</div>
+          <div className="font-bold">Student Information System (Sample Structure)</div>
           <p className="text-[#57534E] dark:text-[#E7E0D4] leading-relaxed">
-            In Phase 2, this module will enable school administrators to register new students with GR Numbers, B-Form verification, guardian emergency contacts, and class-wise roll allocation. Below is the preliminary data structure preview.
+            This module enables school administrators to register new students with GR Numbers, B-Form verification, guardian emergency contacts, and class-wise roll allocation. Below is a sample data preview.
           </p>
         </div>
       </div>

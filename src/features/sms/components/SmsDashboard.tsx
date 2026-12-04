@@ -712,7 +712,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#FFFDF9]/10 border border-[#FFFDF9]/20 text-[#FED7AA] text-xs font-semibold">
               <Sparkles className="w-3.5 h-3.5 text-[#FED7AA]" />
-              <span>School Management System · Phase 3 Operational</span>
+              <span>School Management System · Live Operations</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#FAF8F5]">
               {activeSchool.name}
@@ -780,7 +780,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setDemoMode(false)}
-                    className="text-[10px] text-[#78716C] hover:text-white underline cursor-pointer"
+                    className="text-[10px] text-[#E7E0D4] hover:text-white underline cursor-pointer"
                   >
                     Turn Off Demo
                   </button>
@@ -848,7 +848,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
           <div className="text-2xl font-bold text-[#1C1917] dark:text-[#FAF8F5] mt-1 tabular-nums">
             {displayStudentsCount}
           </div>
-          <div className="text-[11px] text-[#57534E] mt-0.5">Across {displayClassesCount} grade sections</div>
+          <div className="text-[11px] text-[#57534E] dark:text-[#D6CCC2] mt-0.5">Across {displayClassesCount} grade sections</div>
         </div>
 
         <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 shadow-sm">
@@ -1120,7 +1120,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                   </div>
 
                   {isMarked && (
-                    <div className="mt-2 text-[10px] text-[#57534E] flex items-center justify-between">
+                    <div className="mt-2 text-[10px] text-[#57534E] dark:text-[#D6CCC2] flex items-center justify-between">
                       <span>P: {reg.summary.present} · A: {reg.summary.absent} · L: {reg.summary.leave}</span>
                       <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
                         {reg.summary.percentage}%
@@ -1130,7 +1130,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                 </div>
 
                 <div className="mt-3 pt-2.5 border-t border-[#E7E0D4]/60 dark:border-[rgba(255,253,249,0.14)] flex items-center justify-between">
-                  <span className="text-[10px] text-[#78716C]">
+                  <span className="text-[10px] text-[#78716C] dark:text-[#D6CCC2]">
                     Roll: {cls.totalStudents || 0} students
                   </span>
                   <button
@@ -1337,7 +1337,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                   <GraduationCap className="w-5 h-5" />
                 </div>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  Ready (Phase 1)
+                  Live
                 </span>
               </div>
               <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF8F5]">
@@ -1366,7 +1366,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                   <Users className="w-5 h-5" />
                 </div>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  Ready (Phase 2)
+                  Live
                 </span>
               </div>
               <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF8F5]">
@@ -1395,7 +1395,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                   <CalendarCheck2 className="w-5 h-5" />
                 </div>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  Ready (Phase 3)
+                  Live
                 </span>
               </div>
               <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF8F5]">
@@ -1424,8 +1424,8 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                   <div className="w-10 h-10 rounded-xl bg-[#FEF2F2] dark:bg-[#3F1014]/60 text-[#7F1D1D] dark:text-[#FCA5A5] flex items-center justify-center">
                     <Award className="w-5 h-5" />
                   </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FEF2F2] dark:bg-[#3F1014]/60 text-[#7F1D1D] dark:text-[#FCA5A5] border border-[#FECACA] dark:border-[#7F1D1D]/60">
-                    Phase B Live
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    Live
                   </span>
                 </div>
                 <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF8F5]">
@@ -1455,8 +1455,8 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                   <div className="w-10 h-10 rounded-xl bg-[#FFF7ED] dark:bg-[#7C2D12]/60 text-[#C2410C] dark:text-[#FDBA74] flex items-center justify-center">
                     <CalendarDays className="w-5 h-5" />
                   </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FFF7ED] dark:bg-[#7C2D12]/60 text-[#C2410C] dark:text-[#FDBA74] border border-[#FED7AA] dark:border-[#C2410C]/50">
-                    Phase D
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    Available Now
                   </span>
                 </div>
                 <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF8F5]">
@@ -1486,7 +1486,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                     <BookOpen className="w-5 h-5" />
                   </div>
                   <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    Phase D
+                    Available Now
                   </span>
                 </div>
                 <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF8F5]">
@@ -1516,7 +1516,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
                     <FileBadge2 className="w-5 h-5" />
                   </div>
                   <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                    Admin · Phase D
+                    Admin · Live
                   </span>
                 </div>
                 <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF8F5]">

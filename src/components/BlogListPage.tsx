@@ -48,7 +48,7 @@ export const BlogListPage: React.FC<BlogListPageProps> = ({
   }, [publishedBlogPosts, selectedTag, searchQuery]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917]">
+    <div className="min-h-[100dvh] flex flex-col bg-[#FAF8F5] text-[#1C1917]">
       <SeoHead
         title="PakEdu Blog & Guides — School Management & AI Education in Pakistan"
         description="Guides on managing school fees digitally, Sindh STBB & Punjab PTB AI lesson planning, BPS salary & pension rules, and parent-student portals."

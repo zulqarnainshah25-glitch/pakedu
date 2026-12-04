@@ -30,6 +30,7 @@ import {
 import { db, OperationType, handleFirestoreError } from '../firebase';
 import { sanitizeFirestoreData } from '../utils/firestoreSanitizer';
 import { enqueueOfflineMutation } from '../services/offlineSyncService';
+import { logger } from '../utils/logger';
 import {
   SUBJECT_OPTIONS,
   LessonPlanContent,
@@ -498,7 +499,7 @@ export const LessonPlanTool: React.FC<LessonPlanToolProps> = ({
           }
         }
       } catch (firestoreReadErr) {
-        console.warn('Firestore lookup warning:', firestoreReadErr);
+        logger.warn('Firestore lookup warning:', firestoreReadErr);
       }
 
       if (foundFirestoreDoc) {
@@ -668,10 +669,10 @@ export const LessonPlanTool: React.FC<LessonPlanToolProps> = ({
         if (response.ok && result?.plan) {
           generatedPlan = result.plan;
         } else {
-          console.warn('Backend endpoint returned error or empty response:', result?.error || response.status);
+          logger.warn('Backend endpoint returned error or empty response:', result?.error || response.status);
         }
       } catch (backendFetchErr) {
-        console.warn('Backend endpoint fetch error, using local template fallback:', backendFetchErr);
+        logger.warn('Backend endpoint fetch error, using local template fallback:', backendFetchErr);
       }
 
       // If backend was unreachable or returned an error, fallback to safe local/offline template (No client-side API key)

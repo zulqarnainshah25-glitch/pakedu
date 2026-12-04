@@ -519,7 +519,7 @@ export const InternalChatPanel: React.FC = () => {
 
                 <div className="flex items-center gap-2">
                   <label
-                    className="min-h-[40px] px-3 rounded-xl border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.18)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[#57534E] hover:text-[#7F1D1D] flex items-center justify-center cursor-pointer shrink-0"
+                    className="min-h-[40px] px-3 rounded-xl border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.18)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2] hover:text-[#7F1D1D] dark:hover:text-[#FED7AA] flex items-center justify-center cursor-pointer shrink-0"
                     title="Attach image or PDF (max 500 KB)"
                   >
                     <Paperclip className="w-4 h-4" />

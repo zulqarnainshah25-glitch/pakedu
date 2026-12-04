@@ -9,13 +9,20 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 import firebaseAppletConfig from '../firebase-applet-config.json';
+import { logger } from './utils/logger';
 
 // Support Vite environment variables for full 12-factor runtime security
+const firebaseApiKey =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_API_KEY) || '';
+
+if (!firebaseApiKey) {
+  logger.warn(
+    '[Firebase] Missing VITE_FIREBASE_API_KEY environment variable. Firebase authentication and Firestore require VITE_FIREBASE_API_KEY.'
+  );
+}
+
 const resolvedFirebaseConfig = {
-  apiKey:
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_API_KEY) ||
-    firebaseAppletConfig.apiKey ||
-    'AIzaSyDUChMpN47aTI5srGJFdkqxy8NsbnNyFpg',
+  apiKey: firebaseApiKey,
   authDomain:
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN) ||
     firebaseAppletConfig.authDomain ||
@@ -62,13 +69,25 @@ function initFirestoreWithOfflinePersistence() {
       resolvedFirebaseConfig.firestoreDatabaseId
     );
   } catch (err) {
-    console.warn('[Firestore] Notice: Persistent cache not supported in current environment; falling back to memory/default cache:', err);
+    logger.warn('[Firestore] Notice: Persistent cache not supported in current environment; falling back to memory/default cache:', err);
     return getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId);
   }
 }
 
+function initAuthSafely(): ReturnType<typeof getAuth> {
+  if (!firebaseApiKey) {
+    return { currentUser: null } as unknown as ReturnType<typeof getAuth>;
+  }
+  try {
+    return getAuth(app);
+  } catch (err) {
+    logger.warn('[Firebase] Unable to initialize Firebase Auth:', err);
+    return { currentUser: null } as unknown as ReturnType<typeof getAuth>;
+  }
+}
+
 export const db = initFirestoreWithOfflinePersistence();
-export const auth = getAuth(app);
+export const auth = initAuthSafely();
 export const googleProvider = new GoogleAuthProvider();
 
 export enum OperationType {
@@ -133,4 +152,6 @@ async function testConnection() {
   }
 }
 
-testConnection();
+if (firebaseApiKey && typeof window !== 'undefined') {
+  void testConnection();
+}

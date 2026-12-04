@@ -28,7 +28,7 @@ import {
 } from './authAndSso';
 import { calculateSindhSalary2026 } from '../data/salaryScale2026';
 import { determineSmartRoute, hasAdminCapabilities } from './smartRouting';
-import { School, UserProfile, ClassFeeStructure, FeeConcessionRule, FeePayment, Student, Exam, StudentExamMarks } from '../features/sms/types';
+import { School, UserProfile, ClassFeeStructure, FeeConcessionRule, FeePayment, Student, Exam, StudentExamMarks, DailyClassAttendance, ClassSection } from '../features/sms/types';
 import {
   buildApprovedSchoolEmployees,
   validateApprovedSalaryEmployee,
@@ -38,6 +38,7 @@ import {
 import {
   calculateStudentDiscount,
   calculateStudentFeeLedger,
+  formatMonthLabel,
   getExpectedClassMonthlyFee,
   getNextMonthKey,
 } from '../features/sms/utils/feeCalculations';
@@ -119,6 +120,13 @@ import { PORTAL_VERSION } from './appVersion';
 import { saveFileUniversal } from '../features/cv-builder/lib/mobileFileSaver';
 import { triggerPrintDocument } from './printDocument';
 import type { ElectronAPI } from '../types/electron';
+import { logger, createLogger, isProductionEnvironment } from './logger';
+import { computeStudentAttendanceStats as computePortalStudentAttendanceStats } from '../features/sms/utils/portalCalculations';
+import {
+  computeStudentAttendanceStats as computeAnalyticsStudentAttendanceStats,
+  computeStudentMonthFeeStatus,
+  computeClassFeeDefaulters,
+} from '../features/sms/utils/analyticsHelpers';
 
 async function runAllUnitTests() {
   console.log('=== Running PakEdu & AtlierCV Unit & Security Test Suite ===\n');
@@ -5219,6 +5227,559 @@ async function runAllUnitTests() {
     assert.equal(landingSrc.includes('scrollToMarketingAnchor'), true);
 
     console.log('✅ PASS: JazzCash/Easypaisa Proof Verification, Enterprise Plan Rs. 15,000/mo, Blog CMS & Footer Links Tests');
+  }
+
+  // 44. UI Polish (Zero Dev Tags) & Real-Time Online/Save/Sync Indicators Tests
+  {
+    const root = process.cwd();
+    const uiFilesToAudit = [
+      'src/App.tsx',
+      'src/features/sms/components/SmsDashboard.tsx',
+      'src/features/sms/components/DailyAttendanceRegister.tsx',
+      'src/features/sms/components/HomeworkManager.tsx',
+      'src/features/sms/components/StudentsPreview.tsx',
+      'src/features/sms/components/AttendancePreview.tsx',
+    ];
+    for (const rel of uiFilesToAudit) {
+      const content = fs.readFileSync(path.resolve(root, rel), 'utf-8');
+      assert.equal(
+        /(Phase\s+[0-9A-Za-z]|Coming Soon|In Development)/.test(content),
+        false,
+        `${rel} must not contain leftover dev/phase/placeholder tags`
+      );
+    }
+
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+    const smsCtxSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/context/SmsContext.tsx'),
+      'utf-8'
+    );
+
+    // Top header Online / Offline pill & Sync Queue pending badge
+    assert.equal(appSrc.includes('data-testid="connection-status-pill"'), true);
+    assert.equal(appSrc.includes("isOnline ? 'Online' : 'Offline'"), true);
+    assert.equal(appSrc.includes('data-testid="sync-pending-badge"'), true);
+    assert.equal(appSrc.includes('{pendingSyncCount} pending'), true);
+
+    // Real-time connectivity listeners + Save status toast phases + Sync complete toast
+    assert.equal(smsCtxSrc.includes('navigator.onLine'), true);
+    assert.equal(smsCtxSrc.includes("window.addEventListener('online'"), true);
+    assert.equal(smsCtxSrc.includes("window.addEventListener('offline'"), true);
+    assert.equal(smsCtxSrc.includes('data-testid="save-status-toast"'), true);
+    assert.equal(smsCtxSrc.includes("'Saving...'"), true);
+    assert.equal(smsCtxSrc.includes("'Saved successfully'"), true);
+    assert.equal(smsCtxSrc.includes("'Saved offline. Will sync when online.'"), true);
+    assert.equal(smsCtxSrc.includes('`Save failed: ${baseReason}`'), true);
+    assert.equal(smsCtxSrc.includes("'All changes synced'"), true);
+
+    console.log('✅ PASS: UI Polish (Zero Dev Tags) & Real-Time Online/Save/Sync Indicators Tests');
+  }
+
+  // 45. Android APK Safe Areas, 100dvh Fit, Dark-Mode Contrast & Bottom Nav Clickability Tests
+  {
+    const root = process.cwd();
+    const indexHtmlSrc = fs.readFileSync(path.resolve(root, 'index.html'), 'utf-8');
+    const capConfigSrc = fs.readFileSync(path.resolve(root, 'capacitor.config.ts'), 'utf-8');
+    const indexCssSrc = fs.readFileSync(path.resolve(root, 'src/index.css'), 'utf-8');
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+    const landingSrc = fs.readFileSync(path.resolve(root, 'src/components/LandingPage.tsx'), 'utf-8');
+    const superDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SuperAdminDashboard.tsx'),
+      'utf-8'
+    );
+    const smsDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SmsDashboard.tsx'),
+      'utf-8'
+    );
+
+    // 1. Android APK viewport-fit & SystemBars CSS inset configuration
+    assert.equal(indexHtmlSrc.includes('viewport-fit=cover'), true);
+    assert.equal(indexHtmlSrc.includes('name="theme-color"'), true);
+    assert.equal(capConfigSrc.includes("insetsHandling: 'css'"), true);
+    assert.equal(capConfigSrc.includes("initialViewportFitValueHint: 'cover'"), true);
+
+    // 2. Tailwind v4 class-based dark mode + safe-area top/bottom + 100dvh + overflow-x: clip
+    assert.equal(
+      indexCssSrc.includes('@custom-variant dark (&:where(.dark, .dark *, .dark-mode, .dark-mode *));'),
+      true
+    );
+    assert.equal(indexCssSrc.includes('--app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));'), true);
+    assert.equal(indexCssSrc.includes('--app-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));'), true);
+    assert.equal(indexCssSrc.includes('overflow-x: clip;'), true);
+    assert.equal(indexCssSrc.includes('min-height: 100dvh;'), true);
+
+    // 3. Bottom Nav stacking & hit-testing guarantees (z-[55], pointer-events-auto, overflow-x-clip shell)
+    assert.equal(appSrc.includes('app-bottom-nav no-print lg:hidden fixed bottom-0 inset-x-0 z-[55] pointer-events-auto'), true);
+    assert.equal(appSrc.includes('app-shell-viewport min-h-[100dvh] flex flex-col lg:flex-row transition-colors w-full max-w-full overflow-x-clip'), true);
+    assert.equal(appSrc.includes('min-w-0 overflow-x-clip'), true);
+    assert.equal(appSrc.includes('pb-24 lg:py-6'), true);
+
+    // 4. High-contrast text on dark burgundy/navy containers & zero dark:bg without dark:text collisions
+    assert.equal(superDashSrc.includes('text-[#78716C] leading-relaxed'), false);
+    assert.equal(smsDashSrc.includes('text-[10px] text-[#78716C] hover:text-white'), false);
+    assert.equal(landingSrc.includes('min-h-[100dvh]'), true);
+    assert.equal(landingSrc.includes('text-slate-400'), false);
+
+    console.log('✅ PASS: Android APK Safe Areas, 100dvh Fit, Dark-Mode Contrast & Bottom Nav Clickability Tests');
+  }
+
+  // 46. Production-Safe Logger Utility & Zero Raw console.log/console.warn Audit Tests
+  {
+    const originalLog = console.log;
+    const originalWarn = console.warn;
+    const originalInfo = console.info;
+    const originalDebug = console.debug;
+    const recorded: Array<{ level: string; args: unknown[] }> = [];
+
+    console.log = (...args: unknown[]) => recorded.push({ level: 'log', args });
+    console.warn = (...args: unknown[]) => recorded.push({ level: 'warn', args });
+    console.info = (...args: unknown[]) => recorded.push({ level: 'info', args });
+    console.debug = (...args: unknown[]) => recorded.push({ level: 'debug', args });
+
+    try {
+      assert.equal(isProductionEnvironment({ prod: false }), false);
+      assert.equal(isProductionEnvironment({ prod: true }), true);
+      assert.equal(isProductionEnvironment({ nodeEnv: 'development' }), false);
+      assert.equal(isProductionEnvironment({ nodeEnv: 'production' }), true);
+
+      const devLogger = createLogger(() => isProductionEnvironment({ prod: false }));
+      devLogger.log('dev-hello', 1);
+      devLogger.warn('dev-caution', 2);
+      devLogger.info('dev-info', 3);
+      devLogger.debug('dev-debug', 4);
+      assert.equal(recorded.length, 4);
+      assert.deepEqual(recorded[0], { level: 'log', args: ['dev-hello', 1] });
+      assert.deepEqual(recorded[1], { level: 'warn', args: ['dev-caution', 2] });
+
+      recorded.length = 0;
+      const prodLogger = createLogger(() => isProductionEnvironment({ prod: true }));
+      prodLogger.log('prod-hidden-log');
+      prodLogger.warn('prod-hidden-warn');
+      prodLogger.info('prod-hidden-info');
+      prodLogger.debug('prod-hidden-debug');
+      assert.equal(recorded.length, 0);
+
+      // Exported default logger should work cleanly in Node test env
+      assert.equal(typeof logger.log, 'function');
+      assert.equal(typeof logger.warn, 'function');
+    } finally {
+      console.log = originalLog;
+      console.warn = originalWarn;
+      console.info = originalInfo;
+      console.debug = originalDebug;
+    }
+
+    const loggerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/logger.ts'), 'utf-8');
+    assert.equal(loggerSrc.includes('import.meta.env?.PROD'), true);
+
+    const auditedFiles = [
+      'src/firebase.ts',
+      'src/context/AuthContext.tsx',
+      'src/services/offlineSyncService.ts',
+      'src/utils/geminiCore.ts',
+      'src/utils/cvBuilderApi.ts',
+      'src/utils/printDocument.ts',
+      'src/components/LessonPlanTool.tsx',
+      'src/features/cv-builder/lib/mobileFileSaver.ts',
+      'src/features/sms/components/SalaryPayroll.tsx',
+      'src/features/sms/utils/exportArchiveCache.ts',
+      'src/features/sms/services/smsFirestoreService.ts',
+      'src/features/sms/context/SmsContext.tsx',
+      'api/_security.ts',
+      'api/billing.ts',
+      'api/system.ts',
+      'server.ts',
+    ];
+    for (const relPath of auditedFiles) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+      assert.equal(/console\.(log|warn)\(/.test(content), false, `Found raw console.log/warn in ${relPath}`);
+      assert.equal(content.includes('logger'), true, `Missing logger usage in ${relPath}`);
+    }
+
+    console.log('✅ PASS: Production-Safe Logger Utility & Zero Raw console.log/warn Audit Tests');
+  }
+
+  // 47. Comprehensive Fee Calculations, Attendance Metrics & Exam Grading Unit Tests
+  {
+    // --- A. Fee Calculations ---
+    assert.equal(formatMonthLabel('2026-11'), 'November 2026');
+    assert.equal(formatMonthLabel('invalid'), 'invalid');
+    assert.equal(getExpectedClassMonthlyFee('non_existent_class', []).grossMonthlyFee, 1500);
+
+    const feeStructs: ClassFeeStructure[] = [
+      {
+        id: 'cls_9',
+        schoolId: 'sch_unit',
+        classId: 'cls_9',
+        grade: 'Class 9',
+        monthlyTuitionFee: 2000,
+        admissionFee: 3000,
+        examFee: 500,
+        customCharges: [
+          { id: 'c1', title: 'Science Lab', amount: 300 },
+          { id: 'c2', title: 'Sports', amount: 200 },
+        ],
+        academicYear: '2026-2027',
+      },
+    ];
+    const classFeeSummary = getExpectedClassMonthlyFee('cls_9', feeStructs);
+    assert.equal(classFeeSummary.baseMonthlyTuition, 2000);
+    assert.equal(classFeeSummary.customChargesAmount, 500);
+    assert.equal(classFeeSummary.grossMonthlyFee, 2500);
+
+    const rules: FeeConcessionRule[] = [
+      { id: 'r_inactive', schoolId: 'sch_unit', title: 'Suspended Waiver', discountType: 'percentage', value: 50, isActive: false },
+      { id: 'r_over_fixed', schoolId: 'sch_unit', title: 'Full Scholarship', discountType: 'fixed', value: 5000, isActive: true },
+      { id: 'r_over_pct', schoolId: 'sch_unit', title: 'Over 100%', discountType: 'percentage', value: 150, isActive: true },
+    ];
+    const baseUnitStudent: Student = {
+      id: 'stu_u1',
+      grNumber: 'GR-901',
+      fullName: 'Hamza Ali',
+      fatherName: 'Tariq Ali',
+      dob: '2011-05-10',
+      gender: 'Male',
+      classId: 'cls_9',
+      grade: 'Class 9',
+      section: 'A',
+      admissionDate: '2026-04-01',
+      status: 'active',
+      guardianPhone: '0300-0000901',
+    };
+
+    assert.equal(calculateStudentDiscount(null, 2500, rules).discountAmount, 0);
+    assert.equal(calculateStudentDiscount({ ...baseUnitStudent, concessionId: 'r_inactive' }, 2500, rules).discountAmount, 0);
+
+    const fixedCapped = calculateStudentDiscount({ ...baseUnitStudent, concessionId: 'r_over_fixed' }, 2500, rules);
+    assert.equal(fixedCapped.discountAmount, 2500);
+    assert.equal(fixedCapped.percentEffective, 100);
+
+    const pctCapped = calculateStudentDiscount({ ...baseUnitStudent, concessionId: 'r_over_pct' }, 2500, rules);
+    assert.equal(pctCapped.discountAmount, 2500);
+    assert.equal(pctCapped.percentEffective, 100);
+
+    // Active student with no record in currentMonthKey gets auto-projected unpaid row, plus unallocated advanceBalance fallback
+    const projectedLedger = calculateStudentFeeLedger(
+      { ...baseUnitStudent, advanceBalance: 750 },
+      feeStructs,
+      [],
+      rules,
+      '2026-11'
+    );
+    assert.equal(projectedLedger.totalDue, 2500);
+    assert.equal(projectedLedger.pendingBalance, 2500);
+    assert.equal(projectedLedger.advanceBalance, 750);
+    assert.equal(projectedLedger.rows.length, 1);
+    assert.equal(projectedLedger.rows[0].status, 'unpaid');
+
+    // Duplicate payment rows for same month keep higher paidAmount record
+    const dupLow: FeePayment = {
+      id: 'fp_low',
+      schoolId: 'sch_unit',
+      studentId: 'stu_u1',
+      studentName: 'Hamza Ali',
+      grNumber: 'GR-901',
+      classId: 'cls_9',
+      grade: 'Class 9',
+      section: 'A',
+      month: '2026-11',
+      monthLabel: 'November 2026',
+      academicYear: '2026-2027',
+      baseAmount: 2000,
+      customChargesAmount: 500,
+      discount: 0,
+      netAmount: 2500,
+      paidAmount: 0,
+      pendingBalance: 2500,
+      status: 'unpaid',
+    };
+    const dupHigh: FeePayment = { ...dupLow, id: 'fp_high', paidAmount: 2500, pendingBalance: 0, status: 'paid' };
+    const dedupLedger = calculateStudentFeeLedger(baseUnitStudent, feeStructs, [dupLow, dupHigh], rules, '2026-11');
+    assert.equal(dedupLedger.totalPaid, 2500);
+    assert.equal(dedupLedger.pendingBalance, 0);
+
+    // Class fee status & defaulters calculation excludes inactive students and ranks by pending balance
+    const activeUnpaidStudent: Student = { ...baseUnitStudent, id: 'stu_u2', grNumber: 'GR-902', fullName: 'Sara' };
+    const inactiveStudent: Student = { ...baseUnitStudent, id: 'stu_u3', grNumber: 'GR-903', fullName: 'Left Student', status: 'struck_off' };
+    const unitClasses: ClassSection[] = [
+      {
+        id: 'cls_9',
+        grade: 'Class 9',
+        section: 'A',
+        medium: 'English',
+        academicYear: '2026-2027',
+        classTeacherId: 't1',
+        classTeacherName: 'Teacher 1',
+        totalStudents: 3,
+        createdAt: '2026-04-01T00:00:00Z',
+      },
+    ];
+    const defaulters = computeClassFeeDefaulters({
+      classes: unitClasses,
+      students: [baseUnitStudent, activeUnpaidStudent, inactiveStudent],
+      feeStructures: feeStructs,
+      feePayments: [dupHigh],
+      feeConcessions: rules,
+      targetMonthKey: '2026-11',
+    });
+    assert.equal(defaulters.length, 1);
+    assert.equal(defaulters[0].studentCount, 2);
+    assert.equal(defaulters[0].defaultersCount, 1);
+    assert.equal(defaulters[0].collectedAmount, 2500);
+    assert.equal(defaulters[0].pendingAmount, 2500);
+    assert.equal(
+      computeStudentMonthFeeStatus({
+        student: activeUnpaidStudent,
+        monthKey: '2026-11',
+        feeStructures: feeStructs,
+        feePayments: [dupHigh],
+        feeConcessions: rules,
+      }).status,
+      'pending'
+    );
+
+    // --- B. Attendance Calculations ---
+    const attendanceRegisters: Record<string, DailyClassAttendance> = {
+      '2026-10-15_cls_9': {
+        id: '2026-10-15_cls_9',
+        date: '2026-10-15',
+        classId: 'cls_9',
+        grade: 'Class 9',
+        section: 'A',
+        markedByUid: 't1',
+        markedByName: 'Teacher 1',
+        markedAt: '2026-10-15T08:00:00Z',
+        records: { stu_u1: { status: 'present' } },
+        summary: { total: 1, present: 1, absent: 0, leave: 0, late: 0, percentage: 100 },
+      },
+      '2026-11-01_cls_9': {
+        id: '2026-11-01_cls_9',
+        date: '2026-11-01',
+        classId: 'cls_9',
+        grade: 'Class 9',
+        section: 'A',
+        markedByUid: 't1',
+        markedByName: 'Teacher 1',
+        markedAt: '2026-11-01T08:00:00Z',
+        records: { stu_u1: { status: 'present' } },
+        summary: { total: 1, present: 1, absent: 0, leave: 0, late: 0, percentage: 100 },
+      },
+      '2026-11-02_cls_9': {
+        id: '2026-11-02_cls_9',
+        date: '2026-11-02',
+        classId: 'cls_9',
+        grade: 'Class 9',
+        section: 'A',
+        markedByUid: 't1',
+        markedByName: 'Teacher 1',
+        markedAt: '2026-11-02T08:00:00Z',
+        records: { stu_u1: { status: 'late', note: 'Bus delay' } },
+        summary: { total: 1, present: 0, absent: 0, leave: 0, late: 1, percentage: 100 },
+      },
+      '2026-11-03_cls_9': {
+        id: '2026-11-03_cls_9',
+        date: '2026-11-03',
+        classId: 'cls_9',
+        grade: 'Class 9',
+        section: 'A',
+        markedByUid: 't1',
+        markedByName: 'Teacher 1',
+        markedAt: '2026-11-03T08:00:00Z',
+        records: { stu_u1: { status: 'absent' } },
+        summary: { total: 1, present: 0, absent: 1, leave: 0, late: 0, percentage: 0 },
+      },
+      '2026-11-04_cls_9': {
+        id: '2026-11-04_cls_9',
+        date: '2026-11-04',
+        classId: 'cls_9',
+        grade: 'Class 9',
+        section: 'A',
+        markedByUid: 't1',
+        markedByName: 'Teacher 1',
+        markedAt: '2026-11-04T08:00:00Z',
+        records: { stu_u1: { status: 'leave', note: 'Medical' } },
+        summary: { total: 1, present: 0, absent: 0, leave: 1, late: 0, percentage: 0 },
+      },
+      '2026-11-05_other_cls': {
+        id: '2026-11-05_other_cls',
+        date: '2026-11-05',
+        classId: 'other_cls',
+        grade: 'Class 10',
+        section: 'B',
+        markedByUid: 't2',
+        markedByName: 'Teacher 2',
+        markedAt: '2026-11-05T08:00:00Z',
+        records: { stu_u1: { status: 'absent' } },
+        summary: { total: 1, present: 0, absent: 1, leave: 0, late: 0, percentage: 0 },
+      },
+    };
+
+    assert.equal(computePortalStudentAttendanceStats(undefined, 'cls_9', attendanceRegisters, '2026-11').monthTotal, 0);
+
+    const novStats = computePortalStudentAttendanceStats('stu_u1', 'cls_9', attendanceRegisters, '2026-11');
+    assert.equal(novStats.monthTotal, 4);
+    assert.equal(novStats.monthPresent, 1);
+    assert.equal(novStats.monthLate, 1);
+    assert.equal(novStats.monthAbsent, 1);
+    assert.equal(novStats.monthLeave, 1);
+    // present (1) + late (1) = 2 of 4 => 50%; other_cls must be ignored
+    assert.equal(novStats.monthPercentage, 50);
+    // Overall in cls_9: 5 total (2 present + 1 late = 3) => 60%
+    assert.equal(novStats.overallTotal, 5);
+    assert.equal(novStats.overallPercentage, 60);
+    assert.equal(novStats.recentRows[0].date, '2026-11-04');
+
+    // Month without records falls back to allRows.slice(0, 20)
+    const decFallbackStats = computePortalStudentAttendanceStats('stu_u1', 'cls_9', attendanceRegisters, '2026-12');
+    assert.equal(decFallbackStats.monthTotal, 0);
+    assert.equal(decFallbackStats.monthPercentage, 0);
+    assert.equal(decFallbackStats.recentRows.length, 5);
+
+    const analyticsNov = computeAnalyticsStudentAttendanceStats('stu_u1', attendanceRegisters, '2026-11-01', '2026-11-30');
+    assert.equal(analyticsNov.presentDays, 1);
+    assert.equal(analyticsNov.lateDays, 1);
+    assert.equal(analyticsNov.absentDays, 2); // analytics helper spans registers matching date filter across classes
+    assert.equal(analyticsNov.leaveDays, 1);
+    assert.equal(analyticsNov.totalMarked, 5);
+    assert.equal(analyticsNov.attendancePct, 40);
+
+    const analyticsEmptyRange = computeAnalyticsStudentAttendanceStats('stu_u1', attendanceRegisters, '2027-01-01', '2027-01-31');
+    assert.equal(analyticsEmptyRange.totalMarked, 0);
+    assert.equal(analyticsEmptyRange.attendancePct, 100);
+
+    // --- C. Exam Grading Boundary, Clamping, Partial Entry & Ranking Tests ---
+    assert.equal(computeAcademicGrade(80).grade, 'A+');
+    assert.equal(computeAcademicGrade(79.99).grade, 'A');
+    assert.equal(computeAcademicGrade(70).grade, 'A');
+    assert.equal(computeAcademicGrade(69.99).grade, 'B');
+    assert.equal(computeAcademicGrade(60).grade, 'B');
+    assert.equal(computeAcademicGrade(59.99).grade, 'C');
+    assert.equal(computeAcademicGrade(50).grade, 'C');
+    assert.equal(computeAcademicGrade(49.99).grade, 'D');
+    assert.equal(computeAcademicGrade(40).grade, 'D');
+    assert.equal(computeAcademicGrade(39.99).grade, 'E');
+    assert.equal(computeAcademicGrade(33).grade, 'E');
+    assert.equal(computeAcademicGrade(32.99).grade, 'F');
+    assert.equal(computeAcademicGrade(Number.NaN).grade, 'F');
+
+    assert.equal(formatOrdinalPosition(0), '—');
+    assert.equal(formatOrdinalPosition(12), '12th');
+    assert.equal(formatOrdinalPosition(13), '13th');
+    assert.equal(formatOrdinalPosition(22), '22nd');
+    assert.equal(formatOrdinalPosition(23), '23rd');
+    assert.equal(formatOrdinalPosition(112), '112th');
+
+    const gradingExam: Exam = {
+      id: 'exam_unit_grad',
+      schoolId: 'sch_unit',
+      title: 'Annual Exam',
+      termType: 'Annual',
+      academicYear: '2026-2027',
+      classIds: ['cls_9'],
+      subjects: [
+        { id: 'eng', name: 'English', totalMarks: 100, passingMarks: 33 },
+        { id: 'math', name: 'Mathematics', totalMarks: 100, passingMarks: 33 },
+        { id: 'isl', name: 'Islamiyat', totalMarks: 50, passingMarks: 17 },
+      ],
+      status: 'published',
+    };
+
+    const unenteredRes = computeStudentExamResult(gradingExam, {});
+    assert.equal(unenteredRes.hasEnteredAnyMarks, false);
+    assert.equal(unenteredRes.overallGrade, '—');
+    assert.equal(unenteredRes.gradeLabel, 'Awaiting Marks');
+    assert.equal(unenteredRes.resultStatus, 'Pending');
+
+    const partialRes = computeStudentExamResult(gradingExam, { eng: 90, math: 80 }); // 170/250 = 68% >= 33%, Islamiyat still unentered
+    assert.equal(partialRes.hasEnteredAnyMarks, true);
+    assert.equal(partialRes.resultStatus, 'Pending');
+
+    const clampedRes = computeStudentExamResult(gradingExam, { eng: 150, math: -10, isl: 40 });
+    assert.equal(clampedRes.subjectRows[0].obtainedMarks, 100);
+    assert.equal(clampedRes.subjectRows[1].obtainedMarks, 0);
+    assert.equal(clampedRes.totalObtained, 140);
+    assert.equal(clampedRes.resultStatus, 'Fail');
+
+    // Low per-subject passing thresholds still fail if aggregate percentage < 33%
+    const lowAggregateExam: Exam = {
+      ...gradingExam,
+      id: 'exam_low_agg',
+      subjects: [
+        { id: 'eng', name: 'English', totalMarks: 100, passingMarks: 20 },
+        { id: 'math', name: 'Mathematics', totalMarks: 100, passingMarks: 20 },
+        { id: 'isl', name: 'Islamiyat', totalMarks: 50, passingMarks: 10 },
+      ],
+    };
+    const lowAggRes = computeStudentExamResult(lowAggregateExam, { eng: 32, math: 32, isl: 15 }); // 79/250 = 31.6%
+    assert.equal(lowAggRes.percentage, 31.6);
+    assert.equal(lowAggRes.resultStatus, 'Fail');
+
+    // Pass always ranks before Fail even if failing student has higher raw marks
+    const stuPassA: Student = { ...baseUnitStudent, id: 'sa', grNumber: '1', fullName: 'Pass A' };
+    const stuFailHighB: Student = { ...baseUnitStudent, id: 'sb', grNumber: '2', fullName: 'Fail High B' };
+    const stuPassTieC: Student = { ...baseUnitStudent, id: 'sc', grNumber: '3', fullName: 'Pass C' };
+    const stuUnenteredD: Student = { ...baseUnitStudent, id: 'sd', grNumber: '4', fullName: 'No Marks D' };
+
+    const rankMarks: StudentExamMarks[] = [
+      {
+        id: 'rm_a',
+        schoolId: 'sch_unit',
+        examId: gradingExam.id,
+        classId: 'cls_9',
+        studentId: 'sa',
+        studentName: 'Pass A',
+        grNumber: '1',
+        grade: 'Class 9',
+        subjectMarks: { eng: 60, math: 60, isl: 40 }, // 160 Pass
+        totalObtained: 160,
+        totalMax: 250,
+        percentage: 64,
+        overallGrade: 'B',
+        resultStatus: 'Pass',
+      },
+      {
+        id: 'rm_b',
+        schoolId: 'sch_unit',
+        examId: gradingExam.id,
+        classId: 'cls_9',
+        studentId: 'sb',
+        studentName: 'Fail High B',
+        grNumber: '2',
+        grade: 'Class 9',
+        subjectMarks: { eng: 95, math: 95, isl: 10 }, // 200 Fail (isl 10 < 17)
+        totalObtained: 200,
+        totalMax: 250,
+        percentage: 80,
+        overallGrade: 'A+',
+        resultStatus: 'Fail',
+      },
+      {
+        id: 'rm_c',
+        schoolId: 'sch_unit',
+        examId: gradingExam.id,
+        classId: 'cls_9',
+        studentId: 'sc',
+        studentName: 'Pass C',
+        grNumber: '3',
+        grade: 'Class 9',
+        subjectMarks: { eng: 60, math: 60, isl: 40 }, // 160 Pass (tie)
+        totalObtained: 160,
+        totalMax: 250,
+        percentage: 64,
+        overallGrade: 'B',
+        resultStatus: 'Pass',
+      },
+    ];
+    const unitStandings = computeClassPositions(gradingExam, [stuPassA, stuFailHighB, stuPassTieC, stuUnenteredD], rankMarks);
+    assert.equal(unitStandings.get('sa')?.position, 1);
+    assert.equal(unitStandings.get('sa')?.positionLabel, '1st / 3');
+    assert.equal(unitStandings.get('sc')?.position, 1);
+    assert.equal(unitStandings.get('sb')?.position, 3);
+    assert.equal(unitStandings.get('sb')?.positionLabel, '3rd / 3');
+    assert.equal(unitStandings.get('sd')?.position, undefined);
+    assert.equal(unitStandings.get('sd')?.positionLabel, '—');
+
+    console.log('✅ PASS: Comprehensive Fee Calculations, Attendance Metrics & Exam Grading Unit Tests');
   }
 
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');

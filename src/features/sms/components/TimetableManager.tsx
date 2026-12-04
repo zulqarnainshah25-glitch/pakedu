@@ -244,7 +244,7 @@ export const TimetableManager: React.FC<{ onBack: () => void }> = ({ onBack }) =
 
         <div className="space-y-2.5">
           {classEntries.filter((e) => e.day === activeMobileDay).length === 0 ? (
-            <div className="text-center py-6 px-3 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/50 border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#78716C]">
+            <div className="text-center py-6 px-3 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/50 border border-dashed border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#78716C] dark:text-[#D6CCC2]">
               No periods scheduled for {activeMobileDay}.
               {canManageTimetable && selectedClass && (
                 <button

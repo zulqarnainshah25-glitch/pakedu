@@ -47,7 +47,15 @@ jobs:
       - name: Install Dependencies
         run: npm install --legacy-peer-deps
 
-      # Step 6: Build Vite Production Bundle (with secure GitHub Secrets)
+      # Step 6: Run TypeScript Lint Check
+      - name: TypeScript Lint Check
+        run: npm run lint
+
+      # Step 7: Run Unit & Security Test Suite
+      - name: Run Unit & Security Tests
+        run: npx tsx src/utils/authAndSso.test.ts
+
+      # Step 8: Build Vite Production Bundle (with secure GitHub Secrets)
       - name: Build Web Application (Vite)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -61,21 +69,25 @@ jobs:
           VITE_FIREBASE_FIRESTORE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_FIRESTORE_DATABASE_ID }}
         run: npm run build
 
-      # Step 7: Sync Web Assets to Native Android Project
+      # Step 9: Sync Web Assets to Native Android Project (only if all checks & build pass)
       - name: Sync Capacitor Android Project
+        if: success()
         run: npx cap sync android
 
-      # Step 8: Grant Execute Permissions to Gradle Wrapper (Gradle 8.14.3)
+      # Step 10: Grant Execute Permissions to Gradle Wrapper (Gradle 8.14.3)
       - name: Make Gradle Wrapper Executable
+        if: success()
         run: chmod +x android/gradlew
 
-      # Step 9: Build Debug APK using Gradle
+      # Step 11: Build Debug APK using Gradle
       - name: Build Debug APK
+        if: success()
         working-directory: android
         run: ./gradlew assembleDebug --stacktrace
 
-      # Step 10: Upload Debug APK as a Downloadable Artifact
+      # Step 12: Upload Debug APK as a Downloadable Artifact
       - name: Upload Debug APK Artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: PakEdu-Portal-Debug-APK
