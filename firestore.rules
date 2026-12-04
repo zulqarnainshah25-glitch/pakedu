@@ -764,6 +764,28 @@ service cloud.firestore {
         data.published is bool;
     }
 
+    function isValidContactInquiry(data) {
+      return data.keys().hasAll([
+        'id', 'schoolName', 'email', 'message', 'recipientEmail',
+        'status', 'emailStatus', 'source', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolName', 'email', 'message', 'recipientEmail',
+          'status', 'emailStatus', 'smtpMessageId', 'errorMessage',
+          'source', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 200 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 4000 &&
+        data.recipientEmail == 'support.pakedu@gmail.com' &&
+        (data.status in ['emailed', 'email_failed', 'pending_email']) &&
+        (data.emailStatus in ['sent', 'failed', 'pending']) &&
+        data.source == 'web-contact-form' &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
     // =========================================================================
     // Validation Blueprint for SyllabusLessonPlan
     // =========================================================================
@@ -1851,6 +1873,18 @@ service cloud.firestore {
         isValidBlogPost(incoming());
 
       allow delete: if isSuperAdmin() && isValidId(postId);
+    }
+
+    // =========================================================================
+    // Public Contact / Onboarding Inquiries Backup (/contactInquiries/{inquiryId})
+    // Private to Super Admin for reading/managing; schema-validated creation allowed
+    // =========================================================================
+    match /contactInquiries/{inquiryId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isValidId(inquiryId) &&
+        incoming().id == inquiryId &&
+        isValidContactInquiry(incoming());
+      allow update, delete: if isSuperAdmin();
     }
   }
 }

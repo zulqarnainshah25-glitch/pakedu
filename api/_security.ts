@@ -252,3 +252,33 @@ export async function enforceRateLimits(
 
   return true;
 }
+
+/**
+ * Checks per-IP rate limit for unauthenticated public endpoints (e.g. /api/contact).
+ */
+export async function enforcePublicIpRateLimit(
+  req: any,
+  res: any,
+  scope: string,
+  maxPerMinute: number = 10
+): Promise<boolean> {
+  const forwarded = req.headers?.['x-forwarded-for'];
+  const ip =
+    typeof forwarded === 'string'
+      ? forwarded.split(',')[0].trim()
+      : req.socket?.remoteAddress || '127.0.0.1';
+
+  const ipKey = `ratelimit:public:${scope}:${ip}`;
+  const ipRate = await incrementCounter(ipKey, 60);
+
+  if (ipRate.count > maxPerMinute) {
+    res.setHeader('Retry-After', String(ipRate.ttlSeconds));
+    res.status(429).json({
+      error: `Too Many Requests: Please wait ${ipRate.ttlSeconds}s before submitting again.`,
+      retryAfterSeconds: ipRate.ttlSeconds,
+    });
+    return false;
+  }
+
+  return true;
+}

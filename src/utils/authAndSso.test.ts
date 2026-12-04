@@ -127,6 +127,14 @@ import {
   computeStudentMonthFeeStatus,
   computeClassFeeDefaulters,
 } from '../features/sms/utils/analyticsHelpers';
+import {
+  CONTACT_RECEIVER_EMAIL,
+  CONTACT_SUCCESS_MESSAGE,
+  sanitizeHeaderLine,
+  validateContactInquiryPayload,
+  buildOnboardingInquiryEmail,
+  buildContactInquiryRecord,
+} from './contactInquiry';
 
 async function runAllUnitTests() {
   console.log('=== Running PakEdu & AtlierCV Unit & Security Test Suite ===\n');
@@ -5089,7 +5097,7 @@ async function runAllUnitTests() {
       .readdirSync(path.resolve(root, 'api'))
       .filter((f) => (f.endsWith('.ts') || f.endsWith('.js')) && !f.startsWith('_'));
     assert.equal(apiDirFiles.length <= 12, true, `Vercel Hobby limit requires <= 12 functions, got ${apiDirFiles.length}`);
-    assert.equal(apiDirFiles.length, 5);
+    assert.equal(apiDirFiles.length, 6);
     assert.equal(apiAiSrc.includes('generateLessonPlanWithGemini'), true);
     assert.equal(apiAiSrc.includes('generateQuestionPaperWithGemini'), true);
     assert.equal(apiAiSrc.includes('handleCvBuild'), true);
@@ -5793,6 +5801,179 @@ async function runAllUnitTests() {
     assert.equal(unitStandings.get('sd')?.positionLabel, '—');
 
     console.log('✅ PASS: Comprehensive Fee Calculations, Attendance Metrics & Exam Grading Unit Tests');
+  }
+
+  // 48. Contact Inquiry Form, Gmail SMTP (/api/contact) & Firestore Backup Tests
+  {
+    assert.equal(CONTACT_RECEIVER_EMAIL, 'support.pakedu@gmail.com');
+    assert.equal(
+      CONTACT_SUCCESS_MESSAGE,
+      "Thank you! Your inquiry has been sent. We'll get back to you within 24 hours."
+    );
+
+    // Header injection defense
+    assert.equal(
+      sanitizeHeaderLine("GBHS Sukkur\r\nBcc: attacker@evil.com", 200),
+      'GBHS Sukkur Bcc: attacker@evil.com'
+    );
+    assert.equal(
+      sanitizeHeaderLine("GBHS\nSukkur", 200).includes('\n'),
+      false
+    );
+
+    // Payload validation cases
+    assert.equal(validateContactInquiryPayload({ schoolName: 'A', email: 'a@b.com', message: 'Hello world' }).ok, false);
+    assert.equal(validateContactInquiryPayload({ schoolName: 'GBHS Latifabad', email: 'not-an-email', message: 'Hello world' }).ok, false);
+    assert.equal(validateContactInquiryPayload({ schoolName: 'GBHS Latifabad', email: 'principal@gbhs.edu.pk', message: 'Hi' }).ok, false);
+
+    const validRes = validateContactInquiryPayload({
+      schoolName: '  GBHS Latifabad, Hyderabad\r\n',
+      email: ' Principal@GBHS.edu.pk ',
+      message: 'We have 450 students and need SMS + Parent Portal onboarding.',
+    });
+    assert.equal(validRes.ok, true);
+    if (validRes.ok) {
+      assert.equal(validRes.data.schoolName, 'GBHS Latifabad, Hyderabad');
+      assert.equal(validRes.data.email, 'principal@gbhs.edu.pk');
+
+      const emailPayload = buildOnboardingInquiryEmail(
+        {
+          schoolName: validRes.data.schoolName,
+          email: validRes.data.email,
+          message: 'Need <script>alert(1)</script> demo & pricing.',
+        },
+        'inq_test_1',
+        '2026-12-04T18:00:00.000Z'
+      );
+      assert.equal(emailPayload.to, 'support.pakedu@gmail.com');
+      assert.equal(emailPayload.replyTo, 'principal@gbhs.edu.pk');
+      assert.equal(emailPayload.subject, 'New Onboarding Inquiry - GBHS Latifabad, Hyderabad');
+      assert.equal(emailPayload.html.includes('<script>'), false);
+      assert.equal(emailPayload.html.includes('&lt;script&gt;'), true);
+      assert.equal(emailPayload.text.includes('GBHS Latifabad, Hyderabad'), true);
+      assert.equal(emailPayload.text.includes('principal@gbhs.edu.pk'), true);
+
+      const backupDoc = buildContactInquiryRecord({
+        inquiryId: 'inq_test_1',
+        data: validRes.data,
+        status: 'emailed',
+        emailStatus: 'sent',
+        timestampIso: '2026-12-04T18:00:00.000Z',
+        smtpMessageId: '<msg-123@gmail.com>',
+      });
+      assert.equal(backupDoc.id, 'inq_test_1');
+      assert.equal(backupDoc.recipientEmail, 'support.pakedu@gmail.com');
+      assert.equal(backupDoc.status, 'emailed');
+      assert.equal(backupDoc.emailStatus, 'sent');
+      assert.equal(backupDoc.source, 'web-contact-form');
+    }
+
+    // Verify /api/contact handler rejects invalid method, invalid payload, and missing SMTP credentials gracefully
+    const { default: contactHandler } = await import('../../api/contact');
+    const makeMockRes = () => {
+      const headers: Record<string, string> = {};
+      const state: { statusCode: number; body: any; ended: boolean } = {
+        statusCode: 200,
+        body: null,
+        ended: false,
+      };
+      const resObj = {
+        setHeader: (k: string, v: string) => {
+          headers[k] = v;
+        },
+        status: (code: number) => {
+          state.statusCode = code;
+          return resObj;
+        },
+        json: (data: any) => {
+          state.body = data;
+          state.ended = true;
+          return resObj;
+        },
+        end: () => {
+          state.ended = true;
+          return resObj;
+        },
+      };
+      return { resObj, state, headers };
+    };
+
+    const getCheck = makeMockRes();
+    await contactHandler({ method: 'GET', headers: {} }, getCheck.resObj);
+    assert.equal(getCheck.state.statusCode, 405);
+
+    const badBodyCheck = makeMockRes();
+    await contactHandler(
+      {
+        method: 'POST',
+        headers: {},
+        socket: { remoteAddress: '10.0.0.42' },
+        body: { schoolName: 'X', email: 'bad', message: 'no' },
+      },
+      badBodyCheck.resObj
+    );
+    assert.equal(badBodyCheck.state.statusCode, 400);
+    assert.equal(badBodyCheck.state.body.ok, false);
+
+    // Missing GMAIL credentials must return 500 error without throwing
+    const prevGmailUser = process.env.GMAIL_USER;
+    const prevGmailPass = process.env.GMAIL_APP_PASSWORD;
+    const origConsoleError = console.error;
+    console.error = () => {};
+    try {
+      delete process.env.GMAIL_USER;
+      delete process.env.GMAIL_APP_PASSWORD;
+      const missingCredsCheck = makeMockRes();
+      await contactHandler(
+        {
+          method: 'POST',
+          headers: {},
+          socket: { remoteAddress: '10.0.0.43' },
+          body: {
+            schoolName: 'GBHS Qasimabad',
+            email: 'principal@qasimabad.edu.pk',
+            message: 'Requesting onboarding demo for 500 students.',
+          },
+        },
+        missingCredsCheck.resObj
+      );
+      assert.equal(missingCredsCheck.state.statusCode, 500);
+      assert.equal(missingCredsCheck.state.body.ok, false);
+      assert.equal(typeof missingCredsCheck.state.body.error, 'string');
+    } finally {
+      console.error = origConsoleError;
+      if (prevGmailUser === undefined) delete process.env.GMAIL_USER;
+      else process.env.GMAIL_USER = prevGmailUser;
+      if (prevGmailPass === undefined) delete process.env.GMAIL_APP_PASSWORD;
+      else process.env.GMAIL_APP_PASSWORD = prevGmailPass;
+    }
+
+    // Verify source wiring across UI, API, Firestore rules, Express server, and dependencies
+    const root = process.cwd();
+    const publicInfoSrc = fs.readFileSync(path.resolve(root, 'src/components/PublicInfoPage.tsx'), 'utf-8');
+    const marketingChromeSrc = fs.readFileSync(path.resolve(root, 'src/components/MarketingChrome.tsx'), 'utf-8');
+    const apiContactSrc = fs.readFileSync(path.resolve(root, 'api/contact.ts'), 'utf-8');
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+    const serverSrc = fs.readFileSync(path.resolve(root, 'server.ts'), 'utf-8');
+    const pkgJson = JSON.parse(fs.readFileSync(path.resolve(root, 'package.json'), 'utf-8'));
+
+    assert.equal(publicInfoSrc.includes('support@pakedu.app'), false);
+    assert.equal(marketingChromeSrc.includes('support@pakedu.app'), false);
+    assert.equal(marketingChromeSrc.includes('support.pakedu@gmail.com'), true);
+    assert.equal(publicInfoSrc.includes("fetch('/api/contact'"), true);
+    assert.equal(publicInfoSrc.includes('CONTACT_SUCCESS_MESSAGE'), true);
+    assert.equal(publicInfoSrc.includes('contactInquiries'), true);
+    assert.equal(apiContactSrc.includes("from 'nodemailer'"), true);
+    assert.equal(apiContactSrc.includes('process.env.GMAIL_USER'), true);
+    assert.equal(apiContactSrc.includes('process.env.GMAIL_APP_PASSWORD'), true);
+    assert.equal(apiContactSrc.includes("collection('contactInquiries')"), true);
+    assert.equal(rulesSrc.includes('match /contactInquiries/{inquiryId}'), true);
+    assert.equal(rulesSrc.includes('isValidContactInquiry(incoming())'), true);
+    assert.equal(serverSrc.includes("'/api/contact'"), true);
+    assert.equal(Boolean(pkgJson.dependencies?.nodemailer), true);
+    assert.equal(Boolean(pkgJson.devDependencies?.['@types/nodemailer']), true);
+
+    console.log('✅ PASS: Contact Inquiry Form, Gmail SMTP (/api/contact) & Firestore Backup Tests');
   }
 
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');

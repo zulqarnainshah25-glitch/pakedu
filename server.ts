@@ -499,6 +499,11 @@ app.post('/api/send-notification', async (req, res) => {
   return sendNotificationHandler(req, res);
 });
 
+app.all('/api/contact', async (req, res) => {
+  const { default: contactHandler } = await import('./api/contact');
+  return contactHandler(req, res);
+});
+
 app.post('/api/billing-checkout', async (req, res) => {
   req.query = { ...(req.query || {}), action: 'checkout' };
   const { default: billingHandler } = await import('./api/billing');

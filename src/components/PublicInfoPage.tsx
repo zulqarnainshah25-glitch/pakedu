@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react';
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+import { sanitizeFirestoreData } from '../utils/firestoreSanitizer';
+import {
+  CONTACT_RECEIVER_EMAIL,
+  CONTACT_SUCCESS_MESSAGE,
+  buildContactInquiryRecord,
+} from '../utils/contactInquiry';
+import { logger } from '../utils/logger';
 import { SeoHead } from './SeoHead';
 import { MarketingFooter, MarketingHeader } from './MarketingChrome';
 
@@ -24,9 +33,106 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
   onTryDemo,
 }) => {
   const [contactSubmitted, setContactSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedSchoolName, setSubmittedSchoolName] = useState('');
   const [schoolName, setSchoolName] = useState('');
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
+
+  const handleContactSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    const trimmedSchool = schoolName.trim();
+    const trimmedEmail = email.trim();
+    const trimmedMessage = message.trim();
+
+    setSubmitError(null);
+    setSubmitting(true);
+
+    try {
+      const response = await fetch('/api/contact', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          schoolName: trimmedSchool,
+          email: trimmedEmail,
+          message: trimmedMessage,
+        }),
+      });
+
+      const rawText = await response.text();
+      let payload: Record<string, unknown> = {};
+      if (rawText) {
+        try {
+          payload = JSON.parse(rawText) as Record<string, unknown>;
+        } catch {
+          payload = {};
+        }
+      }
+
+      if (!response.ok || payload.ok !== true) {
+        const errMessage =
+          typeof payload.error === 'string' && payload.error.trim()
+            ? payload.error
+            : `Failed to send your inquiry (HTTP ${response.status}). Please try again or email ${CONTACT_RECEIVER_EMAIL}.`;
+        console.error('[ContactPage] Inquiry submission failed:', errMessage);
+        logger.warn('[ContactPage] /api/contact returned error:', errMessage);
+        setSubmitError(errMessage);
+        return;
+      }
+
+      const inquiryId =
+        typeof payload.inquiryId === 'string' && payload.inquiryId.trim()
+          ? payload.inquiryId
+          : `inq_${Date.now().toString(36)}`;
+
+      // If Firebase Admin SDK wasn't active on the serverless runtime, also write client backup to contactInquiries/{inquiryId}
+      if (payload.firestoreSaved !== true) {
+        try {
+          const nowIso = new Date().toISOString();
+          const backupRecord = buildContactInquiryRecord({
+            inquiryId,
+            data: {
+              schoolName: trimmedSchool,
+              email: trimmedEmail.toLowerCase(),
+              message: trimmedMessage,
+            },
+            status: 'emailed',
+            emailStatus: 'sent',
+            timestampIso: nowIso,
+          });
+          await setDoc(
+            doc(db, 'contactInquiries', inquiryId),
+            sanitizeFirestoreData(backupRecord)
+          );
+        } catch (fsErr) {
+          logger.warn('[ContactPage] Client Firestore backup notice:', fsErr);
+        }
+      }
+
+      setSubmittedSchoolName(trimmedSchool);
+      setContactSubmitted(true);
+      setSchoolName('');
+      setEmail('');
+      setMessage('');
+    } catch (err) {
+      const fallbackErr =
+        err instanceof Error
+          ? err.message
+          : `Network error while sending inquiry. Please try again or email ${CONTACT_RECEIVER_EMAIL}.`;
+      console.error('[ContactPage] Inquiry request error:', err);
+      logger.warn('[ContactPage] Inquiry fetch exception:', err);
+      setSubmitError(
+        `Unable to reach the mail server (${fallbackErr}). Please try again or email ${CONTACT_RECEIVER_EMAIL}.`
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const meta = {
     about: {
@@ -127,7 +233,12 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
                 <div className="space-y-4 bg-[#FAF8F5] border border-[#E7E0D4] rounded-2xl p-5">
                   <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
                     <Mail className="w-4 h-4 text-[#7F1D1D]" />
-                    <span>support@pakedu.app</span>
+                    <a
+                      href={`mailto:${CONTACT_RECEIVER_EMAIL}`}
+                      className="hover:text-[#7F1D1D] transition"
+                    >
+                      {CONTACT_RECEIVER_EMAIL}
+                    </a>
                   </div>
                   <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
                     <Phone className="w-4 h-4 text-[#7F1D1D]" />
@@ -144,55 +255,88 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
                 </div>
 
                 <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    setContactSubmitted(true);
-                  }}
+                  onSubmit={handleContactSubmit}
                   className="space-y-3"
                 >
                   {contactSubmitted ? (
-                    <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2">
+                    <div
+                      role="status"
+                      className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2.5"
+                    >
                       <div className="flex items-center gap-2 font-extrabold text-sm">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                        <span>Inquiry Prepared</span>
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                        <span>Inquiry Sent</span>
                       </div>
                       <p className="text-xs leading-relaxed">
-                        Thank you{schoolName ? ` (${schoolName})` : ''}. Please email{' '}
-                        <strong>support@pakedu.app</strong> or sign up for a 14-day free trial to
-                        launch your school portal immediately.
+                        {CONTACT_SUCCESS_MESSAGE}
                       </p>
+                      {submittedSchoolName && (
+                        <p className="text-[11px] text-emerald-800 font-semibold">
+                          Reference submitted for: {submittedSchoolName}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setContactSubmitted(false);
+                          setSubmitError(null);
+                        }}
+                        className="text-xs font-bold text-[#7F1D1D] hover:underline cursor-pointer"
+                      >
+                        Send another inquiry
+                      </button>
                     </div>
                   ) : (
                     <>
+                      {submitError && (
+                        <div
+                          role="alert"
+                          className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-start gap-2"
+                        >
+                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                          <span>{submitError}</span>
+                        </div>
+                      )}
                       <input
                         type="text"
                         required
+                        disabled={submitting}
                         value={schoolName}
                         onChange={(e) => setSchoolName(e.target.value)}
                         placeholder="School Name / City"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
                       />
                       <input
                         type="email"
                         required
+                        disabled={submitting}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="Principal / Admin Email"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
                       />
                       <textarea
                         rows={4}
                         required
+                        disabled={submitting}
                         value={message}
                         onChange={(e) => setMessage(e.target.value)}
                         placeholder="Tell us student strength and modules needed..."
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
                       />
                       <button
                         type="submit"
-                        className="w-full py-2.5 rounded-xl bg-[#7F1D1D] hover:bg-[#651414] text-white text-xs font-extrabold cursor-pointer"
+                        disabled={submitting}
+                        className="w-full py-2.5 rounded-xl bg-[#7F1D1D] hover:bg-[#651414] text-white text-xs font-extrabold cursor-pointer disabled:opacity-70 inline-flex items-center justify-center gap-2"
                       >
-                        Send Onboarding Inquiry
+                        {submitting ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Sending Inquiry...</span>
+                          </>
+                        ) : (
+                          <span>Send Onboarding Inquiry</span>
+                        )}
                       </button>
                     </>
                   )}
