@@ -137,44 +137,85 @@ export default async function handler(req: any, res: any) {
     const smtpHost = cleanCredential(process.env.SMTP_HOST);
     const smtpPortRaw = Number(cleanCredential(process.env.SMTP_PORT) || 0);
 
+    const buildMailOptions = () => ({
+      from: `"PakEdu Portal Inquiries" <${gmailUser}>`,
+      to: emailContent.to,
+      replyTo: emailContent.replyTo,
+      subject: emailContent.subject,
+      text: emailContent.text,
+      html: emailContent.html,
+    });
+
+    const sendWithTransport = async (transportConfig: any) => {
+      const transporter = nodemailer.createTransport(transportConfig);
+      return transporter.sendMail(buildMailOptions());
+    };
+
     try {
-      const transporterOptions: any = smtpHost
-        ? {
-            host: smtpHost,
-            port: smtpPortRaw > 0 ? smtpPortRaw : 587,
-            secure: process.env.SMTP_SECURE === 'true' || smtpPortRaw === 465,
-            ...(smtpHost === '127.0.0.1' && process.env.SMTP_SECURE === 'false'
-              ? { ignoreTLS: true }
-              : {}),
+      let mailInfo: any;
+      if (smtpHost) {
+        mailInfo = await sendWithTransport({
+          host: smtpHost,
+          port: smtpPortRaw > 0 ? smtpPortRaw : 587,
+          secure: process.env.SMTP_SECURE === 'true' || smtpPortRaw === 465,
+          ...(smtpHost === '127.0.0.1' && process.env.SMTP_SECURE === 'false'
+            ? { ignoreTLS: true }
+            : {}),
+          auth: {
+            user: gmailUser,
+            pass: gmailAppPassword,
+          },
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 15000,
+        });
+      } else {
+        try {
+          mailInfo = await sendWithTransport({
+            host: 'smtp.gmail.com',
+            port: 465,
+            secure: true,
+            family: 4,
             auth: {
               user: gmailUser,
               pass: gmailAppPassword,
             },
-            connectionTimeout: 10000,
-            greetingTimeout: 10000,
-            socketTimeout: 15000,
+            connectionTimeout: 6000,
+            greetingTimeout: 6000,
+            socketTimeout: 10000,
+          });
+        } catch (primaryErr: any) {
+          const transientCodes = new Set([
+            'ETIMEDOUT',
+            'ESOCKET',
+            'ECONNREFUSED',
+            'ECONNRESET',
+            'ENETUNREACH',
+            'EHOSTUNREACH',
+          ]);
+          const primaryCode = String(primaryErr?.code || '');
+          if (!transientCodes.has(primaryCode)) {
+            throw primaryErr;
           }
-        : {
-            service: 'gmail',
+          logger.warn(
+            `[api/contact] Primary Gmail port 465 failed (${primaryCode}); retrying via STARTTLS port 587.`
+          );
+          mailInfo = await sendWithTransport({
+            host: 'smtp.gmail.com',
+            port: 587,
+            secure: false,
+            requireTLS: true,
+            family: 4,
             auth: {
               user: gmailUser,
               pass: gmailAppPassword,
             },
-            connectionTimeout: 10000,
-            greetingTimeout: 10000,
-            socketTimeout: 15000,
-          };
-
-      const transporter = nodemailer.createTransport(transporterOptions);
-
-      const mailInfo = await transporter.sendMail({
-        from: `"PakEdu Portal Inquiries" <${gmailUser}>`,
-        to: emailContent.to,
-        replyTo: emailContent.replyTo,
-        subject: emailContent.subject,
-        text: emailContent.text,
-        html: emailContent.html,
-      });
+            connectionTimeout: 6000,
+            greetingTimeout: 6000,
+            socketTimeout: 10000,
+          });
+        }
+      }
 
       const firestoreSaved = await saveFirestoreBackup(
         'emailed',
@@ -189,9 +230,19 @@ export default async function handler(req: any, res: any) {
         message: CONTACT_SUCCESS_MESSAGE,
       });
     } catch (err: any) {
+      const smtpCode = err?.responseCode
+        ? String(err.responseCode)
+        : err?.code
+        ? String(err.code)
+        : '';
       const errorMsg = err?.message || 'Failed to send inquiry email via Gmail SMTP.';
-      console.error('[api/contact] Nodemailer Gmail SMTP send error:', err);
-      logger.warn('[api/contact] Gmail SMTP send failed:', errorMsg);
+      console.error('[api/contact] Nodemailer Gmail SMTP send error:', {
+        code: err?.code,
+        responseCode: err?.responseCode,
+        command: err?.command,
+        message: errorMsg,
+      });
+      logger.warn('[api/contact] Gmail SMTP send failed:', smtpCode || errorMsg);
 
       const firestoreSaved = await saveFirestoreBackup('email_failed', 'failed', undefined, errorMsg);
 
@@ -199,7 +250,10 @@ export default async function handler(req: any, res: any) {
         ok: false,
         inquiryId,
         firestoreSaved,
-        error: `Failed to send your inquiry right now. Please try again or email ${CONTACT_RECEIVER_EMAIL} directly.`,
+        ...(smtpCode ? { diagnosticCode: smtpCode } : {}),
+        error: `Failed to send your inquiry right now${
+          smtpCode ? ` (SMTP ${smtpCode})` : ''
+        }. Please try again or email ${CONTACT_RECEIVER_EMAIL} directly.`,
       });
     }
   } catch (fatalErr: any) {
