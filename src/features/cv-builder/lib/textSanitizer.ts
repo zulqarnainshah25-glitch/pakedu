@@ -1,4 +1,4 @@
-import type { CVDocument, ProficiencyItem } from '../types/cv';
+import type { CVDocument, ProficiencyItem } from '../types/cv.js';
 
 const FAKE_PLACEHOLDER_URLS = new Set([
   'linkedin.com/in/profile',

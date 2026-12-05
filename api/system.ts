@@ -2,20 +2,20 @@ import {
   PORTAL_APP_NAME,
   PORTAL_LAST_UPDATED,
   PORTAL_VERSION,
-} from '../src/utils/appVersion';
+} from '../src/utils/appVersion.js';
 import {
   authenticateRequest,
   setCorsAndSecurityHeaders,
   validatePayloadSize,
   enforceRateLimits,
-} from './_security';
+} from './_security.js';
 import {
   bootstrapSuperAdminInFirebase,
   getAdminFirestoreSafe,
   getAdminSdkDiagnostics,
   verifyFirebaseAdminHealth,
-} from './_firebaseAdmin';
-import { logger } from '../src/utils/logger';
+} from './_firebaseAdmin.js';
+import { logger } from '../src/utils/logger.js';
 
 const SITE_ORIGIN = 'https://pakedu.vercel.app';
 
@@ -87,7 +87,7 @@ async function handleSitemap(_req: any, res: any) {
         .where('published', '==', true)
         .limit(500)
         .get();
-      snap.forEach((docSnap) => {
+      snap.forEach((docSnap: any) => {
         const data = docSnap.data() || {};
         if (typeof data.slug === 'string' && data.slug.trim()) {
           const rawDate = String(

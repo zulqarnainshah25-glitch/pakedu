@@ -4,12 +4,12 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import {
   DEFAULT_SUBSCRIPTION_PLANS,
   buildUpdatedSubscription,
-} from '../src/features/sms/utils/billingHelpers';
+} from '../src/features/sms/utils/billingHelpers.js';
 import type {
   BillingPaymentRecord,
   PlanDuration,
   SubscriptionPlan,
-} from '../src/features/sms/types';
+} from '../src/features/sms/types/index.js';
 
 let cachedApp: App | null | undefined;
 let cachedDb: Firestore | null | undefined;

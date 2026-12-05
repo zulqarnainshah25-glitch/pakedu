@@ -24,8 +24,11 @@ export function isProductionEnvironment(override?: LoggerEnvCheck): boolean {
     if (typeof override.nodeEnv === 'string') return override.nodeEnv === 'production';
   }
 
+  type MetaWithEnv = ImportMeta & { env?: { PROD?: boolean } };
   const envProd =
-    typeof import.meta !== 'undefined' ? import.meta.env?.PROD : undefined;
+    typeof import.meta !== 'undefined'
+      ? (import.meta as MetaWithEnv).env?.PROD
+      : undefined;
   if (typeof envProd === 'boolean') {
     return envProd;
   }

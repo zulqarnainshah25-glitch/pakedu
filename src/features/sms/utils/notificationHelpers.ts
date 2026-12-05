@@ -6,7 +6,7 @@ import {
   SchoolNotificationSettings,
   Student,
   UserProfile,
-} from '../types';
+} from '../types/index.js';
 
 export function buildDefaultNotificationTemplates(schoolId: string): NotificationTemplate[] {
   const safeSchoolId = schoolId || 'default_school';

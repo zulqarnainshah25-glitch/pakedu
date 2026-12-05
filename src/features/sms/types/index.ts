@@ -1,4 +1,4 @@
-import type { GeneratedQuestionPaper } from '../../../utils/questionPaperLogic';
+import type { GeneratedQuestionPaper } from '../../../utils/questionPaperLogic.js';
 
 export type UserRole = 'admin' | 'principal' | 'teacher' | 'parent' | 'student' | 'super-admin';
 export type MembershipStatus = 'none' | 'pending' | 'active' | 'rejected';

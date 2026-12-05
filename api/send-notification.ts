@@ -3,12 +3,12 @@ import {
   setCorsAndSecurityHeaders,
   validatePayloadSize,
   enforceRateLimits,
-} from './_security';
-import { getAdminFirestoreSafe } from './_firebaseAdmin';
+} from './_security.js';
+import { getAdminFirestoreSafe } from './_firebaseAdmin.js';
 import {
   dispatchSingleNotification,
   type SendNotificationPayload,
-} from '../src/utils/notificationProvider';
+} from '../src/utils/notificationProvider.js';
 
 export default async function handler(req: any, res: any) {
   if (setCorsAndSecurityHeaders(req, res)) {

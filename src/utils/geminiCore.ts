@@ -1,12 +1,12 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import { getEffectiveGeminiApiKey } from './envConfig';
-import { logger } from './logger';
+import { getEffectiveGeminiApiKey } from './envConfig.js';
+import { logger } from './logger.js';
 import {
   computeBalancedMarksDistribution,
   GeneratedQuestionPaper,
   QuestionPaperDifficulty,
   QuestionPaperLanguage,
-} from './questionPaperLogic';
+} from './questionPaperLogic.js';
 
 export interface QuestionPaperPayload {
   className: string;

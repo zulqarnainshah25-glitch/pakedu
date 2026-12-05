@@ -1,5 +1,5 @@
 import { jwtVerify, createRemoteJWKSet, JWTPayload } from 'jose';
-import { logger } from '../src/utils/logger';
+import { logger } from '../src/utils/logger.js';
 
 /**
  * Serverless Security Suite for PakEdu Vercel Endpoints (/api/*)

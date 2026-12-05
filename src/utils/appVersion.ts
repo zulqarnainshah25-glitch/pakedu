@@ -1,4 +1,4 @@
-import { parseJsonResponseText } from './apiResponse';
+import { parseJsonResponseText } from './apiResponse.js';
 
 export const PORTAL_APP_NAME = 'PakEdu & Sindh SELD Official Portal';
 export const PORTAL_VERSION = '1.0.6';

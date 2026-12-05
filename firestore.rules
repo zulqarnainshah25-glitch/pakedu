@@ -777,7 +777,7 @@ service cloud.firestore {
         data.id is string && isValidId(data.id) &&
         data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 200 &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
-        data.message is string && data.message.size() >= 5 && data.message.size() <= 4000 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 4000 &&
         data.recipientEmail == 'support.pakedu@gmail.com' &&
         (data.status in ['emailed', 'email_failed', 'pending_email']) &&
         (data.emailStatus in ['sent', 'failed', 'pending']) &&

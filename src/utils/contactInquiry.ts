@@ -100,10 +100,10 @@ export function validateContactInquiryPayload(
     };
   }
 
-  if (message.length < 5) {
+  if (message.length < 2) {
     return {
       ok: false,
-      error: 'Please provide brief inquiry details (at least 5 characters).',
+      error: 'Please provide brief inquiry details (at least 2 characters).',
     };
   }
 

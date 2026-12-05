@@ -3,7 +3,7 @@ import {
   setCorsAndSecurityHeaders,
   validatePayloadSize,
   enforceRateLimits,
-} from './_security';
+} from './_security.js';
 import {
   createBillingCheckoutSession,
   createSafepayPaymentSession,
@@ -11,16 +11,16 @@ import {
   verifyBillingPaymentSession,
   verifySafepayWebhookSignature,
   type SupportedGateway,
-} from '../src/utils/billingGateway';
+} from '../src/utils/billingGateway.js';
 import {
   fulfillSafepayWebhookInFirestore,
   recordPendingSafepaySessionInFirestore,
-} from './_firebaseAdmin';
+} from './_firebaseAdmin.js';
 import {
   DEFAULT_SUBSCRIPTION_PLANS,
   getPlanPriceForCycle,
-} from '../src/features/sms/utils/billingHelpers';
-import { logger } from '../src/utils/logger';
+} from '../src/features/sms/utils/billingHelpers.js';
+import { logger } from '../src/utils/logger.js';
 
 export const config = {
   api: {
@@ -262,7 +262,7 @@ export default async function handler(req: any, res: any) {
         });
       }
 
-      const presetPlan = DEFAULT_SUBSCRIPTION_PLANS.find((p) => p.id === planId);
+      const presetPlan = DEFAULT_SUBSCRIPTION_PLANS.find((p: any) => p.id === planId);
       const planName =
         typeof body.planName === 'string' && body.planName.trim()
           ? body.planName.trim()
@@ -317,7 +317,7 @@ export default async function handler(req: any, res: any) {
         payerEmail: typeof body.payerEmail === 'string' ? body.payerEmail : user.email,
         payerName: typeof body.payerName === 'string' ? body.payerName : undefined,
         createdAt: new Date().toISOString(),
-      }).catch((err) => {
+      }).catch((err: unknown) => {
         logger.warn('[api/billing] Optional Admin pending-session pre-write skipped:', err);
       });
 

@@ -1,16 +1,16 @@
 import {
   generateLessonPlanWithGemini,
   generateQuestionPaperWithGemini,
-} from '../src/utils/geminiCore';
-import { validateQuestionPaperRequest } from '../src/utils/questionPaperLogic';
-import { handleCvBuild } from '../src/utils/cvBuilderApi';
-import { getEffectiveGeminiApiKey } from '../src/utils/envConfig';
+} from '../src/utils/geminiCore.js';
+import { validateQuestionPaperRequest } from '../src/utils/questionPaperLogic.js';
+import { handleCvBuild } from '../src/utils/cvBuilderApi.js';
+import { getEffectiveGeminiApiKey } from '../src/utils/envConfig.js';
 import {
   setCorsAndSecurityHeaders,
   validatePayloadSize,
   authenticateRequest,
   enforceRateLimits,
-} from './_security';
+} from './_security.js';
 
 function getQueryParam(req: any, key: string): string {
   const direct = req?.query?.[key];

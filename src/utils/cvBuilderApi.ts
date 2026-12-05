@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { logger } from './logger';
+import { logger } from './logger.js';
 import {
   cleanCVDocumentText,
   cleanText,
@@ -11,7 +11,7 @@ import {
   isNonEnglishOrRomanUrdu,
   rewriteRawSummaryToEnglish,
   stripSampleResidue
-} from '../features/cv-builder/lib/textSanitizer';
+} from '../features/cv-builder/lib/textSanitizer.js';
 
 const CV_WRITER_SYSTEM_PROMPT = `You are an elite executive CV writer and ATS optimization specialist.
 Take the user's raw CV data and generate a complete, polished, ATS-friendly CV in 100% fluent, grammatical, professional corporate English.

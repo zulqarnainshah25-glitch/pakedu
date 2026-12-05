@@ -5391,7 +5391,7 @@ async function runAllUnitTests() {
     }
 
     const loggerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/logger.ts'), 'utf-8');
-    assert.equal(loggerSrc.includes('import.meta.env?.PROD'), true);
+    assert.equal(loggerSrc.includes('import.meta') && loggerSrc.includes('PROD'), true);
 
     const auditedFiles = [
       'src/firebase.ts',
@@ -5824,7 +5824,8 @@ async function runAllUnitTests() {
     // Payload validation cases
     assert.equal(validateContactInquiryPayload({ schoolName: 'A', email: 'a@b.com', message: 'Hello world' }).ok, false);
     assert.equal(validateContactInquiryPayload({ schoolName: 'GBHS Latifabad', email: 'not-an-email', message: 'Hello world' }).ok, false);
-    assert.equal(validateContactInquiryPayload({ schoolName: 'GBHS Latifabad', email: 'principal@gbhs.edu.pk', message: 'Hi' }).ok, false);
+    assert.equal(validateContactInquiryPayload({ schoolName: 'GBHS Latifabad', email: 'principal@gbhs.edu.pk', message: 'X' }).ok, false);
+    assert.equal(validateContactInquiryPayload({ schoolName: 'gbhs d', email: 'zulqarnainshah25@gmail.com', message: 'hi' }).ok, true);
 
     const validRes = validateContactInquiryPayload({
       schoolName: '  GBHS Latifabad, Hyderabad\r\n',
@@ -5972,6 +5973,45 @@ async function runAllUnitTests() {
     assert.equal(serverSrc.includes("'/api/contact'"), true);
     assert.equal(Boolean(pkgJson.dependencies?.nodemailer), true);
     assert.equal(Boolean(pkgJson.devDependencies?.['@types/nodemailer']), true);
+
+    // Ensure every relative import across /api and its transitive dependencies uses explicit .js ESM extensions
+    const esmVisited = new Set<string>();
+    const missingJsExtensions: string[] = [];
+    const resolveApiTs = (fromFile: string, spec: string): string | null => {
+      const dir = path.dirname(fromFile);
+      const candidates = [
+        path.resolve(dir, spec.replace(/\.js$/, '.ts')),
+        path.resolve(dir, spec.replace(/\.js$/, '.tsx')),
+        path.resolve(dir, spec + '.ts'),
+        path.resolve(dir, spec, 'index.ts'),
+      ];
+      return candidates.find((c) => fs.existsSync(c) && fs.statSync(c).isFile()) || null;
+    };
+    const walkApiDeps = (file: string) => {
+      const full = path.resolve(file);
+      if (esmVisited.has(full) || !fs.existsSync(full) || !fs.statSync(full).isFile()) return;
+      esmVisited.add(full);
+      const content = fs.readFileSync(full, 'utf-8');
+      for (const m of content.matchAll(/(?:from\s*|import\s*\(?\s*)['"](\.[^'"]+)['"]/g)) {
+        const spec = m[1];
+        if (!spec.endsWith('.js') && !spec.endsWith('.json') && !spec.endsWith('.css')) {
+          missingJsExtensions.push(`${path.relative(root, full)} -> ${spec}`);
+        }
+        const target = resolveApiTs(full, spec);
+        if (target) walkApiDeps(target);
+      }
+    };
+    const apiEntryFiles = fs
+      .readdirSync(path.resolve(root, 'api'))
+      .filter((f) => (f.endsWith('.ts') || f.endsWith('.js')) && !f.startsWith('_'));
+    for (const apiFile of apiEntryFiles) {
+      walkApiDeps(path.resolve(root, 'api', apiFile));
+    }
+    assert.deepEqual(
+      missingJsExtensions,
+      [],
+      `All /api ESM imports must include explicit .js extensions: ${missingJsExtensions.join(', ')}`
+    );
 
     console.log('✅ PASS: Contact Inquiry Form, Gmail SMTP (/api/contact) & Firestore Backup Tests');
   }

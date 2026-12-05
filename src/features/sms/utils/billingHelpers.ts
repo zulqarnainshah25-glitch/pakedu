@@ -7,7 +7,7 @@ import {
   SubscriptionPlan,
   SubscriptionStatus,
   SubscriptionTier,
-} from '../types';
+} from '../types/index.js';
 
 export const DEFAULT_TRIAL_DAYS = 14;
 export const DEFAULT_GRACE_PERIOD_DAYS = 7;

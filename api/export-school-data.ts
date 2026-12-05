@@ -3,9 +3,9 @@ import {
   setCorsAndSecurityHeaders,
   validatePayloadSize,
   enforceRateLimits,
-} from './_security';
-import { getAdminFirestoreSafe, getAdminSdkDiagnostics } from './_firebaseAdmin';
-import type { ExportDataType } from '../src/features/sms/types';
+} from './_security.js';
+import { getAdminFirestoreSafe, getAdminSdkDiagnostics } from './_firebaseAdmin.js';
+import type { ExportDataType } from '../src/features/sms/types/index.js';
 
 function serializeDocSnapshot(d: any): Record<string, any> {
   const data = d.data() || {};
@@ -129,7 +129,7 @@ export default async function handler(req: any, res: any) {
 
     const attendanceRegisters: Record<string, any> = {};
     if (attendanceSnap) {
-      attendanceSnap.forEach((d) => {
+      attendanceSnap.forEach((d: any) => {
         if (d.exists) {
           const rec = serializeDocSnapshot(d);
           attendanceRegisters[rec.id] = rec;

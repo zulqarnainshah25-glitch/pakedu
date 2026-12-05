@@ -2,8 +2,8 @@ import type {
   NotificationChannel,
   NotificationProviderMode,
   NotificationQueueStatus,
-} from '../features/sms/types';
-import { normalizePakistaniPhone } from '../features/sms/utils/notificationHelpers';
+} from '../features/sms/types/index.js';
+import { normalizePakistaniPhone } from '../features/sms/utils/notificationHelpers.js';
 
 export interface SendNotificationPayload {
   schoolId: string;
