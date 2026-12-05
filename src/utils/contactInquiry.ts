@@ -6,6 +6,28 @@
 export const CONTACT_RECEIVER_EMAIL = 'support.pakedu@gmail.com';
 export const CONTACT_SUCCESS_MESSAGE =
   "Thank you! Your inquiry has been sent. We'll get back to you within 24 hours.";
+export const CONTACT_WHATSAPP_NUMBER = '03493730233';
+export const CONTACT_WHATSAPP_DISPLAY = '0349-3730233';
+export const CONTACT_WHATSAPP_E164 = '923493730233';
+export const CONTACT_WHATSAPP_BASE_URL = `https://wa.me/${CONTACT_WHATSAPP_E164}`;
+
+export function buildWhatsAppContactUrl(
+  schoolName?: string,
+  customMessage?: string
+): string {
+  const safeSchool = sanitizeHeaderLine(schoolName || '', 120);
+  const safeMessage = sanitizeMessageBody(customMessage || '', 1000);
+  const parts: string[] = [
+    'Assalam-o-Alaikum PakEdu Portal Team, I have an inquiry regarding PakEdu Portal.',
+  ];
+  if (safeSchool) {
+    parts.push(`School: ${safeSchool}`);
+  }
+  if (safeMessage) {
+    parts.push(`Message: ${safeMessage}`);
+  }
+  return `${CONTACT_WHATSAPP_BASE_URL}?text=${encodeURIComponent(parts.join('\n'))}`;
+}
 
 export interface ContactInquiryPayload {
   schoolName: string;

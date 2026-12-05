@@ -1,13 +1,25 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Loader2, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Phone,
+  ShieldCheck,
+} from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { sanitizeFirestoreData } from '../utils/firestoreSanitizer';
 import {
   CONTACT_RECEIVER_EMAIL,
   CONTACT_SUCCESS_MESSAGE,
+  CONTACT_WHATSAPP_DISPLAY,
+  CONTACT_WHATSAPP_NUMBER,
   buildContactInquiryRecord,
+  buildWhatsAppContactUrl,
 } from '../utils/contactInquiry';
 import { logger } from '../utils/logger';
 import { SeoHead } from './SeoHead';
@@ -229,119 +241,169 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
                 our team directly.
               </p>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-4 bg-[#FAF8F5] border border-[#E7E0D4] rounded-2xl p-5">
-                  <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
-                    <Mail className="w-4 h-4 text-[#7F1D1D]" />
-                    <a
-                      href={`mailto:${CONTACT_RECEIVER_EMAIL}`}
-                      className="hover:text-[#7F1D1D] transition"
-                    >
-                      {CONTACT_RECEIVER_EMAIL}
-                    </a>
-                  </div>
-                  <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
-                    <Phone className="w-4 h-4 text-[#7F1D1D]" />
-                    <span>Mon - Sat · 9:00 AM to 6:00 PM PKT</span>
-                  </div>
-                  <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
-                    <MapPin className="w-4 h-4 text-[#7F1D1D]" />
-                    <span>Karachi, Hyderabad, Sukkur &amp; Lahore Partner Network</span>
-                  </div>
-                  <p className="text-xs text-slate-500 pt-2">
-                    Existing School Admins can also open priority support tickets inside the SMS{' '}
-                    <strong>Support</strong> tab after signing in.
-                  </p>
-                </div>
-
-                <form
-                  onSubmit={handleContactSubmit}
-                  className="space-y-3"
-                >
-                  {contactSubmitted ? (
-                    <div
-                      role="status"
-                      className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2.5"
-                    >
-                      <div className="flex items-center gap-2 font-extrabold text-sm">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                        <span>Inquiry Sent</span>
-                      </div>
-                      <p className="text-xs leading-relaxed">
-                        {CONTACT_SUCCESS_MESSAGE}
-                      </p>
-                      {submittedSchoolName && (
-                        <p className="text-[11px] text-emerald-800 font-semibold">
-                          Reference submitted for: {submittedSchoolName}
-                        </p>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setContactSubmitted(false);
-                          setSubmitError(null);
-                        }}
-                        className="text-xs font-bold text-[#7F1D1D] hover:underline cursor-pointer"
-                      >
-                        Send another inquiry
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      {submitError && (
-                        <div
-                          role="alert"
-                          className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-start gap-2"
-                        >
-                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                          <span>{submitError}</span>
+              {(() => {
+                const whatsappHref = buildWhatsAppContactUrl(schoolName, message);
+                return (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-4 bg-[#FAF8F5] border border-[#E7E0D4] rounded-2xl p-5 flex flex-col justify-between">
+                      <div className="space-y-4">
+                        <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
+                          <Mail className="w-4 h-4 text-[#7F1D1D] shrink-0" />
+                          <a
+                            href={`mailto:${CONTACT_RECEIVER_EMAIL}`}
+                            className="hover:text-[#7F1D1D] transition"
+                          >
+                            {CONTACT_RECEIVER_EMAIL}
+                          </a>
                         </div>
+                        <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
+                          <MessageCircle className="w-4 h-4 text-[#15803D] shrink-0" />
+                          <a
+                            href={whatsappHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hover:text-[#15803D] transition"
+                          >
+                            WhatsApp: {CONTACT_WHATSAPP_DISPLAY}
+                          </a>
+                        </div>
+                        <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
+                          <Phone className="w-4 h-4 text-[#7F1D1D] shrink-0" />
+                          <span>Mon - Sat · 9:00 AM to 6:00 PM PKT</span>
+                        </div>
+                        <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
+                          <MapPin className="w-4 h-4 text-[#7F1D1D] shrink-0" />
+                          <span>Karachi, Hyderabad, Sukkur &amp; Lahore Partner Network</span>
+                        </div>
+                        <p className="text-xs text-slate-500 pt-1">
+                          Existing School Admins can also open priority support tickets inside the SMS{' '}
+                          <strong>Support</strong> tab after signing in.
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-[#E7E0D4]">
+                        <a
+                          href={whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-2.5 px-4 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-extrabold transition inline-flex items-center justify-center gap-2 shadow-xs"
+                        >
+                          <MessageCircle className="w-4 h-4 shrink-0" />
+                          <span>Chat on WhatsApp ({CONTACT_WHATSAPP_NUMBER})</span>
+                        </a>
+                      </div>
+                    </div>
+
+                    <form
+                      onSubmit={handleContactSubmit}
+                      className="space-y-3"
+                    >
+                      {contactSubmitted ? (
+                        <div
+                          role="status"
+                          className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2.5"
+                        >
+                          <div className="flex items-center gap-2 font-extrabold text-sm">
+                            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                            <span>Inquiry Sent</span>
+                          </div>
+                          <p className="text-xs leading-relaxed">
+                            {CONTACT_SUCCESS_MESSAGE}
+                          </p>
+                          {submittedSchoolName && (
+                            <p className="text-[11px] text-emerald-800 font-semibold">
+                              Reference submitted for: {submittedSchoolName}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setContactSubmitted(false);
+                              setSubmitError(null);
+                            }}
+                            className="text-xs font-bold text-[#7F1D1D] hover:underline cursor-pointer"
+                          >
+                            Send another inquiry
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          {submitError && (
+                            <div
+                              role="alert"
+                              className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs space-y-2"
+                            >
+                              <div className="flex items-start gap-2">
+                                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                                <span>{submitError}</span>
+                              </div>
+                              <a
+                                href={whatsappHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 font-bold text-[#15803D] hover:underline"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>Contact on WhatsApp ({CONTACT_WHATSAPP_DISPLAY})</span>
+                              </a>
+                            </div>
+                          )}
+                          <input
+                            type="text"
+                            required
+                            disabled={submitting}
+                            value={schoolName}
+                            onChange={(e) => setSchoolName(e.target.value)}
+                            placeholder="School Name / City"
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
+                          />
+                          <input
+                            type="email"
+                            required
+                            disabled={submitting}
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="Principal / Admin Email"
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
+                          />
+                          <textarea
+                            rows={4}
+                            required
+                            disabled={submitting}
+                            value={message}
+                            onChange={(e) => setMessage(e.target.value)}
+                            placeholder="Tell us student strength and modules needed..."
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
+                          />
+                          <button
+                            type="submit"
+                            disabled={submitting}
+                            className="w-full py-2.5 rounded-xl bg-[#7F1D1D] hover:bg-[#651414] text-white text-xs font-extrabold cursor-pointer disabled:opacity-70 inline-flex items-center justify-center gap-2"
+                          >
+                            {submitting ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <span>Sending Inquiry...</span>
+                              </>
+                            ) : (
+                              <span>Send Onboarding Inquiry</span>
+                            )}
+                          </button>
+                          <a
+                            href={whatsappHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full py-2.5 px-4 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-extrabold transition inline-flex items-center justify-center gap-2"
+                          >
+                            <MessageCircle className="w-4 h-4 shrink-0" />
+                            <span>Contact on WhatsApp ({CONTACT_WHATSAPP_DISPLAY})</span>
+                          </a>
+                        </>
                       )}
-                      <input
-                        type="text"
-                        required
-                        disabled={submitting}
-                        value={schoolName}
-                        onChange={(e) => setSchoolName(e.target.value)}
-                        placeholder="School Name / City"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
-                      />
-                      <input
-                        type="email"
-                        required
-                        disabled={submitting}
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Principal / Admin Email"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
-                      />
-                      <textarea
-                        rows={4}
-                        required
-                        disabled={submitting}
-                        value={message}
-                        onChange={(e) => setMessage(e.target.value)}
-                        placeholder="Tell us student strength and modules needed..."
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-sm disabled:opacity-60"
-                      />
-                      <button
-                        type="submit"
-                        disabled={submitting}
-                        className="w-full py-2.5 rounded-xl bg-[#7F1D1D] hover:bg-[#651414] text-white text-xs font-extrabold cursor-pointer disabled:opacity-70 inline-flex items-center justify-center gap-2"
-                      >
-                        {submitting ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Sending Inquiry...</span>
-                          </>
-                        ) : (
-                          <span>Send Onboarding Inquiry</span>
-                        )}
-                      </button>
-                    </>
-                  )}
-                </form>
-              </div>
+                    </form>
+                  </div>
+                );
+              })()}
             </>
           )}
 

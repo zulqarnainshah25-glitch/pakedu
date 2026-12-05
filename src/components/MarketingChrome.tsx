@@ -9,9 +9,14 @@ import {
   BookOpen,
   ShieldCheck,
   Mail,
+  MessageCircle,
   Phone,
   MapPin,
 } from 'lucide-react';
+import {
+  CONTACT_WHATSAPP_BASE_URL,
+  CONTACT_WHATSAPP_DISPLAY,
+} from '../utils/contactInquiry';
 
 interface MarketingHeaderProps {
   isAuthenticated?: boolean;
@@ -330,6 +335,15 @@ export const MarketingFooter: React.FC = () => {
                 <Mail className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
                 <span>support.pakedu@gmail.com</span>
               </div>
+              <a
+                href={CONTACT_WHATSAPP_BASE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 text-emerald-300 hover:text-emerald-200 transition"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>WhatsApp: {CONTACT_WHATSAPP_DISPLAY}</span>
+              </a>
               <div className="flex items-center gap-2">
                 <Phone className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
                 <span>Karachi &amp; Hyderabad Desk · Mon-Sat</span>

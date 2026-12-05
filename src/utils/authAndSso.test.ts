@@ -130,10 +130,15 @@ import {
 import {
   CONTACT_RECEIVER_EMAIL,
   CONTACT_SUCCESS_MESSAGE,
+  CONTACT_WHATSAPP_BASE_URL,
+  CONTACT_WHATSAPP_DISPLAY,
+  CONTACT_WHATSAPP_E164,
+  CONTACT_WHATSAPP_NUMBER,
   sanitizeHeaderLine,
   validateContactInquiryPayload,
   buildOnboardingInquiryEmail,
   buildContactInquiryRecord,
+  buildWhatsAppContactUrl,
 } from './contactInquiry';
 import {
   SELD_OFFICIAL_LOGO_URL,
@@ -6078,6 +6083,19 @@ async function runAllUnitTests() {
     assert.equal(publicInfoSrc.includes('support@pakedu.app'), false);
     assert.equal(marketingChromeSrc.includes('support@pakedu.app'), false);
     assert.equal(marketingChromeSrc.includes('support.pakedu@gmail.com'), true);
+    assert.equal(CONTACT_WHATSAPP_NUMBER, '03493730233');
+    assert.equal(CONTACT_WHATSAPP_DISPLAY, '0349-3730233');
+    assert.equal(CONTACT_WHATSAPP_E164, '923493730233');
+    assert.equal(CONTACT_WHATSAPP_BASE_URL, 'https://wa.me/923493730233');
+    const defaultWaUrl = buildWhatsAppContactUrl();
+    assert.equal(defaultWaUrl.startsWith('https://wa.me/923493730233?text='), true);
+    const prefilledWaUrl = buildWhatsAppContactUrl('GBHS Detha Bhaya', 'Need school demo');
+    assert.equal(prefilledWaUrl.includes(encodeURIComponent('School: GBHS Detha Bhaya')), true);
+    assert.equal(prefilledWaUrl.includes(encodeURIComponent('Message: Need school demo')), true);
+    assert.equal(publicInfoSrc.includes('buildWhatsAppContactUrl'), true);
+    assert.equal(publicInfoSrc.includes('Chat on WhatsApp'), true);
+    assert.equal(publicInfoSrc.includes('Contact on WhatsApp'), true);
+    assert.equal(marketingChromeSrc.includes('CONTACT_WHATSAPP_BASE_URL'), true);
     assert.equal(publicInfoSrc.includes("fetch('/api/contact'"), true);
     assert.equal(publicInfoSrc.includes('CONTACT_SUCCESS_MESSAGE'), true);
     assert.equal(publicInfoSrc.includes('contactInquiries'), true);
