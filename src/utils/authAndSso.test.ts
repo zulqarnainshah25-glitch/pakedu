@@ -135,6 +135,13 @@ import {
   buildOnboardingInquiryEmail,
   buildContactInquiryRecord,
 } from './contactInquiry';
+import {
+  SELD_OFFICIAL_LOGO_URL,
+  SELD_BLOGGER_LEAVE_TITLES,
+  calculateBloggerService,
+  calculateBloggerTotalDays,
+  formatBloggerDate,
+} from '../components/SeldLeaveGenerator';
 
 async function runAllUnitTests() {
   console.log('=== Running PakEdu & AtlierCV Unit & Security Test Suite ===\n');
@@ -6014,6 +6021,54 @@ async function runAllUnitTests() {
     );
 
     console.log('✅ PASS: Contact Inquiry Form, Gmail SMTP (/api/contact) & Firestore Backup Tests');
+  }
+
+  // 49. SELD FRAMES Leave Generator (Exact Blogger Format Replica) Tests
+  {
+    assert.equal(
+      SELD_OFFICIAL_LOGO_URL,
+      'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhzPcgV4SgADIVC9qDy2i_kveJn_Ur9ZnlZb7j9FLEPc5xCehd0_yKGCYUayAEf43kgNycjJVn95IjY1aCo3BEwt_EBGsSMhNZdvoDfQqBk-cC9k3lf8bUpIOBsgds8MAIcN8bemqvoPVzvjh4Crf0cfUhtl5NaamvFys2rW_l4Amvm2Wnl-bHksIP7Xsg/s1600/126267.jpg'
+    );
+    assert.equal(SELD_BLOGGER_LEAVE_TITLES.length, 38);
+    assert.equal(SELD_BLOGGER_LEAVE_TITLES[0], '1. Casual Leave');
+    assert.equal(SELD_BLOGGER_LEAVE_TITLES[37], '38. Other');
+
+    assert.equal(formatBloggerDate(''), '-');
+    assert.equal(formatBloggerDate('2026-12-05'), '05-12-2026');
+
+    assert.equal(calculateBloggerService(''), '-');
+    assert.equal(calculateBloggerService('2030-01-01', new Date('2026-12-05')), '0Y 0M');
+    assert.equal(calculateBloggerService('2024-06-10', new Date('2026-12-05')), '2Y 5M');
+    assert.equal(calculateBloggerService('2024-06-01', new Date('2026-12-05')), '2Y 6M');
+
+    assert.equal(calculateBloggerTotalDays('2026-12-05', '2026-12-05'), 1);
+    assert.equal(calculateBloggerTotalDays('2026-12-05', '2026-12-07'), 3);
+    assert.equal(calculateBloggerTotalDays('2026-12-10', '2026-12-05'), 1);
+
+    const root = process.cwd();
+    const seldSrc = fs.readFileSync(path.resolve(root, 'src/components/SeldLeaveGenerator.tsx'), 'utf-8');
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+
+    assert.equal(appSrc.includes("from './components/SeldLeaveGenerator'"), true);
+    assert.equal(appSrc.includes('<SeldLeaveGenerator />'), true);
+    assert.equal(appSrc.includes('LeaveApplicationTool'), false);
+    assert.equal(fs.existsSync(path.resolve(root, 'src/components/LeaveApplicationTool.tsx')), false);
+
+    assert.equal(seldSrc.includes('#seld-leave-tool'), true);
+    assert.equal(seldSrc.includes('#proforma-output'), true);
+    assert.equal(seldSrc.includes('GOVERNMENT OF SINDH'), true);
+    assert.equal(seldSrc.includes('SCHOOL EDUCATION &amp; LITERACY DEPARTMENT'), true);
+    assert.equal(seldSrc.includes('Movement Register/Rawangi/Outward No:'), true);
+    assert.equal(seldSrc.includes('(For Non-Gazetted teachers and officials)'), true);
+    assert.equal(seldSrc.includes('size: A4 portrait;'), true);
+    assert.equal(seldSrc.includes('margin: 5mm;'), true);
+    assert.equal(seldSrc.includes('[☑]'), true);
+    assert.equal(seldSrc.includes('[☐]'), true);
+    assert.equal(seldSrc.includes('Generate Application Proforma'), true);
+    assert.equal(seldSrc.includes('Print / Save PDF'), true);
+    assert.equal(seldSrc.includes('triggerPrintDocument'), true);
+
+    console.log('✅ PASS: SELD FRAMES Leave Generator (Exact Blogger Format Replica) Tests');
   }
 
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');

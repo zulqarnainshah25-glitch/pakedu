@@ -71,7 +71,7 @@ import {
 } from './components/ProtectedRoute';
 import { LessonPlanTool } from './components/LessonPlanTool';
 import { SalaryCalculatorTool } from './components/SalaryCalculatorTool';
-import { LeaveApplicationTool } from './components/LeaveApplicationTool';
+import { SeldLeaveGenerator } from './components/SeldLeaveGenerator';
 import { AtlierCvTool } from './components/AtlierCvTool';
 import { ServiceBookCalculatorTool } from './components/ServiceBookCalculatorTool';
 import { QuestionPaperTool } from './components/QuestionPaperTool';
@@ -4392,7 +4392,7 @@ function AppContent() {
                     access={routeAccessContext}
                     allowedRoles={['admin', 'principal', 'teacher', 'general']}
                   >
-                    <LeaveApplicationTool />
+                    <SeldLeaveGenerator />
                   </ProtectedRoute>
                 }
               />
