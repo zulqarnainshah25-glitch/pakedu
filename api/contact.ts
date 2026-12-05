@@ -5,7 +5,6 @@ import {
   validatePayloadSize,
   enforcePublicIpRateLimit,
 } from './_security.js';
-import { getAdminFirestoreSafe } from './_firebaseAdmin.js';
 import {
   CONTACT_RECEIVER_EMAIL,
   CONTACT_SUCCESS_MESSAGE,
@@ -61,6 +60,18 @@ export default async function handler(req: any, res: any) {
       }
     } else if (req.body && typeof req.body === 'object') {
       parsedBody = req.body as Record<string, unknown>;
+    } else if (req && typeof req.on === 'function' && !req.readableEnded) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      if (chunks.length > 0) {
+        try {
+          parsedBody = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        } catch {
+          return res.status(400).json({ ok: false, error: 'Invalid JSON request body.' });
+        }
+      }
     }
 
     const validation = validateContactInquiryPayload(parsedBody);
@@ -73,7 +84,10 @@ export default async function handler(req: any, res: any) {
 
     const inquiryId = `inq_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
     const nowIso = new Date().toISOString();
-    const adminDb = getAdminFirestoreSafe();
+    const hasAdminCreds = Boolean(
+      process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+      (process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY)
+    );
 
     const saveFirestoreBackup = async (
       status: 'emailed' | 'email_failed',
@@ -81,8 +95,12 @@ export default async function handler(req: any, res: any) {
       smtpMessageId?: string,
       errorMessage?: string
     ): Promise<boolean> => {
-      if (!adminDb) return false;
+      if (!hasAdminCreds) return false;
       try {
+        // Dynamically load Firebase Admin only when configured so missing native/cloud optional deps never crash cold start
+        const { getAdminFirestoreAsync } = await import('./_firebaseAdmin.js');
+        const adminDb = await getAdminFirestoreAsync();
+        if (!adminDb) return false;
         const record = buildContactInquiryRecord({
           inquiryId,
           data: validation.data,
@@ -116,18 +134,38 @@ export default async function handler(req: any, res: any) {
     }
 
     const emailContent = buildOnboardingInquiryEmail(validation.data, inquiryId, nowIso);
+    const smtpHost = cleanCredential(process.env.SMTP_HOST);
+    const smtpPortRaw = Number(cleanCredential(process.env.SMTP_PORT) || 0);
 
     try {
-      const transporter = nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-          user: gmailUser,
-          pass: gmailAppPassword,
-        },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-      });
+      const transporterOptions: any = smtpHost
+        ? {
+            host: smtpHost,
+            port: smtpPortRaw > 0 ? smtpPortRaw : 587,
+            secure: process.env.SMTP_SECURE === 'true' || smtpPortRaw === 465,
+            ...(smtpHost === '127.0.0.1' && process.env.SMTP_SECURE === 'false'
+              ? { ignoreTLS: true }
+              : {}),
+            auth: {
+              user: gmailUser,
+              pass: gmailAppPassword,
+            },
+            connectionTimeout: 10000,
+            greetingTimeout: 10000,
+            socketTimeout: 15000,
+          }
+        : {
+            service: 'gmail',
+            auth: {
+              user: gmailUser,
+              pass: gmailAppPassword,
+            },
+            connectionTimeout: 10000,
+            greetingTimeout: 10000,
+            socketTimeout: 15000,
+          };
+
+      const transporter = nodemailer.createTransport(transporterOptions);
 
       const mailInfo = await transporter.sendMail({
         from: `"PakEdu Portal Inquiries" <${gmailUser}>`,

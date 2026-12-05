@@ -4,7 +4,7 @@ import {
   validatePayloadSize,
   enforceRateLimits,
 } from './_security.js';
-import { getAdminFirestoreSafe, getAdminSdkDiagnostics } from './_firebaseAdmin.js';
+import { getAdminFirestoreAsync, getAdminSdkDiagnostics } from './_firebaseAdmin.js';
 import type { ExportDataType } from '../src/features/sms/types/index.js';
 
 function serializeDocSnapshot(d: any): Record<string, any> {
@@ -43,7 +43,7 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
-    const adminDb = getAdminFirestoreSafe();
+    const adminDb = await getAdminFirestoreAsync();
     if (!adminDb) {
       return res.status(503).json({
         error: 'Firebase Admin SDK is not configured on this server for support exports.',

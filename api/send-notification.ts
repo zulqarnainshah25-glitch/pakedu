@@ -4,7 +4,7 @@ import {
   validatePayloadSize,
   enforceRateLimits,
 } from './_security.js';
-import { getAdminFirestoreSafe } from './_firebaseAdmin.js';
+import { getAdminFirestoreAsync } from './_firebaseAdmin.js';
 import {
   dispatchSingleNotification,
   type SendNotificationPayload,
@@ -64,7 +64,7 @@ export default async function handler(req: any, res: any) {
 
   try {
     const results = [];
-    const adminDb = getAdminFirestoreSafe();
+    const adminDb = await getAdminFirestoreAsync();
 
     for (const item of rawItems) {
       const normalizedItem: SendNotificationPayload = {

@@ -11,7 +11,7 @@ import {
 } from './_security.js';
 import {
   bootstrapSuperAdminInFirebase,
-  getAdminFirestoreSafe,
+  getAdminFirestoreAsync,
   getAdminSdkDiagnostics,
   verifyFirebaseAdminHealth,
 } from './_firebaseAdmin.js';
@@ -80,7 +80,7 @@ async function handleSitemap(_req: any, res: any) {
   SEED_BLOG_SLUGS.forEach((s) => slugDates.set(s.slug, s.lastmod));
 
   try {
-    const db = getAdminFirestoreSafe();
+    const db = await getAdminFirestoreAsync();
     if (db) {
       const snap = await db
         .collection('blogPosts')

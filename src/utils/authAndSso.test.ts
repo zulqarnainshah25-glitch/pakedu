@@ -5956,6 +5956,116 @@ async function runAllUnitTests() {
       else process.env.GMAIL_APP_PASSWORD = prevGmailPass;
     }
 
+    // End-to-end SMTP TCP socket roundtrip test proving Nodemailer in /api/contact transmits full inquiry email & returns HTTP 200
+    {
+      const net = await import('node:net');
+      let capturedRawMime = '';
+      let capturedRcptTo = '';
+      const smtpServer = net.createServer((socket) => {
+        socket.write('220 localhost ESMTP PakEduMock\r\n');
+        let stage: 'cmd' | 'auth_user' | 'auth_pass' | 'data' = 'cmd';
+        let buffer = '';
+        socket.on('data', (chunk) => {
+          buffer += chunk.toString('utf8');
+          while (true) {
+            if (stage === 'data') {
+              const endIdx = buffer.indexOf('\r\n.\r\n');
+              if (endIdx === -1) break;
+              capturedRawMime += buffer.slice(0, endIdx);
+              buffer = buffer.slice(endIdx + 5);
+              stage = 'cmd';
+              socket.write('250 2.0.0 OK queued\r\n');
+              continue;
+            }
+            const nl = buffer.indexOf('\r\n');
+            if (nl === -1) break;
+            const line = buffer.slice(0, nl);
+            buffer = buffer.slice(nl + 2);
+            const upper = line.toUpperCase();
+
+            if (stage === 'auth_user') {
+              stage = 'auth_pass';
+              socket.write('334 UGFzc3dvcmQ6\r\n');
+            } else if (stage === 'auth_pass') {
+              stage = 'cmd';
+              socket.write('235 2.7.0 Authentication successful\r\n');
+            } else if (upper.startsWith('EHLO') || upper.startsWith('HELO')) {
+              socket.write('250-localhost\r\n250 AUTH PLAIN LOGIN\r\n');
+            } else if (upper.startsWith('AUTH PLAIN ')) {
+              socket.write('235 2.7.0 Authentication successful\r\n');
+            } else if (upper.startsWith('AUTH LOGIN')) {
+              stage = 'auth_user';
+              socket.write('334 VXNlcm5hbWU6\r\n');
+            } else if (upper.startsWith('MAIL FROM:')) {
+              socket.write('250 2.1.0 OK\r\n');
+            } else if (upper.startsWith('RCPT TO:')) {
+              capturedRcptTo = line;
+              socket.write('250 2.1.5 OK\r\n');
+            } else if (upper === 'DATA') {
+              stage = 'data';
+              socket.write('354 Start mail input; end with <CRLF>.<CRLF>\r\n');
+            } else if (upper === 'QUIT') {
+              socket.write('221 2.0.0 Bye\r\n');
+              socket.end();
+            } else {
+              socket.write('250 OK\r\n');
+            }
+          }
+        });
+      });
+
+      await new Promise<void>((resolve) => smtpServer.listen(0, '127.0.0.1', resolve));
+      const addr = smtpServer.address() as { port: number };
+      const prevHost = process.env.SMTP_HOST;
+      const prevPort = process.env.SMTP_PORT;
+      const prevSecure = process.env.SMTP_SECURE;
+      try {
+        process.env.GMAIL_USER = 'support.pakedu@gmail.com';
+        process.env.GMAIL_APP_PASSWORD = 'abcd efgh ijkl mnop';
+        process.env.SMTP_HOST = '127.0.0.1';
+        process.env.SMTP_PORT = String(addr.port);
+        process.env.SMTP_SECURE = 'false';
+
+        const smtpOkRes = makeMockRes();
+        await contactHandler(
+          {
+            method: 'POST',
+            headers: {},
+            socket: { remoteAddress: '10.0.0.44' },
+            body: {
+              schoolName: 'GBHS Latifabad, Hyderabad',
+              email: 'principal@gbhs.edu.pk',
+              message: 'Interested in PakEdu Portal onboarding for 600 students.',
+            },
+          },
+          smtpOkRes.resObj
+        );
+
+        assert.equal(smtpOkRes.state.statusCode, 200);
+        assert.equal(smtpOkRes.state.body.ok, true);
+        assert.equal(smtpOkRes.state.body.message, CONTACT_SUCCESS_MESSAGE);
+        assert.equal(capturedRcptTo.includes('support.pakedu@gmail.com'), true);
+        assert.equal(
+          capturedRawMime.includes('Subject: New Onboarding Inquiry - GBHS Latifabad, Hyderabad'),
+          true
+        );
+        assert.equal(capturedRawMime.includes('Reply-To: principal@gbhs.edu.pk'), true);
+        assert.equal(capturedRawMime.includes('Interested in PakEdu Portal onboarding'), true);
+      } finally {
+        await new Promise<void>((resolve) => smtpServer.close(() => resolve()));
+        if (prevGmailUser === undefined) delete process.env.GMAIL_USER;
+        else process.env.GMAIL_USER = prevGmailUser;
+        if (prevGmailPass === undefined) delete process.env.GMAIL_APP_PASSWORD;
+        else process.env.GMAIL_APP_PASSWORD = prevGmailPass;
+        if (prevHost === undefined) delete process.env.SMTP_HOST;
+        else process.env.SMTP_HOST = prevHost;
+        if (prevPort === undefined) delete process.env.SMTP_PORT;
+        else process.env.SMTP_PORT = prevPort;
+        if (prevSecure === undefined) delete process.env.SMTP_SECURE;
+        else process.env.SMTP_SECURE = prevSecure;
+      }
+    }
+
     // Verify source wiring across UI, API, Firestore rules, Express server, and dependencies
     const root = process.cwd();
     const publicInfoSrc = fs.readFileSync(path.resolve(root, 'src/components/PublicInfoPage.tsx'), 'utf-8');
@@ -5975,6 +6085,12 @@ async function runAllUnitTests() {
     assert.equal(apiContactSrc.includes('process.env.GMAIL_USER'), true);
     assert.equal(apiContactSrc.includes('process.env.GMAIL_APP_PASSWORD'), true);
     assert.equal(apiContactSrc.includes("collection('contactInquiries')"), true);
+    // Ensure api/contact.ts and api/_firebaseAdmin.ts have ZERO static runtime firebase-admin imports (prevent Vercel cold-start FUNCTION_INVOCATION_FAILED)
+    const firebaseAdminModuleSrc = fs.readFileSync(path.resolve(root, 'api/_firebaseAdmin.ts'), 'utf-8');
+    const staticFirebaseAdminImportRe = /^import\s+(?!type\b).*from\s+['"]firebase-admin\//m;
+    assert.equal(staticFirebaseAdminImportRe.test(firebaseAdminModuleSrc), false);
+    assert.equal(staticFirebaseAdminImportRe.test(apiContactSrc), false);
+    assert.equal(/import\s+.*_firebaseAdmin/.test(apiContactSrc), false);
     assert.equal(rulesSrc.includes('match /contactInquiries/{inquiryId}'), true);
     assert.equal(rulesSrc.includes('isValidContactInquiry(incoming())'), true);
     assert.equal(serverSrc.includes("'/api/contact'"), true);

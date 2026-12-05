@@ -1,6 +1,6 @@
-import { initializeApp, getApps, cert, type App } from 'firebase-admin/app';
-import { getAuth, type Auth } from 'firebase-admin/auth';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import type { App } from 'firebase-admin/app';
+import type { Auth } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
 import {
   DEFAULT_SUBSCRIPTION_PLANS,
   buildUpdatedSubscription,
@@ -16,6 +16,45 @@ let cachedDb: Firestore | null | undefined;
 let cachedAuth: Auth | null | undefined;
 let lastAdminInitError: string | undefined;
 let lastJsonParseError: string | undefined;
+let appModPromise: Promise<typeof import('firebase-admin/app') | null> | null = null;
+let authModPromise: Promise<typeof import('firebase-admin/auth') | null> | null = null;
+let firestoreModPromise: Promise<typeof import('firebase-admin/firestore') | null> | null = null;
+
+async function loadFirebaseAdminApp(): Promise<typeof import('firebase-admin/app') | null> {
+  if (!appModPromise) {
+    appModPromise = import('firebase-admin/app').catch((err: any) => {
+      lastAdminInitError = `firebase-admin/app load failed: ${err?.message || String(err)}`;
+      console.error('[FirebaseAdmin] Failed to load firebase-admin/app:', lastAdminInitError);
+      appModPromise = null;
+      return null;
+    });
+  }
+  return appModPromise;
+}
+
+async function loadFirebaseAdminAuth(): Promise<typeof import('firebase-admin/auth') | null> {
+  if (!authModPromise) {
+    authModPromise = import('firebase-admin/auth').catch((err: any) => {
+      lastAdminInitError = `firebase-admin/auth load failed: ${err?.message || String(err)}`;
+      console.error('[FirebaseAdmin] Failed to load firebase-admin/auth:', lastAdminInitError);
+      authModPromise = null;
+      return null;
+    });
+  }
+  return authModPromise;
+}
+
+async function loadFirebaseAdminFirestore(): Promise<typeof import('firebase-admin/firestore') | null> {
+  if (!firestoreModPromise) {
+    firestoreModPromise = import('firebase-admin/firestore').catch((err: any) => {
+      lastAdminInitError = `firebase-admin/firestore load failed: ${err?.message || String(err)}`;
+      console.error('[FirebaseAdmin] Failed to load firebase-admin/firestore:', lastAdminInitError);
+      firestoreModPromise = null;
+      return null;
+    });
+  }
+  return firestoreModPromise;
+}
 
 export interface AdminSdkDiagnostics {
   credentialSource: 'service_account_json' | 'env_vars' | 'missing';
@@ -185,7 +224,7 @@ export function getAdminSdkDiagnostics(): AdminSdkDiagnostics {
   };
 }
 
-export function getAdminAppSafe(): App | null {
+export async function getAdminAppAsync(): Promise<App | null> {
   if (cachedApp) return cachedApp;
 
   const serviceAccount = resolveAdminCredential();
@@ -196,17 +235,22 @@ export function getAdminAppSafe(): App | null {
     return null;
   }
 
+  const appMod = await loadFirebaseAdminApp();
+  if (!appMod) {
+    return null;
+  }
+
   try {
     const projectId = resolveProjectIdFromEnv(
       serviceAccount.projectId || serviceAccount.project_id
     );
 
-    const existing = getApps().find((a) => a.name === 'pakedu-billing-admin');
+    const existing = appMod.getApps().find((a) => a.name === 'pakedu-billing-admin');
     cachedApp = existing
       ? existing
-      : initializeApp(
+      : appMod.initializeApp(
           {
-            credential: cert(serviceAccount as any),
+            credential: appMod.cert(serviceAccount as any),
             projectId,
           },
           'pakedu-billing-admin'
@@ -224,14 +268,22 @@ export function getAdminAppSafe(): App | null {
   }
 }
 
-export function getAdminAuthSafe(): Auth | null {
+export function getAdminAppSafe(): App | null {
+  return cachedApp || null;
+}
+
+export async function getAdminAuthAsync(): Promise<Auth | null> {
   if (cachedAuth) return cachedAuth;
-  const app = getAdminAppSafe();
+  const app = await getAdminAppAsync();
   if (!app) {
     return null;
   }
+  const authMod = await loadFirebaseAdminAuth();
+  if (!authMod) {
+    return null;
+  }
   try {
-    cachedAuth = getAuth(app);
+    cachedAuth = authMod.getAuth(app);
     return cachedAuth;
   } catch (err: any) {
     lastAdminInitError = err?.message || String(err);
@@ -241,11 +293,19 @@ export function getAdminAuthSafe(): Auth | null {
   }
 }
 
-export function getAdminFirestoreSafe(): Firestore | null {
+export function getAdminAuthSafe(): Auth | null {
+  return cachedAuth || null;
+}
+
+export async function getAdminFirestoreAsync(): Promise<Firestore | null> {
   if (cachedDb) return cachedDb;
 
-  const app = getAdminAppSafe();
+  const app = await getAdminAppAsync();
   if (!app) {
+    return null;
+  }
+  const firestoreMod = await loadFirebaseAdminFirestore();
+  if (!firestoreMod) {
     return null;
   }
 
@@ -253,8 +313,8 @@ export function getAdminFirestoreSafe(): Firestore | null {
     const databaseId = resolveDatabaseIdFromEnv();
 
     cachedDb = databaseId && databaseId !== '(default)'
-      ? getFirestore(app, databaseId)
-      : getFirestore(app);
+      ? firestoreMod.getFirestore(app, databaseId)
+      : firestoreMod.getFirestore(app);
     return cachedDb;
   } catch (err: any) {
     lastAdminInitError = err?.message || String(err);
@@ -262,6 +322,10 @@ export function getAdminFirestoreSafe(): Firestore | null {
     cachedDb = undefined;
     return null;
   }
+}
+
+export function getAdminFirestoreSafe(): Firestore | null {
+  return cachedDb || null;
 }
 
 export async function verifyFirebaseAdminHealth(): Promise<{
@@ -272,8 +336,8 @@ export async function verifyFirebaseAdminHealth(): Promise<{
   error?: string;
   diagnostics: AdminSdkDiagnostics;
 }> {
-  const adminAuth = getAdminAuthSafe();
-  const adminDb = getAdminFirestoreSafe();
+  const adminAuth = await getAdminAuthAsync();
+  const adminDb = await getAdminFirestoreAsync();
   const diagnostics = getAdminSdkDiagnostics();
 
   if (!adminAuth || !adminDb) {
@@ -372,8 +436,8 @@ export async function bootstrapSuperAdminInFirebase(params: {
     };
   }
 
-  const adminAuth = getAdminAuthSafe();
-  const adminDb = getAdminFirestoreSafe();
+  const adminAuth = await getAdminAuthAsync();
+  const adminDb = await getAdminFirestoreAsync();
   const diagnostics = getAdminSdkDiagnostics();
   if (!adminAuth || !adminDb) {
     return {
@@ -493,7 +557,7 @@ export interface PendingSessionRecord {
 export async function recordPendingSafepaySessionInFirestore(
   session: PendingSessionRecord
 ): Promise<boolean> {
-  const db = getAdminFirestoreSafe();
+  const db = await getAdminFirestoreAsync();
   if (!db) return false;
 
   const pendingPayment: BillingPaymentRecord = {
@@ -540,7 +604,7 @@ export async function fulfillSafepayWebhookInFirestore(params: {
   reference?: string;
   eventId?: string;
 }): Promise<{ updated: boolean; reason?: string; schoolId?: string; paymentId?: string }> {
-  const db = getAdminFirestoreSafe();
+  const db = await getAdminFirestoreAsync();
   if (!db) {
     return {
       updated: false,
