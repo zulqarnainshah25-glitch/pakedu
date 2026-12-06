@@ -205,10 +205,22 @@ export const TimetableAndHomeworkSection: React.FC<{
                 key={hw.id}
                 className="p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/60 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] space-y-1"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                    {hw.subject}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                      {hw.subject}
+                    </span>
+                    {hw.duration && (
+                      <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                        {hw.duration}
+                      </span>
+                    )}
+                    {hw.difficulty && (
+                      <span className="px-2 py-0.5 rounded bg-[#FEF2F2] dark:bg-[#3F1014] text-[#7F1D1D] dark:text-[#FCA5A5] text-[10px] font-bold">
+                        {hw.difficulty}
+                      </span>
+                    )}
+                  </div>
                   <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[#57534E] dark:text-[#D6CCC2]">
                     <Clock className="w-3 h-3" />
                     Due: {hw.dueDate}
@@ -219,8 +231,13 @@ export const TimetableAndHomeworkSection: React.FC<{
                     {hw.title}
                   </div>
                 )}
-                <p className="text-[11px] text-[#57534E] dark:text-[#E7E0D4] leading-snug">
-                  {hw.description}
+                {hw.topics && (
+                  <div className="text-[10px] text-[#78716C] dark:text-[#D6CCC2]">
+                    <strong>Topics:</strong> {hw.topics}
+                  </div>
+                )}
+                <p className="text-[11px] text-[#57534E] dark:text-[#E7E0D4] leading-snug whitespace-pre-line">
+                  {hw.content || hw.description}
                 </p>
                 {hw.teacherName && (
                   <div className="text-[10px] text-[#78716C] dark:text-[#D6CCC2]">

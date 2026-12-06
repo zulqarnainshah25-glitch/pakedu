@@ -420,6 +420,16 @@ export interface TimetableEntry {
   updatedAt?: any;
 }
 
+export type HomeworkDuration =
+  | '1 Day'
+  | '2 Days'
+  | '1 Week'
+  | '1 Month'
+  | 'Summer Vacation'
+  | 'Winter Vacation';
+
+export type HomeworkDifficulty = 'Easy' | 'Medium' | 'Hard';
+
 export interface HomeworkItem {
   id: string;
   schoolId: string;
@@ -429,6 +439,13 @@ export interface HomeworkItem {
   subject: string;
   title?: string;
   description: string;
+  duration?: HomeworkDuration | string;
+  topics?: string;
+  difficulty?: HomeworkDifficulty;
+  content?: string;
+  generatedAt?: string;
+  generatedBy?: string;
+  isAiGenerated?: boolean;
   assignedDate: string;       // YYYY-MM-DD
   dueDate: string;            // YYYY-MM-DD
   teacherId: string;

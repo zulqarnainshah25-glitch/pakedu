@@ -2593,7 +2593,8 @@ async function runAllUnitTests() {
     assert.equal(smsCtxSrc.includes('saveSchoolLessonPlan'), true);
     assert.equal(smsCtxSrc.includes('saveSchoolQuestionPaper'), true);
     assert.equal(smsCtxSrc.includes('attachQuestionPaperToExam'), true);
-    assert.equal(dashboardSrc.includes('SmsLessonPlansSection'), true);
+    assert.equal(dashboardSrc.includes('AiHomeworkGenerator'), true);
+    assert.equal(dashboardSrc.includes('SmsLessonPlansSection'), false);
     assert.equal(parentDashSrc.includes('Class Syllabus &amp; Shared Lesson Overview'), true);
     assert.equal(examsSrc.includes('Generate Question Paper with AI'), true);
     assert.equal(examsSrc.includes('ExamQuestionPapersSection'), true);
@@ -6476,6 +6477,175 @@ async function runAllUnitTests() {
     assert.equal(androidWorkflowSrc.includes('assembleRelease'), true);
 
     console.log('✅ PASS: GAS Release Feed, Landing Download Buttons, In-App Update Checks & Consistent Signing Tests');
+  }
+
+  // 52. AI Homework Generator (SMS Command Center, Duration Prompts, API, RBAC & Read-Only Views) Tests
+  {
+    const {
+      HOMEWORK_DURATIONS,
+      HOMEWORK_DIFFICULTIES,
+      getHomeworkRequirementsForDuration,
+      computeDueDateForHomeworkDuration,
+      validateHomeworkAiRequest,
+      buildHomeworkGenerationPrompt,
+      buildFallbackHomeworkContent,
+    } = await import('./homeworkAiHelpers');
+
+    assert.deepEqual([...HOMEWORK_DURATIONS], [
+      '1 Day',
+      '2 Days',
+      '1 Week',
+      '1 Month',
+      'Summer Vacation',
+      'Winter Vacation',
+    ]);
+    assert.deepEqual([...HOMEWORK_DIFFICULTIES], ['Easy', 'Medium', 'Hard']);
+
+    // Duration-specific AI prompt rules
+    const oneDayPrompt = buildHomeworkGenerationPrompt({
+      className: 'Class 8 (A)',
+      subject: 'Mathematics',
+      duration: '1 Day',
+      topics: 'Linear Equations',
+      difficulty: 'Medium',
+    });
+    assert.equal(oneDayPrompt.includes('5-10 short'), true);
+
+    const oneWeekPrompt = buildHomeworkGenerationPrompt({
+      className: 'Class 8 (A)',
+      subject: 'Science',
+      duration: '1 Week',
+      topics: 'Cells',
+      difficulty: 'Easy',
+    });
+    assert.equal(oneWeekPrompt.includes('10 and 15'), true);
+    assert.equal(oneWeekPrompt.includes('1 structured hands-on weekly project'), true);
+
+    const oneMonthPrompt = buildHomeworkGenerationPrompt({
+      className: 'Class 9',
+      subject: 'Physics',
+      duration: '1 Month',
+      topics: 'Kinematics',
+      difficulty: 'Hard',
+    });
+    assert.equal(oneMonthPrompt.includes('20'), true);
+    assert.equal(oneMonthPrompt.includes('2 substantial monthly projects'), true);
+
+    const summerPrompt = buildHomeworkGenerationPrompt({
+      className: 'All Classes',
+      subject: 'All Subjects',
+      duration: 'Summer Vacation',
+      topics: '',
+      difficulty: 'Medium',
+    });
+    assert.equal(summerPrompt.includes('30 progressive revision questions'), true);
+    assert.equal(summerPrompt.includes('3 creative hands-on holiday projects'), true);
+    assert.equal(summerPrompt.includes('reading list'), true);
+
+    // Fallback generator matches exact duration rules
+    const fb1d = buildFallbackHomeworkContent({
+      className: 'Class 5',
+      subject: 'English',
+      duration: '1 Day',
+      topics: 'Tenses',
+      difficulty: 'Easy',
+    });
+    assert.equal(fb1d.questions.length >= 5 && fb1d.questions.length <= 10, true);
+    assert.equal(fb1d.projects.length, 0);
+    assert.equal(fb1d.readingList.length, 0);
+
+    const fb1w = buildFallbackHomeworkContent({
+      className: 'Class 6',
+      subject: 'Science',
+      duration: '1 Week',
+      topics: 'Matter',
+      difficulty: 'Medium',
+    });
+    assert.equal(fb1w.questions.length >= 10 && fb1w.questions.length <= 15, true);
+    assert.equal(fb1w.projects.length, 1);
+
+    const fb1m = buildFallbackHomeworkContent({
+      className: 'Class 7',
+      subject: 'Math',
+      duration: '1 Month',
+      topics: 'Algebra',
+      difficulty: 'Hard',
+    });
+    assert.equal(fb1m.questions.length >= 20, true);
+    assert.equal(fb1m.projects.length, 2);
+
+    const fbWinter = buildFallbackHomeworkContent({
+      className: 'Class 8',
+      subject: 'All Subjects',
+      duration: 'Winter Vacation',
+      topics: '',
+      difficulty: 'Medium',
+    });
+    assert.equal(fbWinter.questions.length >= 30, true);
+    assert.equal(fbWinter.projects.length, 3);
+    assert.equal(fbWinter.readingList.length >= 3, true);
+
+    assert.equal(
+      computeDueDateForHomeworkDuration('1 Week', new Date('2026-12-01T00:00:00Z')),
+      '2026-12-08'
+    );
+    assert.equal(getHomeworkRequirementsForDuration('Summer Vacation').includeReadingList, true);
+
+    const validReq = validateHomeworkAiRequest({
+      className: 'All Classes',
+      subject: 'All Subjects',
+      duration: '1 Month',
+      difficulty: 'Hard',
+      topics: 'Unit 1 to 4',
+    });
+    assert.equal(validReq.valid, true);
+    assert.equal(validReq.sanitized?.duration, '1 Month');
+    assert.equal(validReq.sanitized?.difficulty, 'Hard');
+
+    // Source wiring & RBAC checks across components, backend AI endpoint, and Firestore rules
+    const root = process.cwd();
+    const dashboardSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/SmsDashboard.tsx'),
+      'utf-8'
+    );
+    const aiHwSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/AiHomeworkGenerator.tsx'),
+      'utf-8'
+    );
+    const hwManagerSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/HomeworkManager.tsx'),
+      'utf-8'
+    );
+    const studentSecSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/StudentAcademicSections.tsx'),
+      'utf-8'
+    );
+    const apiAiSrc = fs.readFileSync(path.resolve(root, 'api/ai.ts'), 'utf-8');
+    const geminiCoreSrc = fs.readFileSync(path.resolve(root, 'src/utils/geminiCore.ts'), 'utf-8');
+    const rulesSrc = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf-8');
+
+    assert.equal(dashboardSrc.includes('AiHomeworkGenerator'), true);
+    assert.equal(dashboardSrc.includes('SmsLessonPlansSection'), false);
+    assert.equal(dashboardSrc.includes("selectDashboardTab('homework')"), true);
+    assert.equal(
+      fs.existsSync(path.resolve(root, 'src/components/LessonPlanTool.tsx')),
+      true,
+      'Standalone Teacher AI Studio LessonPlanTool must remain intact'
+    );
+    assert.equal(aiHwSrc.includes('Generate Homework with AI'), true);
+    assert.equal(aiHwSrc.includes('/api/ai?type=homework'), true);
+    assert.equal(aiHwSrc.includes('All Classes'), true);
+    assert.equal(aiHwSrc.includes('All Subjects'), true);
+    assert.equal(aiHwSrc.includes('isAdmin ? classes : filteredClassesForUser'), true);
+    assert.equal(aiHwSrc.includes('saveHomework('), true);
+    assert.equal(hwManagerSrc.includes('AiHomeworkGenerator'), true);
+    assert.equal(studentSecSrc.includes('hw.content || hw.description'), true);
+    assert.equal(apiAiSrc.includes("typeParam === 'homework'"), true);
+    assert.equal(geminiCoreSrc.includes('generateHomeworkWithGemini'), true);
+    assert.equal(rulesSrc.includes('match /homework/{homeworkId}'), true);
+    assert.equal(rulesSrc.includes('request.resource.data.classId in userDoc().assignedClassIds'), true);
+
+    console.log('✅ PASS: AI Homework Generator (SMS Command Center, Duration Prompts, API, RBAC & Read-Only Views) Tests');
   }
 
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');

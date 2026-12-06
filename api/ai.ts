@@ -1,7 +1,9 @@
 import {
+  generateHomeworkWithGemini,
   generateLessonPlanWithGemini,
   generateQuestionPaperWithGemini,
 } from '../src/utils/geminiCore.js';
+import { validateHomeworkAiRequest } from '../src/utils/homeworkAiHelpers.js';
 import { validateQuestionPaperRequest } from '../src/utils/questionPaperLogic.js';
 import { handleCvBuild } from '../src/utils/cvBuilderApi.js';
 import { getEffectiveGeminiApiKey } from '../src/utils/envConfig.js';
@@ -101,6 +103,25 @@ export default async function handler(req: any, res: any) {
       });
     }
 
+    if (typeParam === 'homework' || typeParam === 'generate-homework') {
+      const validation = validateHomeworkAiRequest(rawBody);
+      if (!validation.valid || !validation.sanitized) {
+        return res.status(400).json({
+          error: validation.error || 'Invalid homework generation parameters.',
+        });
+      }
+
+      const homework = await generateHomeworkWithGemini(
+        validation.sanitized,
+        process.env.GEMINI_API_KEY
+      );
+
+      return res.status(200).json({
+        source: 'gemini-ai',
+        homework,
+      });
+    }
+
     if (typeParam === 'cv' || typeParam === 'build-cv') {
       const rawCV = rawBody.cv;
       if (!rawCV) {
@@ -113,7 +134,7 @@ export default async function handler(req: any, res: any) {
     }
 
     return res.status(400).json({
-      error: 'Unknown AI type. Specify ?type=lesson-plan, question-paper, or cv.',
+      error: 'Unknown AI type. Specify ?type=lesson-plan, question-paper, homework, or cv.',
     });
   } catch (error: any) {
     console.error('[api/ai] Error:', error);

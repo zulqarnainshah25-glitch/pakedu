@@ -9,9 +9,11 @@ import {
   X,
   CheckCircle2,
   Clock,
+  Sparkles,
   UserCheck,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
+import { AiHomeworkGenerator } from './AiHomeworkGenerator';
 
 export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const {
@@ -33,6 +35,7 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
   const [filterClassId, setFilterClassId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [showAiGenerator, setShowAiGenerator] = useState(true);
 
   const defaultDueDate = () => {
     const dt = new Date();
@@ -170,18 +173,34 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
           </div>
 
           {canPostHomework && (
-            <button
-              type="button"
-              onClick={handleOpenPostModal}
-              disabled={selectableClasses.length === 0}
-              className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#7F1D1D] hover:bg-[#651414] text-white text-xs font-semibold rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Assign Homework</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setShowAiGenerator((prev) => !prev)}
+                disabled={selectableClasses.length === 0}
+                className="min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#C2410C] text-[#7F1D1D] dark:text-[#FED7AA] text-xs font-bold rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{showAiGenerator ? 'Hide AI Generator' : 'AI Homework Generator'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenPostModal}
+                disabled={selectableClasses.length === 0}
+                className="min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#7F1D1D] hover:bg-[#651414] text-white text-xs font-semibold rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Assign Homework</span>
+              </button>
+            </div>
           )}
         </div>
       </div>
+
+      {/* Inline AI Homework Generator (Teacher Assigned Classes & Admin Any Class) */}
+      {canPostHomework && showAiGenerator && (
+        <AiHomeworkGenerator isAdmin={isAdmin} hideHistory />
+      )}
 
       {/* Filters Bar (Mobile-First Touch Controls) */}
       <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -246,6 +265,16 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
                       <span className="px-2 py-0.5 rounded-lg bg-[#F3EFEA] dark:bg-[#2C1215] text-[#44403C] dark:text-[#E7E0D4] text-[11px] font-semibold">
                         {hw.grade} - {hw.section || 'General'}
                       </span>
+                      {hw.duration && (
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[10px] font-bold">
+                          {hw.duration}
+                        </span>
+                      )}
+                      {hw.difficulty && (
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
+                          {hw.difficulty}
+                        </span>
+                      )}
                     </div>
 
                     <span
@@ -266,8 +295,14 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
                     </h3>
                   )}
 
-                  <p className="text-xs text-[#57534E] dark:text-[#E7E0D4] leading-relaxed whitespace-pre-line">
-                    {hw.description}
+                  {hw.topics && (
+                    <p className="text-[11px] text-[#78716C] dark:text-[#D6CCC2]">
+                      <strong>Topics:</strong> {hw.topics}
+                    </p>
+                  )}
+
+                  <p className="text-xs text-[#57534E] dark:text-[#E7E0D4] leading-relaxed whitespace-pre-line max-h-60 overflow-y-auto">
+                    {hw.content || hw.description}
                   </p>
                 </div>
 

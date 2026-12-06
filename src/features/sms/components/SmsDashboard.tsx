@@ -35,7 +35,7 @@ import {
   LifeBuoy,
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
-import { SmsLessonPlansSection } from './SmsLessonPlansSection';
+import { AiHomeworkGenerator } from './AiHomeworkGenerator';
 import { SmsNotificationCenter } from './SmsNotificationCenter';
 import { DataExportPanel } from './DataExportPanel';
 import { AnalyticsDashboardPanel } from './AnalyticsDashboardPanel';
@@ -110,10 +110,11 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
     notificationQueue,
     unreadChatCount,
     unreadSupportTicketsCount,
+    homeworkItems,
   } = useSms();
 
   const [dashboardTab, setDashboardTab] = React.useState<
-    'overview' | 'analytics' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'
+    'overview' | 'analytics' | 'homework' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'
   >(requestedTab || 'overview');
 
   React.useEffect(() => {
@@ -123,7 +124,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
   }, [requestedTab]);
 
   const selectDashboardTab = (
-    tab: 'overview' | 'analytics' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'
+    tab: 'overview' | 'analytics' | 'homework' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'
   ) => {
     setDashboardTab(tab);
     if (tab === 'overview' || tab === 'notifications' || tab === 'analytics') {
@@ -135,6 +136,11 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
   const [inviteActionFeedback, setInviteActionFeedback] = React.useState<string | null>(null);
   const isAdmin =
     userRole === 'admin' || userRole === 'principal' || isReadOnlyImpersonation;
+  const scopedHomeworkCount = React.useMemo(() => {
+    if (isAdmin) return homeworkItems.length;
+    const allowedSet = new Set(filteredClassesForUser.map((c) => c.id));
+    return homeworkItems.filter((hw) => allowedSet.has(hw.classId)).length;
+  }, [homeworkItems, filteredClassesForUser, isAdmin]);
   const todayDate = new Date().toISOString().split('T')[0];
 
   const recentStudentsForInvites = React.useMemo(() => {
@@ -296,6 +302,24 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
 
         <button
           type="button"
+          onClick={() => selectDashboardTab('homework')}
+          className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
+            dashboardTab === 'homework'
+              ? 'bg-[#7F1D1D] text-white shadow-xs'
+              : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          <span>Homework</span>
+          {scopedHomeworkCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+              {scopedHomeworkCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => selectDashboardTab('notifications')}
           className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
             dashboardTab === 'notifications'
@@ -405,6 +429,16 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
 
       {dashboardTab === 'analytics' ? (
         <AnalyticsDashboardPanel />
+      ) : dashboardTab === 'homework' ? (
+        <AiHomeworkGenerator
+          isAdmin={isAdmin}
+          onNavigateToHomeworkDiary={onNavigateToHomework}
+          titleOverride={
+            isAdmin
+              ? 'AI Homework Generator & School Diary'
+              : 'My Assigned Classes · Homework & AI Generator'
+          }
+        />
       ) : dashboardTab === 'messages' && !isReadOnlyImpersonation ? (
         <InternalChatPanel />
       ) : dashboardTab === 'support' && isAdmin && !isReadOnlyImpersonation ? (
@@ -1599,8 +1633,11 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
         </div>
       </div>
 
-      {/* Integrated AI Lesson Planner ("My Lesson Plans" for Teachers & Syllabus Review for Admins) */}
-      <SmsLessonPlansSection isAdmin={isAdmin} />
+      {/* AI Homework Generator (Command Center for Admin & Assigned Classes for Teachers) */}
+      <AiHomeworkGenerator
+        isAdmin={isAdmin}
+        onNavigateToHomeworkDiary={onNavigateToHomework}
+      />
         </>
       )}
         </>

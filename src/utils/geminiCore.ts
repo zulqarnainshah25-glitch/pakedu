@@ -7,6 +7,12 @@ import {
   QuestionPaperDifficulty,
   QuestionPaperLanguage,
 } from './questionPaperLogic.js';
+import {
+  buildHomeworkGenerationPrompt,
+  formatGeneratedHomeworkText,
+  GeneratedHomeworkContent,
+  HomeworkAiRequestPayload,
+} from './homeworkAiHelpers.js';
 
 export interface QuestionPaperPayload {
   className: string;
@@ -369,4 +375,113 @@ Verify every single question comes directly from the Syllabus Covered and matche
   throw lastError instanceof Error
     ? lastError
     : new Error('Gemini API was unable to generate question paper.');
+}
+
+export async function generateHomeworkWithGemini(
+  params: HomeworkAiRequestPayload,
+  explicitApiKey?: string
+): Promise<GeneratedHomeworkContent> {
+  const apiKey = getEffectiveGeminiApiKey(explicitApiKey);
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'pakedu-portal',
+      },
+    },
+  });
+
+  const prompt = buildHomeworkGenerationPrompt(params);
+  const homeworkSchema = {
+    type: Type.OBJECT,
+    properties: {
+      title: { type: Type.STRING },
+      summary: { type: Type.STRING },
+      questions: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+      },
+      projects: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+      },
+      readingList: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+      },
+      instructions: { type: Type.STRING },
+    },
+    required: ['title', 'summary', 'questions', 'projects', 'readingList', 'instructions'],
+  };
+
+  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  let lastError: unknown;
+
+  for (const model of candidateModels) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: homeworkSchema,
+          temperature: 0.35,
+        },
+      });
+
+      const text = (response.text || '').trim();
+      if (!text) continue;
+
+      const cleaned = text
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+      const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+      const title =
+        (typeof parsed.title === 'string' && parsed.title.trim()) ||
+        `${params.subject} · ${params.duration} Homework (${params.difficulty})`;
+      const summary =
+        (typeof parsed.summary === 'string' && parsed.summary.trim()) ||
+        `${params.duration} ${params.difficulty}-level assignment for ${params.className}.`;
+      const questions = Array.isArray(parsed.questions)
+        ? parsed.questions.map((q) => safeStr(q)).filter(Boolean)
+        : [];
+      const projects = Array.isArray(parsed.projects)
+        ? parsed.projects.map((p) => safeStr(p)).filter(Boolean)
+        : [];
+      const readingList = Array.isArray(parsed.readingList)
+        ? parsed.readingList.map((r) => safeStr(r)).filter(Boolean)
+        : [];
+      const instructions =
+        (typeof parsed.instructions === 'string' && parsed.instructions.trim()) ||
+        'Write neatly in your notebook with date and complete index entry.';
+
+      const content = formatGeneratedHomeworkText({
+        title,
+        summary,
+        questions,
+        projects,
+        readingList,
+        instructions,
+      });
+
+      return {
+        title,
+        summary,
+        questions,
+        projects,
+        readingList,
+        instructions,
+        content,
+      };
+    } catch (err) {
+      lastError = err;
+      logger.warn(`Homework generation attempt with ${model} failed, trying next model:`, err);
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Gemini API was unable to generate homework.');
 }
