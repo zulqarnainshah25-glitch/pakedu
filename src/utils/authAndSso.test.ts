@@ -6205,6 +6205,84 @@ async function runAllUnitTests() {
     console.log('✅ PASS: SELD FRAMES Leave Generator (Exact Blogger Format Replica) Tests');
   }
 
+  // 50. Mobile APK & Windows EXE Standalone SMS Separation Tests
+  {
+    const {
+      PUBLIC_TOOLS_WEB_URL,
+      isCapacitorNativeApp,
+      isElectronDesktopApp,
+      isStandaloneSmsApp,
+      openPublicToolsInBrowser,
+    } = await import('./platform');
+
+    assert.equal(PUBLIC_TOOLS_WEB_URL, 'https://pakedu.vercel.app/tools/lesson-planner');
+
+    // Web browser -> Landing Page + AI Tools remain enabled
+    const webEnv = {
+      capacitorIsNativePlatform: false,
+      electronBuildEnv: '',
+      hasElectronApi: false,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    };
+    assert.equal(isCapacitorNativeApp(webEnv), false);
+    assert.equal(isElectronDesktopApp(webEnv), false);
+    assert.equal(isStandaloneSmsApp(webEnv), false);
+
+    // Capacitor Android APK -> standalone SMS mode active
+    const apkEnv = { ...webEnv, capacitorIsNativePlatform: true };
+    assert.equal(isCapacitorNativeApp(apkEnv), true);
+    assert.equal(isStandaloneSmsApp(apkEnv), true);
+
+    // Windows Electron EXE build flag -> standalone SMS mode active
+    const exeFlagEnv = { ...webEnv, electronBuildEnv: 'true' };
+    assert.equal(isElectronDesktopApp(exeFlagEnv), true);
+    assert.equal(isStandaloneSmsApp(exeFlagEnv), true);
+
+    // Electron runtime preload bridge & UA fallback -> standalone SMS mode active
+    assert.equal(isElectronDesktopApp({ ...webEnv, hasElectronApi: true }), true);
+    assert.equal(
+      isElectronDesktopApp({ ...webEnv, userAgent: 'PakEdu/1.0 Electron/45.5.0 Chrome/130' }),
+      true
+    );
+
+    // Explore Public Tools opens external web URL cleanly
+    const prevWin = (globalThis as any).window;
+    let openedUrl = '';
+    let openedTarget = '';
+    try {
+      (globalThis as any).window = {
+        open: (u: string, target: string) => {
+          openedUrl = u;
+          openedTarget = target;
+          return null;
+        },
+      };
+      openPublicToolsInBrowser();
+      assert.equal(openedUrl, 'https://pakedu.vercel.app/tools/lesson-planner');
+      assert.equal(openedTarget, '_blank');
+    } finally {
+      if (prevWin === undefined) delete (globalThis as any).window;
+      else (globalThis as any).window = prevWin;
+    }
+
+    // Verify source wiring across platform.ts, vite.config.ts, and App.tsx
+    const root = process.cwd();
+    const platformSrc = fs.readFileSync(path.resolve(root, 'src/utils/platform.ts'), 'utf-8');
+    const viteSrc = fs.readFileSync(path.resolve(root, 'vite.config.ts'), 'utf-8');
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+
+    assert.equal(platformSrc.includes('Capacitor.isNativePlatform'), true);
+    assert.equal(platformSrc.includes('process.env.ELECTRON_BUILD'), true);
+    assert.equal(viteSrc.includes("'process.env.ELECTRON_BUILD'"), true);
+    assert.equal(appSrc.includes('isStandaloneSmsApp'), true);
+    assert.equal(appSrc.includes('openPublicToolsInBrowser()'), true);
+    assert.equal(appSrc.includes('to={isSignedIn ? defaultHomePath : \'/login\'}'), true);
+    assert.equal(appSrc.includes('path="/tools/lesson-planner"'), true);
+    assert.equal(appSrc.includes('!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && (!isAffiliatedUser || showPublicTools)'), true);
+
+    console.log('✅ PASS: Mobile APK & Windows EXE Standalone SMS Separation Tests');
+  }
+
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');
 }
 

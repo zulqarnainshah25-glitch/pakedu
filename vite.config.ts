@@ -7,6 +7,9 @@ export default defineConfig(() => {
   const isElectronTarget = process.env.ELECTRON_BUILD === 'true';
   return {
     base: isElectronTarget ? './' : '/',
+    define: {
+      'process.env.ELECTRON_BUILD': JSON.stringify(process.env.ELECTRON_BUILD || ''),
+    },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {

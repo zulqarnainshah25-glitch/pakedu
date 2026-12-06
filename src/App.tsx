@@ -61,6 +61,7 @@ import {
   FolderArchive,
   MessageSquare,
   LifeBuoy,
+  ExternalLink,
 } from 'lucide-react';
 import {
   ProtectedRoute,
@@ -81,6 +82,10 @@ import {
   PORTAL_VERSION,
   fetchPortalVersion,
 } from './utils/appVersion';
+import {
+  isStandaloneSmsApp,
+  openPublicToolsInBrowser,
+} from './utils/platform';
 import {
   UNIFIED_FIREBASE_PROJECT_ID,
   DemoUserSession,
@@ -454,7 +459,7 @@ export function getRouteMetaForPathname(pathname: string): { toolId: ActiveToolI
   if (pathname === '/super-admin') {
     return { toolId: 'super-admin', meta: TOOL_METADATA['super-admin'] };
   }
-  if (pathname === '/teacher/lesson-planner') {
+  if (pathname === '/teacher/lesson-planner' || pathname === '/tools/lesson-planner') {
     return { toolId: 'lesson-plan', meta: TOOL_METADATA['lesson-plan'] };
   }
   if (pathname === '/teacher/question-paper') {
@@ -713,6 +718,7 @@ function AppContent() {
   const [showPublicTools, setShowPublicTools] = useState(false);
   const [smsOnboardingTab, setSmsOnboardingTab] = useState<'register' | 'join'>('register');
   const [superAdminTab, setSuperAdminTab] = useState<SuperAdminTab>('analytics');
+  const isStandaloneApp = useMemo(() => isStandaloneSmsApp(), []);
 
   const isParentUser = !demoMode && currentUserProfile?.role === 'parent';
   const isStudentUser = !demoMode && currentUserProfile?.role === 'student';
@@ -805,9 +811,12 @@ function AppContent() {
     if (isParentUser) return '/parent/dashboard';
     if (isStudentUser) return '/student/dashboard';
     if (isSuperAdminActive) return isImpersonating ? '/sms' : '/super-admin';
+    if (isStandaloneApp) {
+      return isAffiliatedUser || demoMode ? '/sms' : '/sms/onboarding';
+    }
     if (isAffiliatedUser && !showPublicTools) return '/sms';
     return '/dashboard';
-  }, [isParentUser, isStudentUser, isSuperAdminActive, isImpersonating, isAffiliatedUser, showPublicTools]);
+  }, [isParentUser, isStudentUser, isSuperAdminActive, isImpersonating, isStandaloneApp, isAffiliatedUser, demoMode, showPublicTools]);
 
   const isRouteActive = useCallback(
     (targetPath: string) => isRoutePathMatch(location.pathname, targetPath),
@@ -984,13 +993,13 @@ function AppContent() {
     } catch (err) {
       console.error('Sign-out error:', err);
     }
-    navigate('/', { replace: true });
+    navigate(isStandaloneApp ? '/login' : '/', { replace: true });
     setAuthModalMode('signin');
     setLogoutNotice(
       customNotice ||
         'Aap successfully Logout ho chuke hain. Portal kholne ke liye dobara Sign In karein.'
     );
-  }, [signOutUser, setDemoMode, setUserRole, exitImpersonation, resetSmsSessionState, navigate]);
+  }, [signOutUser, setDemoMode, setUserRole, exitImpersonation, resetSmsSessionState, navigate, isStandaloneApp]);
 
   // Listen to SSO query parameters (logout trigger only)
   useEffect(() => {
@@ -1044,6 +1053,8 @@ function AppContent() {
         ? { ...smartRoute, targetPath: '/sms/onboarding' }
         : smartRoute.role === 'admin' || isAdminUser
         ? { ...smartRoute, targetTool: 'sms-dashboard' as const, targetPath: '/sms', role: 'admin' as const }
+        : isStandaloneApp && (smartRoute.targetTool === 'dashboard' || smartRoute.targetPath === '/dashboard')
+        ? { ...smartRoute, targetTool: 'sms-onboarding' as const, targetPath: '/sms/onboarding' }
         : { ...smartRoute, targetPath: smartRoute.targetPath || getRoutePathForTool(smartRoute.targetTool) };
 
       if (resolvedSuperAdmin) {
@@ -1056,6 +1067,7 @@ function AppContent() {
 
       const isAtLandingEntry =
         (location.pathname === '/' && !location.hash) ||
+        location.pathname === '/home' ||
         location.pathname === '/login' ||
         location.pathname === '' ||
         location.pathname.endsWith('/index.html');
@@ -1084,6 +1096,7 @@ function AppContent() {
     routeLocationState?.attemptedPath,
     isImpersonating,
     isAdminUser,
+    isStandaloneApp,
     setUserRole,
     exitImpersonation,
     location.pathname,
@@ -1107,7 +1120,7 @@ function AppContent() {
         routeLocationState?.from || routeLocationState?.attemptedPath
       );
     setUserRole('teacher');
-    navigate(savedRedirect || '/dashboard', { replace: true });
+    navigate(savedRedirect || (isStandaloneApp ? '/sms' : '/dashboard'), { replace: true });
   };
 
   const toggleDarkMode = () => {
@@ -1160,30 +1173,32 @@ function AppContent() {
       } catch {}
       navigate('/sms/onboarding', { replace: true });
     } else {
-      navigate('/dashboard', { replace: true });
+      navigate(isStandaloneApp ? '/sms/onboarding' : '/dashboard', { replace: true });
     }
   };
 
-  const isPublicMarketingPath =
-    location.pathname === '/' ||
-    location.pathname === '/home' ||
-    location.pathname === '/blog' ||
-    location.pathname.startsWith('/blog/') ||
-    location.pathname === '/about' ||
-    location.pathname === '/contact' ||
-    location.pathname === '/privacy-policy' ||
-    location.pathname === '/terms-of-service' ||
-    location.pathname === '/login';
+  const isPublicMarketingPath = isStandaloneApp
+    ? location.pathname === '/login'
+    : location.pathname === '/' ||
+      location.pathname === '/home' ||
+      location.pathname === '/blog' ||
+      location.pathname.startsWith('/blog/') ||
+      location.pathname === '/about' ||
+      location.pathname === '/contact' ||
+      location.pathname === '/privacy-policy' ||
+      location.pathname === '/terms-of-service' ||
+      location.pathname === '/login';
 
   const isStandalonePublicPage =
-    (location.pathname === '/' && Boolean(location.hash)) ||
-    location.pathname === '/home' ||
-    location.pathname === '/blog' ||
-    location.pathname.startsWith('/blog/') ||
-    location.pathname === '/about' ||
-    location.pathname === '/contact' ||
-    location.pathname === '/privacy-policy' ||
-    location.pathname === '/terms-of-service';
+    !isStandaloneApp &&
+    ((location.pathname === '/' && Boolean(location.hash)) ||
+      location.pathname === '/home' ||
+      location.pathname === '/blog' ||
+      location.pathname.startsWith('/blog/') ||
+      location.pathname === '/about' ||
+      location.pathname === '/contact' ||
+      location.pathname === '/privacy-policy' ||
+      location.pathname === '/terms-of-service');
 
   const handleLandingTryDemo = () => {
     if (currentUser || demoSession) {
@@ -1224,25 +1239,33 @@ function AppContent() {
         <Route
           path="/"
           element={
-            <LandingPage
-              isAuthenticated={isSignedIn}
-              defaultPortalPath={defaultHomePath}
-              onGetStarted={() => openAuthModal('signup')}
-              onSignIn={() => openAuthModal('signin')}
-              onTryDemo={handleLandingTryDemo}
-            />
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <LandingPage
+                isAuthenticated={isSignedIn}
+                defaultPortalPath={defaultHomePath}
+                onGetStarted={() => openAuthModal('signup')}
+                onSignIn={() => openAuthModal('signin')}
+                onTryDemo={handleLandingTryDemo}
+              />
+            )
           }
         />
         <Route
           path="/home"
           element={
-            <LandingPage
-              isAuthenticated={isSignedIn}
-              defaultPortalPath={defaultHomePath}
-              onGetStarted={() => openAuthModal('signup')}
-              onSignIn={() => openAuthModal('signin')}
-              onTryDemo={handleLandingTryDemo}
-            />
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <LandingPage
+                isAuthenticated={isSignedIn}
+                defaultPortalPath={defaultHomePath}
+                onGetStarted={() => openAuthModal('signup')}
+                onSignIn={() => openAuthModal('signin')}
+                onTryDemo={handleLandingTryDemo}
+              />
+            )
           }
         />
         <Route
@@ -1324,27 +1347,35 @@ function AppContent() {
         <Route
           path="/login"
           element={
-            <>
-              <SeoHead
-                title="Sign In | PakEdu Portal"
-                description="Sign in to PakEdu Portal for School Management System, AI Teacher Studio, SELD Tools, and Parent-Student portals."
-                canonicalPath="/login"
-              />
-              <AuthModal
-                isOpen={true}
-                isMandatoryGate={true}
-                logoutNotice={
-                  logoutNotice ||
-                  (routeLocationState?.from
-                    ? `Please sign in to continue to ${routeLocationState.from}.`
-                    : routeError)
-                }
-                onClose={() => navigate('/')}
-                onDemoSessionSuccess={handleDemoSessionSuccess}
-                onSignupSuccess={handleSignupSuccess}
-                initialMode={authModalMode}
-              />
-            </>
+            isStandaloneApp && isSignedIn ? (
+              <Navigate to={defaultHomePath} replace />
+            ) : (
+              <>
+                <SeoHead
+                  title="Sign In | PakEdu Portal"
+                  description="Sign in to PakEdu Portal for School Management System, AI Teacher Studio, SELD Tools, and Parent-Student portals."
+                  canonicalPath="/login"
+                />
+                <AuthModal
+                  isOpen={true}
+                  isMandatoryGate={true}
+                  logoutNotice={
+                    logoutNotice ||
+                    (routeLocationState?.from
+                      ? `Please sign in to continue to ${routeLocationState.from}.`
+                      : routeError)
+                  }
+                  onClose={() => {
+                    if (!isStandaloneApp) {
+                      navigate('/');
+                    }
+                  }}
+                  onDemoSessionSuccess={handleDemoSessionSuccess}
+                  onSignupSuccess={handleSignupSuccess}
+                  initialMode={authModalMode}
+                />
+              </>
+            )
           }
         />
         <Route
@@ -1550,8 +1581,8 @@ function AppContent() {
 
           {/* Tool Navigation Links */}
           <div className="px-3 py-3 space-y-1 overflow-x-hidden">
-            {/* Dashboard / Home Link - HIDDEN for Affiliated Staff Users, Parents, Students & Super Admin */}
-            {!isParentUser && !isStudentUser && !isSuperAdminActive && (!isAffiliatedUser || showPublicTools) && (
+            {/* Dashboard / Home Link - HIDDEN in APK/EXE, Affiliated Staff Users, Parents, Students & Super Admin */}
+            {!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && (!isAffiliatedUser || showPublicTools) && (
               <Link
                 to="/dashboard"
                 onClick={() => setMobileMenuOpen(false)}
@@ -2545,8 +2576,36 @@ function AppContent() {
               </>
             )}
 
-            {/* If Affiliated and in Focused SMS Mode, show a clean toggle to explore general tools */}
-            {isAffiliatedUser && !showPublicTools && (
+            {/* Unaffiliated Standalone APK/EXE Users: Dedicated School Onboarding Link */}
+            {isStandaloneApp && !isAffiliatedUser && !isParentUser && !isStudentUser && !isSuperAdminActive && !demoMode && (
+              <>
+                <div className="pt-2 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#FED7AA]">
+                  School Onboarding
+                </div>
+                <Link
+                  to="/sms/onboarding"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
+                    isRouteActive('/sms/onboarding')
+                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
+                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                    <Building className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/onboarding') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate">Join / Register School</span>
+                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
+                        Affiliation &amp; Verification
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              </>
+            )}
+
+            {/* If Affiliated and in Focused SMS Mode (Web Only), show toggle to explore general tools */}
+            {!isStandaloneApp && isAffiliatedUser && !showPublicTools && (
               <div className="pt-3">
                 <button
                   type="button"
@@ -2559,8 +2618,8 @@ function AppContent() {
               </div>
             )}
 
-            {/* If Affiliated and currently viewing public tools, provide button to return to focused mode */}
-            {isAffiliatedUser && showPublicTools && (
+            {/* If Affiliated and currently viewing public tools (Web Only), provide button to return to focused mode */}
+            {!isStandaloneApp && isAffiliatedUser && showPublicTools && (
               <div className="pt-2">
                 <Link
                   to="/sms"
@@ -2577,10 +2636,10 @@ function AppContent() {
             )}
 
             {/* ======================================================= */}
-            {/* SECTION: TEACHER'S AI STUDIO (EXISTING TOOLS)           */}
-            {/* HIDDEN for Parents, Students, Super Admin & Staff       */}
+            {/* SECTION: TEACHER'S AI STUDIO (PUBLIC WEB TOOLS)         */}
+            {/* HIDDEN in Standalone APK/EXE, Parents, Students & SA    */}
             {/* ======================================================= */}
-            {!isParentUser && !isStudentUser && !isSuperAdminActive && (!isAffiliatedUser || showPublicTools) && (
+            {!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && (!isAffiliatedUser || showPublicTools) && (
               <>
                 <div className="pt-4 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#D6CCC2]/75 flex items-center justify-between gap-2">
                   <span className="truncate flex-1 min-w-0 pr-2">Teacher's AI Studio</span>
@@ -2721,6 +2780,29 @@ function AppContent() {
                   </span>
                 </Link>
               </>
+            )}
+
+            {/* Standalone APK / EXE: Single External Web Browser Link for AI & Public Teacher Tools */}
+            {isStandaloneApp && (
+              <div className="pt-3 mt-2 border-t border-[rgba(255,253,249,0.10)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openPublicToolsInBrowser();
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-[#3F1014] hover:bg-[#58181D] border border-[#FED7AA]/25 hover:border-[#FED7AA]/50 text-[#FAF8F5] text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer shadow-xs"
+                >
+                  <span className="flex items-center gap-2 min-w-0 flex-1">
+                    <Sparkles className="w-4 h-4 text-[#FED7AA] shrink-0" />
+                    <span className="truncate">Explore Public Tools</span>
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
+                </button>
+                <p className="px-1 pt-1 text-[10px] text-[#D6CCC2]/75 leading-snug">
+                  Opens AI Lesson Planner, SELD Tools &amp; AtlierCV in browser
+                </p>
+              </div>
             )}
           </div>
         </div>
@@ -3220,16 +3302,18 @@ function AppContent() {
               </>
             ) : (
               <>
-                <Link
-                  to="/dashboard"
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    isRouteActive('/dashboard')
-                      ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
-                      : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
-                >
-                  Overview
-                </Link>
+                {!isStandaloneApp && (
+                  <Link
+                    to="/dashboard"
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isRouteActive('/dashboard')
+                        ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                        : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                    }`}
+                  >
+                    Overview
+                  </Link>
+                )}
                 <Link
                   to={demoMode || isAffiliatedUser ? '/sms' : '/sms/onboarding'}
                   className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
@@ -3240,66 +3324,79 @@ function AppContent() {
                 >
                   {isAffiliatedUser ? 'School Operations' : demoMode ? 'School SMS' : 'Join School'}
                 </Link>
-                <Link
-                  to="/teacher/lesson-planner"
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    isRouteActive('/teacher/lesson-planner')
-                      ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
-                      : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
-                >
-                  Lesson Plans
-                </Link>
-                <Link
-                  to="/tools/salary-calculator"
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    isRouteActive('/tools/salary-calculator')
-                      ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
-                      : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
-                >
-                  Salary
-                </Link>
-                <Link
-                  to="/tools/leave-generator"
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    isRouteActive('/tools/leave-generator')
-                      ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
-                      : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
-                >
-                  Leave
-                </Link>
-                <Link
-                  to="/tools/atlier-cv"
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    isRouteActive('/tools/atlier-cv')
-                      ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
-                      : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
-                >
-                  CV Studio
-                </Link>
-                <Link
-                  to="/tools/service-book"
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    isRouteActive('/tools/service-book')
-                      ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
-                      : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
-                >
-                  Service Book
-                </Link>
-                <Link
-                  to="/teacher/question-paper"
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    isRouteActive('/teacher/question-paper')
-                      ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
-                      : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
-                >
-                  Exam Maker
-                </Link>
+                {!isStandaloneApp ? (
+                  <>
+                    <Link
+                      to="/teacher/lesson-planner"
+                      className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        isRouteActive('/teacher/lesson-planner')
+                          ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                          : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                      }`}
+                    >
+                      Lesson Plans
+                    </Link>
+                    <Link
+                      to="/tools/salary-calculator"
+                      className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        isRouteActive('/tools/salary-calculator')
+                          ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                          : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                      }`}
+                    >
+                      Salary
+                    </Link>
+                    <Link
+                      to="/tools/leave-generator"
+                      className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        isRouteActive('/tools/leave-generator')
+                          ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                          : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                      }`}
+                    >
+                      Leave
+                    </Link>
+                    <Link
+                      to="/tools/atlier-cv"
+                      className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        isRouteActive('/tools/atlier-cv')
+                          ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                          : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                      }`}
+                    >
+                      CV Studio
+                    </Link>
+                    <Link
+                      to="/tools/service-book"
+                      className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        isRouteActive('/tools/service-book')
+                          ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                          : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                      }`}
+                    >
+                      Service Book
+                    </Link>
+                    <Link
+                      to="/teacher/question-paper"
+                      className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        isRouteActive('/teacher/question-paper')
+                          ? 'bg-[#FEF2F2]/70 dark:bg-[#2C1215] text-[#7F1D1D] dark:text-[#FCA5A5] font-bold border-b-2 border-[#C2410C] rounded-b-none'
+                          : 'hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                      }`}
+                    >
+                      Exam Maker
+                    </Link>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openPublicToolsInBrowser()}
+                    className="px-3 py-1.5 rounded-lg text-[#7F1D1D] dark:text-[#FED7AA] hover:bg-[#FEF2F2]/70 dark:hover:bg-[#2C1215] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <span>Explore Public Tools</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </>
             )}
           </nav>
@@ -3566,7 +3663,8 @@ function AppContent() {
             </div>
           )}
 
-          {/* Animated Updates Ticker */}
+          {/* Animated Updates Ticker (Web Only — links to public educator tools) */}
+          {!isStandaloneApp && (
           <div className="no-print flex items-center bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4]/80 dark:border-[rgba(255,253,249,0.14)] rounded-xl shadow-xs overflow-hidden">
             <div className="bg-[#2C1215] dark:bg-[#2C1215] text-white px-3.5 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-2 shrink-0 z-10">
               <Bell className="w-3.5 h-3.5 text-[#FED7AA]" />
@@ -3599,6 +3697,7 @@ function AppContent() {
               </div>
             </div>
           </div>
+          )}
 
           {/* =================================================================== */}
           {/* CONDITIONAL HEADER: COMPACT TOOL HEADER ON NON-DASHBOARD ROUTES     */}
@@ -3633,7 +3732,7 @@ function AppContent() {
                 type="button"
                 onClick={() =>
                   navigate(
-                    isParentUser || isStudentUser || isSuperAdminActive
+                    isStandaloneApp || isParentUser || isStudentUser || isSuperAdminActive
                       ? defaultHomePath
                       : '/dashboard'
                   )
@@ -3642,7 +3741,7 @@ function AppContent() {
               >
                 <Home className="w-3.5 h-3.5" />
                 <span>
-                  {isParentUser || isStudentUser || isSuperAdminActive ? 'Portal Home' : 'All Modules'}
+                  {isStandaloneApp || isParentUser || isStudentUser || isSuperAdminActive ? 'Portal Home' : 'All Modules'}
                 </span>
               </button>
             </div>
@@ -3659,7 +3758,7 @@ function AppContent() {
           >
             <RouteErrorBoundary
               resetKey={location.pathname}
-              onResetToHome={() => navigate('/dashboard', { replace: true })}
+              onResetToHome={() => navigate(isStandaloneApp ? defaultHomePath : '/dashboard', { replace: true })}
             >
             <Routes>
               <Route path="/" element={<Navigate to={defaultHomePath} replace />} />
@@ -3667,7 +3766,9 @@ function AppContent() {
               <Route
                 path="/dashboard"
                 element={
-                  isParentUser || isStudentUser || isSuperAdminActive ? (
+                  isStandaloneApp ? (
+                    <Navigate to={defaultHomePath} state={location.state} replace />
+                  ) : isParentUser || isStudentUser || isSuperAdminActive ? (
                     <div className="no-print bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
                       <div className="w-12 h-12 rounded-2xl bg-[#FEF2F2] dark:bg-[#3F1014]/60 text-[#7F1D1D] dark:text-[#FCA5A5] flex items-center justify-center mx-auto">
                         <ShieldCheck className="w-6 h-6" />
@@ -4334,99 +4435,134 @@ function AppContent() {
                 }
               />
 
-              {/* TEACHER AI STUDIO ROUTES */}
+              {/* TEACHER AI STUDIO ROUTES (Web Only; Standalone APK/EXE redirects to SMS) */}
+              <Route
+                path="/tools/lesson-planner"
+                element={
+                  isStandaloneApp ? (
+                    <Navigate to={defaultHomePath} replace />
+                  ) : (
+                    <Navigate to="/teacher/lesson-planner" replace />
+                  )
+                }
+              />
+
               <Route
                 path="/teacher/lesson-planner"
                 element={
-                  <ProtectedRoute
-                    access={routeAccessContext}
-                    allowedRoles={['admin', 'principal', 'teacher', 'general']}
-                  >
-                    <LessonPlanTool
-                      currentUser={currentUser}
-                      onRequestSignIn={() => openAuthModal('signin')}
-                      onBeforeGenerate={
-                        isAffiliatedUser
-                          ? () => ensureFeatureAllowed('ai_lesson_planner', 'AI Lesson Planner')
-                          : undefined
-                      }
-                    />
-                  </ProtectedRoute>
+                  isStandaloneApp ? (
+                    <Navigate to={defaultHomePath} replace />
+                  ) : (
+                    <ProtectedRoute
+                      access={routeAccessContext}
+                      allowedRoles={['admin', 'principal', 'teacher', 'general']}
+                    >
+                      <LessonPlanTool
+                        currentUser={currentUser}
+                        onRequestSignIn={() => openAuthModal('signin')}
+                        onBeforeGenerate={
+                          isAffiliatedUser
+                            ? () => ensureFeatureAllowed('ai_lesson_planner', 'AI Lesson Planner')
+                            : undefined
+                        }
+                      />
+                    </ProtectedRoute>
+                  )
                 }
               />
 
               <Route
                 path="/teacher/question-paper"
                 element={
-                  <ProtectedRoute
-                    access={routeAccessContext}
-                    allowedRoles={['admin', 'principal', 'teacher', 'general']}
-                  >
-                    <QuestionPaperTool
-                      onBeforeGenerate={
-                        isAffiliatedUser
-                          ? () => ensureFeatureAllowed('ai_question_paper', 'AI Question Paper Maker')
-                          : undefined
-                      }
-                    />
-                  </ProtectedRoute>
+                  isStandaloneApp ? (
+                    <Navigate to={defaultHomePath} replace />
+                  ) : (
+                    <ProtectedRoute
+                      access={routeAccessContext}
+                      allowedRoles={['admin', 'principal', 'teacher', 'general']}
+                    >
+                      <QuestionPaperTool
+                        onBeforeGenerate={
+                          isAffiliatedUser
+                            ? () => ensureFeatureAllowed('ai_question_paper', 'AI Question Paper Maker')
+                            : undefined
+                        }
+                      />
+                    </ProtectedRoute>
+                  )
                 }
               />
 
               <Route
                 path="/tools/salary-calculator"
                 element={
-                  <ProtectedRoute
-                    access={routeAccessContext}
-                    allowedRoles={['admin', 'principal', 'teacher', 'general']}
-                  >
-                    <SalaryCalculatorTool />
-                  </ProtectedRoute>
+                  isStandaloneApp ? (
+                    <Navigate to={defaultHomePath} replace />
+                  ) : (
+                    <ProtectedRoute
+                      access={routeAccessContext}
+                      allowedRoles={['admin', 'principal', 'teacher', 'general']}
+                    >
+                      <SalaryCalculatorTool />
+                    </ProtectedRoute>
+                  )
                 }
               />
 
               <Route
                 path="/tools/leave-generator"
                 element={
-                  <ProtectedRoute
-                    access={routeAccessContext}
-                    allowedRoles={['admin', 'principal', 'teacher', 'general']}
-                  >
-                    <SeldLeaveGenerator />
-                  </ProtectedRoute>
+                  isStandaloneApp ? (
+                    <Navigate to={defaultHomePath} replace />
+                  ) : (
+                    <ProtectedRoute
+                      access={routeAccessContext}
+                      allowedRoles={['admin', 'principal', 'teacher', 'general']}
+                    >
+                      <SeldLeaveGenerator />
+                    </ProtectedRoute>
+                  )
                 }
               />
 
               <Route
                 path="/tools/atlier-cv"
                 element={
-                  <ProtectedRoute
-                    access={routeAccessContext}
-                    allowedRoles={['admin', 'principal', 'teacher', 'general']}
-                  >
-                    <AtlierCvTool
-                      currentUser={currentUser}
-                      demoSession={demoSession}
-                      onOpenAuthModal={openAuthModal}
-                      onSignOutToPortalLogin={() =>
-                        performUnifiedLogout(
-                          'Aap successfully Logout ho kar wapas Main Portal Login Page par aa gaye hain.'
-                        )
-                      }
-                    />
-                  </ProtectedRoute>
+                  isStandaloneApp ? (
+                    <Navigate to={defaultHomePath} replace />
+                  ) : (
+                    <ProtectedRoute
+                      access={routeAccessContext}
+                      allowedRoles={['admin', 'principal', 'teacher', 'general']}
+                    >
+                      <AtlierCvTool
+                        currentUser={currentUser}
+                        demoSession={demoSession}
+                        onOpenAuthModal={openAuthModal}
+                        onSignOutToPortalLogin={() =>
+                          performUnifiedLogout(
+                            'Aap successfully Logout ho kar wapas Main Portal Login Page par aa gaye hain.'
+                          )
+                        }
+                      />
+                    </ProtectedRoute>
+                  )
                 }
               />
 
               <Route
                 path="/tools/service-book"
                 element={
-                  <ProtectedRoute
-                    access={routeAccessContext}
-                    allowedRoles={['admin', 'principal', 'teacher', 'general']}
-                  >
-                    <ServiceBookCalculatorTool />
-                  </ProtectedRoute>
+                  isStandaloneApp ? (
+                    <Navigate to={defaultHomePath} replace />
+                  ) : (
+                    <ProtectedRoute
+                      access={routeAccessContext}
+                      allowedRoles={['admin', 'principal', 'teacher', 'general']}
+                    >
+                      <ServiceBookCalculatorTool />
+                    </ProtectedRoute>
+                  )
                 }
               />
 
@@ -4507,7 +4643,7 @@ function AppContent() {
                 setSmsDashboardTab('overview');
                 navigate('/sms');
               } else {
-                navigate('/dashboard');
+                navigate(isStandaloneApp ? defaultHomePath : '/dashboard');
               }
             }}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition cursor-pointer pointer-events-auto ${
