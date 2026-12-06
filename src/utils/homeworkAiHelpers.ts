@@ -323,3 +323,45 @@ export function buildFallbackHomeworkContent(
     content,
   };
 }
+
+export type HomeworkTextDirection = 'rtl' | 'ltr';
+
+/**
+ * Matches Arabic, Urdu, and Sindhi Unicode ranges (\u0600-\u06FF base + Supplement/Presentation forms).
+ */
+export const RTL_SCRIPT_REGEX =
+  /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+/**
+ * Returns true when text contains Sindhi, Urdu, or Arabic script characters.
+ */
+export function isRtlText(text?: string | null): boolean {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  return RTL_SCRIPT_REGEX.test(text);
+}
+
+/**
+ * Detects whether homework text should render RTL (Sindhi/Urdu) or LTR (English).
+ */
+export function detectHomeworkTextDirection(
+  text?: string | null
+): HomeworkTextDirection {
+  return isRtlText(text) ? 'rtl' : 'ltr';
+}
+
+/**
+ * Returns DOM `dir`, CSS direction class (`rtl-text` / `ltr-text`),
+ * and boolean flag for UI cards, editors, and printable PDF/A4 homework sheets.
+ */
+export function getHomeworkDirectionProps(text?: string | null): {
+  dir: HomeworkTextDirection;
+  directionClass: 'rtl-text' | 'ltr-text';
+  isRtl: boolean;
+} {
+  const dir = detectHomeworkTextDirection(text);
+  return {
+    dir,
+    directionClass: dir === 'rtl' ? 'rtl-text' : 'ltr-text',
+    isRtl: dir === 'rtl',
+  };
+}

@@ -459,6 +459,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
             timetableEntries={studentTimetable}
             homeworkItems={studentHomework}
             classLabel={classLabel}
+            schoolName={activeSchool?.name}
           />
         )}
 

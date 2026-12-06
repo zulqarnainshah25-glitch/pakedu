@@ -359,6 +359,27 @@ body.printing-mode .printable-a4-sheet {
   color: #000000 !important;
 }
 
+body.printing-mode:has(.homework-print-modal-overlay) > #root {
+  display: none !important;
+}
+
+body.printing-mode .printable-a4-sheet .homework-printable-content {
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+.rtl-text {
+  direction: rtl !important;
+  text-align: right !important;
+  unicode-bidi: isolate;
+}
+
+.ltr-text {
+  direction: ltr !important;
+  text-align: left !important;
+  unicode-bidi: isolate;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -375,6 +396,10 @@ body.printing-mode .printable-a4-sheet {
     overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  body:has(.homework-print-modal-overlay) > #root {
+    display: none !important;
   }
 
   .no-print,
@@ -407,6 +432,23 @@ body.printing-mode .printable-a4-sheet {
     overflow: visible !important;
     background: #ffffff !important;
     color: #000000 !important;
+  }
+
+  .printable-a4-sheet .homework-printable-content {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .rtl-text {
+    direction: rtl !important;
+    text-align: right !important;
+    unicode-bidi: isolate;
+  }
+
+  .ltr-text {
+    direction: ltr !important;
+    text-align: left !important;
+    unicode-bidi: isolate;
   }
 }
 

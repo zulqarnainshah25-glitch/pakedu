@@ -5,6 +5,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Download,
   Layers,
   Loader2,
   Printer,
@@ -35,10 +36,16 @@ import {
   HOMEWORK_DURATIONS,
   buildFallbackHomeworkContent,
   computeDueDateForHomeworkDuration,
+  getHomeworkDirectionProps,
   getHomeworkRequirementsForDuration,
   type GeneratedHomeworkContent,
 } from '../../../utils/homeworkAiHelpers';
+import { exportA4ElementAsPdf } from '../../../utils/mobilePdfExport';
 import { triggerPrintDocument } from '../../../utils/printDocument';
+import {
+  HomeworkPrintModal,
+  type PrintableHomeworkData,
+} from './HomeworkPrintModal';
 
 interface AiHomeworkGeneratorProps {
   isAdmin: boolean;
@@ -98,7 +105,21 @@ export const AiHomeworkGenerator: React.FC<AiHomeworkGeneratorProps> = ({
     source: 'gemini-ai' | 'offline-template';
     targetSummary: string;
     savedCount: number;
+    meta: {
+      subject: string;
+      grade: string;
+      duration: HomeworkDuration;
+      difficulty: HomeworkDifficulty;
+      topics: string;
+      assignedDate: string;
+      dueDate: string;
+      generatedBy: string;
+    };
   } | null>(null);
+  const latestPreviewSheetRef = useRef<HTMLDivElement | null>(null);
+  const [isExportingLatestPdf, setIsExportingLatestPdf] = useState(false);
+  const [printModalHomework, setPrintModalHomework] =
+    useState<PrintableHomeworkData | null>(null);
 
   // Keep selectedClassId aligned with RBAC class pool
   useEffect(() => {
@@ -392,6 +413,16 @@ export const AiHomeworkGenerator: React.FC<AiHomeworkGeneratorProps> = ({
         source: resolvedSource,
         targetSummary,
         savedCount,
+        meta: {
+          subject: effectiveSubject,
+          grade: targetSummary,
+          duration,
+          difficulty,
+          topics: effectiveTopics,
+          assignedDate: todayIso,
+          dueDate: dueDateIso,
+          generatedBy: actorName,
+        },
       });
 
       if (savedCount > 0) {
@@ -578,8 +609,11 @@ export const AiHomeworkGenerator: React.FC<AiHomeworkGeneratorProps> = ({
             value={topics}
             onChange={(e) => setTopics(e.target.value)}
             disabled={isGenerating}
+            dir={getHomeworkDirectionProps(topics).dir}
             placeholder="e.g., Chapter 3: Fractions & Percentages, Photosynthesis, Tense Practice..."
-            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#1C1917] dark:text-[#FAF8F5] focus:outline-hidden focus:ring-2 focus:ring-[#7F1D1D]"
+            className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs text-[#1C1917] dark:text-[#FAF8F5] focus:outline-hidden focus:ring-2 focus:ring-[#7F1D1D] ${
+              topics.trim() ? getHomeworkDirectionProps(topics).directionClass : ''
+            }`}
           />
         </div>
 
@@ -638,31 +672,97 @@ export const AiHomeworkGenerator: React.FC<AiHomeworkGeneratorProps> = ({
       )}
 
       {/* Latest Generated Preview Card */}
-      {latestGenerated && (
-        <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#160D0E] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#C2410C] dark:text-[#FED7AA]">
-                Latest AI Homework ({latestGenerated.targetSummary})
+      {latestGenerated && (() => {
+        const latestContentDir = getHomeworkDirectionProps(
+          latestGenerated.homework.content
+        );
+        const latestTitleDir = getHomeworkDirectionProps(
+          latestGenerated.homework.title || latestGenerated.homework.content
+        );
+
+        const openLatestPrintModal = () => {
+          setPrintModalHomework({
+            title: latestGenerated.homework.title,
+            subject: latestGenerated.meta.subject,
+            grade: latestGenerated.meta.grade,
+            duration: latestGenerated.meta.duration,
+            difficulty: latestGenerated.meta.difficulty,
+            topics: latestGenerated.meta.topics,
+            content: latestGenerated.homework.content,
+            assignedDate: latestGenerated.meta.assignedDate,
+            dueDate: latestGenerated.meta.dueDate,
+            generatedBy: latestGenerated.meta.generatedBy,
+          });
+        };
+
+        const handleDownloadLatestPdf = async () => {
+          if (!latestPreviewSheetRef.current) return;
+          setIsExportingLatestPdf(true);
+          try {
+            const safeSubject = (latestGenerated.meta.subject || 'homework')
+              .replace(/[^a-zA-Z0-9\u0600-\u06FF_-]+/g, '-')
+              .replace(/^-+|-+$/g, '');
+            await exportA4ElementAsPdf(
+              latestPreviewSheetRef.current,
+              `AI-Homework-${safeSubject || 'Sheet'}-${latestGenerated.meta.dueDate}.pdf`
+            );
+          } catch {
+            await triggerPrintDocument();
+          } finally {
+            setIsExportingLatestPdf(false);
+          }
+        };
+
+        return (
+          <div
+            ref={latestPreviewSheetRef}
+            className="printable-a4-sheet rounded-2xl bg-[#FAF8F5] dark:bg-[#160D0E] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#C2410C] dark:text-[#FED7AA]">
+                  Latest AI Homework ({latestGenerated.targetSummary})
+                </div>
+                <h3
+                  dir={latestTitleDir.dir}
+                  className={`${latestTitleDir.directionClass} text-sm font-extrabold text-[#1C1917] dark:text-[#FAF8F5]`}
+                >
+                  {latestGenerated.homework.title}
+                </h3>
               </div>
-              <h3 className="text-sm font-extrabold text-[#1C1917] dark:text-[#FAF8F5]">
-                {latestGenerated.homework.title}
-              </h3>
+              <div className="no-print print:hidden flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownloadLatestPdf}
+                  disabled={isExportingLatestPdf}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {isExportingLatestPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isExportingLatestPdf ? 'Saving PDF...' : 'Download PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openLatestPrintModal}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs font-bold text-[#1C1917] dark:text-[#FAF8F5] cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void triggerPrintDocument()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-xs font-bold text-[#1C1917] dark:text-[#FAF8F5] cursor-pointer"
+            <pre
+              dir={latestContentDir.dir}
+              className={`homework-printable-content ${latestContentDir.directionClass} text-xs font-sans text-[#44403C] dark:text-[#E7E0D4] whitespace-pre-wrap leading-relaxed bg-white dark:bg-[#211415] p-3.5 rounded-xl border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] max-h-72 overflow-y-auto`}
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print</span>
-            </button>
+              {latestGenerated.homework.content}
+            </pre>
           </div>
-          <pre className="text-xs font-sans text-[#44403C] dark:text-[#E7E0D4] whitespace-pre-wrap leading-relaxed bg-white dark:bg-[#211415] p-3.5 rounded-xl border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] max-h-72 overflow-y-auto">
-            {latestGenerated.homework.content}
-          </pre>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Recent Generated / Class Homework Feed */}
       {!hideHistory && (
@@ -689,6 +789,10 @@ export const AiHomeworkGenerator: React.FC<AiHomeworkGeneratorProps> = ({
                   isAdmin ||
                   hw.teacherId === currentUserProfile?.uid ||
                   hw.teacherId === activeTeacher?.id;
+                const bodyText = hw.content || hw.description;
+                const contentDir = getHomeworkDirectionProps(bodyText);
+                const titleDir = getHomeworkDirectionProps(hw.title || bodyText);
+                const topicsDir = getHomeworkDirectionProps(hw.topics);
                 return (
                   <div
                     key={hw.id}
@@ -721,17 +825,26 @@ export const AiHomeworkGenerator: React.FC<AiHomeworkGeneratorProps> = ({
                       </div>
 
                       {hw.title && (
-                        <div className="text-xs font-bold text-[#1C1917] dark:text-[#FAF8F5]">
+                        <div
+                          dir={titleDir.dir}
+                          className={`${titleDir.directionClass} text-xs font-bold text-[#1C1917] dark:text-[#FAF8F5]`}
+                        >
                           {hw.title}
                         </div>
                       )}
                       {hw.topics && (
                         <div className="text-[11px] text-[#78716C] dark:text-[#D6CCC2]">
-                          <strong>Topics:</strong> {hw.topics}
+                          <strong>Topics:</strong>{' '}
+                          <span dir={topicsDir.dir} className={topicsDir.directionClass}>
+                            {hw.topics}
+                          </span>
                         </div>
                       )}
-                      <p className="text-[11px] text-[#44403C] dark:text-[#E7E0D4] whitespace-pre-line line-clamp-5 leading-relaxed">
-                        {hw.content || hw.description}
+                      <p
+                        dir={contentDir.dir}
+                        className={`${contentDir.directionClass} text-[11px] text-[#44403C] dark:text-[#E7E0D4] whitespace-pre-line line-clamp-5 leading-relaxed`}
+                      >
+                        {bodyText}
                       </p>
                     </div>
 
@@ -746,16 +859,27 @@ export const AiHomeworkGenerator: React.FC<AiHomeworkGeneratorProps> = ({
                           {hw.assignedDate}
                         </span>
                       </div>
-                      {canDelete && (
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => void deleteHomework(hw.id)}
-                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition"
-                          title="Delete homework"
+                          onClick={() => setPrintModalHomework(hw)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-[#1C1917] dark:text-[#FAF8F5] hover:border-[#C2410C] font-semibold cursor-pointer transition"
+                          title="Print or download PDF"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Printer className="w-3 h-3" />
+                          <span>PDF / Print</span>
                         </button>
-                      )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => void deleteHomework(hw.id)}
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition"
+                            title="Delete homework"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -764,6 +888,12 @@ export const AiHomeworkGenerator: React.FC<AiHomeworkGeneratorProps> = ({
           )}
         </div>
       )}
+
+      <HomeworkPrintModal
+        homework={printModalHomework}
+        schoolName={activeSchool?.name}
+        onClose={() => setPrintModalHomework(null)}
+      />
     </section>
   );
 };

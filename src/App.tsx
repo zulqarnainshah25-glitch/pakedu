@@ -87,6 +87,8 @@ import {
   isStandaloneSmsApp,
   openPublicToolsInBrowser,
 } from './utils/platform';
+import { PublicToolPageShell } from './components/PublicToolPageShell';
+import { isPublicToolPath } from './data/publicTools';
 import {
   checkForStandaloneAppUpdate,
   openAppUpdateDownloadUrl,
@@ -721,7 +723,6 @@ function AppContent() {
   const [portalVersion, setPortalVersion] = useState(PORTAL_VERSION);
   const [smsFilterClassId, setSmsFilterClassId] = useState<string | undefined>(undefined);
   const [smsAttendanceClassId, setSmsAttendanceClassId] = useState<string | undefined>(undefined);
-  const [showPublicTools, setShowPublicTools] = useState(false);
   const [smsOnboardingTab, setSmsOnboardingTab] = useState<'register' | 'join'>('register');
   const [superAdminTab, setSuperAdminTab] = useState<SuperAdminTab>('analytics');
   const isStandaloneApp = useMemo(() => isStandaloneSmsApp(), []);
@@ -950,9 +951,18 @@ function AppContent() {
     if (isStandaloneApp) {
       return isAffiliatedUser || demoMode ? '/sms' : '/sms/onboarding';
     }
-    if (isAffiliatedUser && !showPublicTools) return '/sms';
+    if (isAffiliatedUser || canViewAdminOperations) return '/sms';
     return '/dashboard';
-  }, [isParentUser, isStudentUser, isSuperAdminActive, isImpersonating, isStandaloneApp, isAffiliatedUser, demoMode, showPublicTools]);
+  }, [
+    isParentUser,
+    isStudentUser,
+    isSuperAdminActive,
+    isImpersonating,
+    isStandaloneApp,
+    isAffiliatedUser,
+    canViewAdminOperations,
+    demoMode,
+  ]);
 
   const isRouteActive = useCallback(
     (targetPath: string) => isRoutePathMatch(location.pathname, targetPath),
@@ -1098,7 +1108,6 @@ function AppContent() {
     setDemoSession(null);
     setDemoMode(false);
     setSuperAdminTab('analytics');
-    setShowPublicTools(false);
     setSmsFilterClassId(undefined);
     setSmsAttendanceClassId(undefined);
     setMobileMenuOpen(false);
@@ -1180,15 +1189,21 @@ function AppContent() {
       }
       hasInitialRoutedRef.current = routeSignature;
       setAuthModalOpen(false);
-      setShowPublicTools(false);
       setSuperAdminTab('analytics');
 
       const resolvedRoute = resolvedSuperAdmin
         ? { ...smartRoute, targetTool: 'super-admin' as const, targetPath: '/super-admin', role: 'super-admin' as const }
         : smartRoute.targetTool === 'sms-onboarding'
         ? { ...smartRoute, targetPath: '/sms/onboarding' }
-        : smartRoute.role === 'admin' || isAdminUser
-        ? { ...smartRoute, targetTool: 'sms-dashboard' as const, targetPath: '/sms', role: 'admin' as const }
+        : smartRoute.role === 'admin' || smartRoute.role === 'principal' || isAdminUser
+        ? {
+            ...smartRoute,
+            targetTool: 'sms-dashboard' as const,
+            targetPath: '/sms',
+            role: (smartRoute.role === 'principal' ? 'principal' : 'admin') as
+              | 'principal'
+              | 'admin',
+          }
         : isStandaloneApp && (smartRoute.targetTool === 'dashboard' || smartRoute.targetPath === '/dashboard')
         ? { ...smartRoute, targetTool: 'sms-onboarding' as const, targetPath: '/sms/onboarding' }
         : { ...smartRoute, targetPath: smartRoute.targetPath || getRoutePathForTool(smartRoute.targetTool) };
@@ -1313,6 +1328,19 @@ function AppContent() {
     }
   };
 
+  const handleOpenPublicTools = useCallback(() => {
+    setMobileMenuOpen(false);
+    if (isStandaloneApp) {
+      openPublicToolsInBrowser();
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.open('/#ai-tools', '_blank', 'noopener,noreferrer');
+    }
+  }, [isStandaloneApp]);
+
+  const isToolRoutePath = !isStandaloneApp && isPublicToolPath(location.pathname);
+
   const isPublicMarketingPath = isStandaloneApp
     ? location.pathname === '/login'
     : location.pathname === '/' ||
@@ -1323,7 +1351,11 @@ function AppContent() {
       location.pathname === '/contact' ||
       location.pathname === '/privacy-policy' ||
       location.pathname === '/terms-of-service' ||
-      location.pathname === '/login';
+      location.pathname === '/login' ||
+      isToolRoutePath;
+
+  const isRestrictedPortalRole =
+    isParentUser || isStudentUser || (isSuperAdminActive && isImpersonating);
 
   const isStandalonePublicPage =
     !isStandaloneApp &&
@@ -1334,7 +1366,8 @@ function AppContent() {
       location.pathname === '/about' ||
       location.pathname === '/contact' ||
       location.pathname === '/privacy-policy' ||
-      location.pathname === '/terms-of-service');
+      location.pathname === '/terms-of-service' ||
+      (isToolRoutePath && !isRestrictedPortalRole));
 
   const handleLandingTryDemo = () => {
     if (currentUser || demoSession) {
@@ -1515,6 +1548,177 @@ function AppContent() {
           }
         />
         <Route
+          path="/tools/lesson-planner"
+          element={
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <Navigate to="/teacher/lesson-planner" replace />
+            )
+          }
+        />
+        <Route
+          path="/teacher/lesson-planner"
+          element={
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <PublicToolPageShell
+                title={TOOL_METADATA['lesson-plan'].title}
+                description={TOOL_METADATA['lesson-plan'].subtitle}
+                canonicalPath="/teacher/lesson-planner"
+                badge={TOOL_METADATA['lesson-plan'].badge}
+                isAuthenticated={isSignedIn}
+                defaultPortalPath={defaultHomePath}
+                isSmsUser={isAffiliatedUser || canViewAdminOperations}
+                onGetStarted={() => openAuthModal('signup')}
+                onSignIn={() => openAuthModal('signin')}
+                onTryDemo={handleLandingTryDemo}
+              >
+                <LessonPlanTool
+                  currentUser={isSignedIn ? currentUser : null}
+                  onRequestSignIn={() => openAuthModal('signin')}
+                  onBeforeGenerate={
+                    isSignedIn && isAffiliatedUser
+                      ? () => ensureFeatureAllowed('ai_lesson_planner', 'AI Lesson Planner')
+                      : undefined
+                  }
+                />
+              </PublicToolPageShell>
+            )
+          }
+        />
+        <Route
+          path="/teacher/question-paper"
+          element={
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <PublicToolPageShell
+                title={TOOL_METADATA['question-paper'].title}
+                description={TOOL_METADATA['question-paper'].subtitle}
+                canonicalPath="/teacher/question-paper"
+                badge={TOOL_METADATA['question-paper'].badge}
+                isAuthenticated={isSignedIn}
+                defaultPortalPath={defaultHomePath}
+                isSmsUser={isAffiliatedUser || canViewAdminOperations}
+                onGetStarted={() => openAuthModal('signup')}
+                onSignIn={() => openAuthModal('signin')}
+                onTryDemo={handleLandingTryDemo}
+              >
+                <QuestionPaperTool
+                  onBeforeGenerate={
+                    isSignedIn && isAffiliatedUser
+                      ? () => ensureFeatureAllowed('ai_question_paper', 'AI Question Paper Maker')
+                      : undefined
+                  }
+                />
+              </PublicToolPageShell>
+            )
+          }
+        />
+        <Route
+          path="/tools/salary-calculator"
+          element={
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <PublicToolPageShell
+                title={TOOL_METADATA['salary-calculator'].title}
+                description={TOOL_METADATA['salary-calculator'].subtitle}
+                canonicalPath="/tools/salary-calculator"
+                badge={TOOL_METADATA['salary-calculator'].badge}
+                isAuthenticated={isSignedIn}
+                defaultPortalPath={defaultHomePath}
+                isSmsUser={isAffiliatedUser || canViewAdminOperations}
+                onGetStarted={() => openAuthModal('signup')}
+                onSignIn={() => openAuthModal('signin')}
+                onTryDemo={handleLandingTryDemo}
+              >
+                <SalaryCalculatorTool />
+              </PublicToolPageShell>
+            )
+          }
+        />
+        <Route
+          path="/tools/leave-generator"
+          element={
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <PublicToolPageShell
+                title={TOOL_METADATA['leave-generator'].title}
+                description={TOOL_METADATA['leave-generator'].subtitle}
+                canonicalPath="/tools/leave-generator"
+                badge={TOOL_METADATA['leave-generator'].badge}
+                isAuthenticated={isSignedIn}
+                defaultPortalPath={defaultHomePath}
+                isSmsUser={isAffiliatedUser || canViewAdminOperations}
+                onGetStarted={() => openAuthModal('signup')}
+                onSignIn={() => openAuthModal('signin')}
+                onTryDemo={handleLandingTryDemo}
+              >
+                <SeldLeaveGenerator />
+              </PublicToolPageShell>
+            )
+          }
+        />
+        <Route
+          path="/tools/atlier-cv"
+          element={
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <PublicToolPageShell
+                title={TOOL_METADATA['atlier-cv'].title}
+                description={TOOL_METADATA['atlier-cv'].subtitle}
+                canonicalPath="/tools/atlier-cv"
+                badge={TOOL_METADATA['atlier-cv'].badge}
+                isAuthenticated={isSignedIn}
+                defaultPortalPath={defaultHomePath}
+                isSmsUser={isAffiliatedUser || canViewAdminOperations}
+                onGetStarted={() => openAuthModal('signup')}
+                onSignIn={() => openAuthModal('signin')}
+                onTryDemo={handleLandingTryDemo}
+              >
+                <AtlierCvTool
+                  currentUser={isSignedIn ? currentUser : null}
+                  demoSession={isSignedIn ? demoSession : null}
+                  onOpenAuthModal={openAuthModal}
+                  onSignOutToPortalLogin={() =>
+                    performUnifiedLogout(
+                      'Aap successfully Logout ho kar wapas Main Portal Login Page par aa gaye hain.'
+                    )
+                  }
+                />
+              </PublicToolPageShell>
+            )
+          }
+        />
+        <Route
+          path="/tools/service-book"
+          element={
+            isStandaloneApp ? (
+              <Navigate to={isSignedIn ? defaultHomePath : '/login'} replace />
+            ) : (
+              <PublicToolPageShell
+                title={TOOL_METADATA['service-book'].title}
+                description={TOOL_METADATA['service-book'].subtitle}
+                canonicalPath="/tools/service-book"
+                badge={TOOL_METADATA['service-book'].badge}
+                isAuthenticated={isSignedIn}
+                defaultPortalPath={defaultHomePath}
+                isSmsUser={isAffiliatedUser || canViewAdminOperations}
+                onGetStarted={() => openAuthModal('signup')}
+                onSignIn={() => openAuthModal('signin')}
+                onTryDemo={handleLandingTryDemo}
+              >
+                <ServiceBookCalculatorTool />
+              </PublicToolPageShell>
+            )
+          }
+        />
+        <Route
           path="*"
           element={
             <ProtectedRoute
@@ -1621,7 +1825,20 @@ function AppContent() {
   }
 
   if (isStandalonePublicPage) {
-    return renderPublicRoutes(true);
+    return (
+      <>
+        {renderAppUpdateModal()}
+        <AuthModal
+          isOpen={authModalOpen}
+          logoutNotice={logoutNotice}
+          onClose={() => setAuthModalOpen(false)}
+          onDemoSessionSuccess={handleDemoSessionSuccess}
+          onSignupSuccess={handleSignupSuccess}
+          initialMode={authModalMode}
+        />
+        {renderPublicRoutes(true)}
+      </>
+    );
   }
 
   const activeUserDisplay = currentUser
@@ -1723,8 +1940,8 @@ function AppContent() {
 
           {/* Tool Navigation Links */}
           <div className="px-3 py-3 space-y-1 overflow-x-hidden">
-            {/* Dashboard / Home Link - HIDDEN in APK/EXE, Affiliated Staff Users, Parents, Students & Super Admin */}
-            {!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && (!isAffiliatedUser || showPublicTools) && (
+            {/* Dashboard / Home Link - HIDDEN in APK/EXE, School Admin, Affiliated Staff, Parents, Students & Super Admin */}
+            {!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith('/sms') && (
               <Link
                 to="/dashboard"
                 onClick={() => setMobileMenuOpen(false)}
@@ -2746,48 +2963,15 @@ function AppContent() {
               </>
             )}
 
-            {/* If Affiliated and in Focused SMS Mode (Web Only), show toggle to explore general tools */}
-            {!isStandaloneApp && isAffiliatedUser && !showPublicTools && (
-              <div className="pt-3">
-                <button
-                  type="button"
-                  onClick={() => setShowPublicTools(true)}
-                  className="w-full py-2 px-2.5 rounded-xl border border-dashed border-[rgba(255,253,249,0.10)] hover:border-[rgba(255,253,249,0.28)] bg-[#2C1215]/40 hover:bg-[#58181D]/50 text-[#D6CCC2] hover:text-[#FAF8F5] text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer"
-                >
-                  <span className="truncate flex-1 min-w-0 pr-2 text-left">Explore Public Tools</span>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider text-[#FED7AA]">AI Studio →</span>
-                </button>
-              </div>
-            )}
-
-            {/* If Affiliated and currently viewing public tools (Web Only), provide button to return to focused mode */}
-            {!isStandaloneApp && isAffiliatedUser && showPublicTools && (
-              <div className="pt-2">
-                <Link
-                  to="/sms"
-                  onClick={() => {
-                    setShowPublicTools(false);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="w-full py-2 px-2.5 rounded-xl bg-[#7F1D1D]/20 hover:bg-[#651414]/30 border border-[#7F1D1D]/40 text-[#FED7AA] text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer"
-                >
-                  <span className="truncate flex-1 min-w-0 pr-2 text-left">← Return to School SMS</span>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/30">Focused</span>
-                </Link>
-              </div>
-            )}
-
             {/* ======================================================= */}
-            {/* SECTION: TEACHER'S AI STUDIO (PUBLIC WEB TOOLS)         */}
-            {/* HIDDEN in Standalone APK/EXE, Parents, Students & SA    */}
+            {/* SECTION: TEACHER'S AI STUDIO (GENERAL NON-SMS WEB ONLY) */}
+            {/* COMPLETELY REMOVED for School Admin, Principal, SMS &   */}
+            {/* Standalone APK/EXE — accessed from Landing Page instead */}
             {/* ======================================================= */}
-            {!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && (!isAffiliatedUser || showPublicTools) && (
+            {!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith('/sms') && (
               <>
                 <div className="pt-4 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#D6CCC2]/75 flex items-center justify-between gap-2">
                   <span className="truncate flex-1 min-w-0 pr-2">Teacher's AI Studio</span>
-                  {isAffiliatedUser && (
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase text-[#FED7AA] bg-[#7F1D1D]/20 border border-[#7F1D1D]/30">Public</span>
-                  )}
                 </div>
 
                 {/* MODULE 1: AI Lesson Plan */}
@@ -2924,15 +3108,16 @@ function AppContent() {
               </>
             )}
 
-            {/* Standalone APK / EXE: Single External Web Browser Link for AI & Public Teacher Tools */}
-            {isStandaloneApp && (
+            {/* Explore Public Tools Link (Opens Landing Page AI & Teacher Tools in new tab on Web, or browser on APK/EXE) */}
+            {(isStandaloneApp ||
+              ((isAffiliatedUser || canViewAdminOperations || (demoMode && location.pathname.startsWith('/sms'))) &&
+                !isParentUser &&
+                !isStudentUser &&
+                !isSuperAdminActive)) && (
               <div className="pt-3 mt-2 border-t border-[rgba(255,253,249,0.10)]">
                 <button
                   type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    openPublicToolsInBrowser();
-                  }}
+                  onClick={handleOpenPublicTools}
                   className="w-full py-2.5 px-3 rounded-xl bg-[#3F1014] hover:bg-[#58181D] border border-[#FED7AA]/25 hover:border-[#FED7AA]/50 text-[#FAF8F5] text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer shadow-xs"
                 >
                   <span className="flex items-center gap-2 min-w-0 flex-1">
@@ -2942,7 +3127,9 @@ function AppContent() {
                   <ExternalLink className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
                 </button>
                 <p className="px-1 pt-1 text-[10px] text-[#D6CCC2]/75 leading-snug">
-                  Opens AI Lesson Planner, SELD Tools &amp; AtlierCV in browser
+                  {isStandaloneApp
+                    ? 'Opens AI Lesson Planner, SELD Tools & AtlierCV in browser'
+                    : 'Opens public AI & Teacher Tools page in a new tab'}
                 </p>
               </div>
             )}
@@ -3309,7 +3496,7 @@ function AppContent() {
                   </Link>
                 </>
               )
-            ) : isAffiliatedUser && !showPublicTools ? (
+            ) : isAffiliatedUser || canViewAdminOperations || (demoMode && userRole !== 'super-admin' && location.pathname.startsWith('/sms')) ? (
               <>
                 <Link
                   to="/sms"
@@ -3441,6 +3628,14 @@ function AppContent() {
                 >
                   My Profile
                 </Link>
+                <button
+                  type="button"
+                  onClick={handleOpenPublicTools}
+                  className="px-3 py-1.5 rounded-lg text-[#7F1D1D] dark:text-[#FED7AA] hover:bg-[#FEF2F2]/70 dark:hover:bg-[#2C1215] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>Explore Public Tools</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
               </>
             ) : (
               <>
@@ -3805,8 +4000,8 @@ function AppContent() {
             </div>
           )}
 
-          {/* Animated Updates Ticker (Web Only — links to public educator tools) */}
-          {!isStandaloneApp && (
+          {/* Animated Updates Ticker (General Web Only — hidden in Standalone APK/EXE & SMS Admin Workspaces) */}
+          {!isStandaloneApp && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith('/sms') && (
           <div className="no-print flex items-center bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4]/80 dark:border-[rgba(255,253,249,0.14)] rounded-xl shadow-xs overflow-hidden">
             <div className="bg-[#2C1215] dark:bg-[#2C1215] text-white px-3.5 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-2 shrink-0 z-10">
               <Bell className="w-3.5 h-3.5 text-[#FED7AA]" />
@@ -3874,7 +4069,12 @@ function AppContent() {
                 type="button"
                 onClick={() =>
                   navigate(
-                    isStandaloneApp || isParentUser || isStudentUser || isSuperAdminActive
+                    isStandaloneApp ||
+                      isParentUser ||
+                      isStudentUser ||
+                      isSuperAdminActive ||
+                      isAffiliatedUser ||
+                      canViewAdminOperations
                       ? defaultHomePath
                       : '/dashboard'
                   )
@@ -3883,7 +4083,14 @@ function AppContent() {
               >
                 <Home className="w-3.5 h-3.5" />
                 <span>
-                  {isStandaloneApp || isParentUser || isStudentUser || isSuperAdminActive ? 'Portal Home' : 'All Modules'}
+                  {isStandaloneApp ||
+                  isParentUser ||
+                  isStudentUser ||
+                  isSuperAdminActive ||
+                  isAffiliatedUser ||
+                  canViewAdminOperations
+                    ? 'Portal Home'
+                    : 'All Modules'}
                 </span>
               </button>
             </div>
@@ -3900,7 +4107,14 @@ function AppContent() {
           >
             <RouteErrorBoundary
               resetKey={location.pathname}
-              onResetToHome={() => navigate(isStandaloneApp ? defaultHomePath : '/dashboard', { replace: true })}
+              onResetToHome={() =>
+                navigate(
+                  isStandaloneApp || isAffiliatedUser || canViewAdminOperations
+                    ? defaultHomePath
+                    : '/dashboard',
+                  { replace: true }
+                )
+              }
             >
             <Routes>
               <Route path="/" element={<Navigate to={defaultHomePath} replace />} />
@@ -3908,7 +4122,7 @@ function AppContent() {
               <Route
                 path="/dashboard"
                 element={
-                  isStandaloneApp ? (
+                  isStandaloneApp || isAffiliatedUser || canViewAdminOperations ? (
                     <Navigate to={defaultHomePath} state={location.state} replace />
                   ) : isParentUser || isStudentUser || isSuperAdminActive ? (
                     <div className="no-print bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
@@ -4780,8 +4994,7 @@ function AppContent() {
                   setSuperAdminTab('analytics');
                   navigate('/super-admin');
                 }
-              } else if (isAffiliatedUser || (demoMode && location.pathname.startsWith('/sms'))) {
-                setShowPublicTools(false);
+              } else if (isAffiliatedUser || canViewAdminOperations || (demoMode && location.pathname.startsWith('/sms'))) {
                 setSmsDashboardTab('overview');
                 navigate('/sms');
               } else {
@@ -4818,8 +5031,7 @@ function AppContent() {
               } else if (isSuperAdminActive && !isImpersonating) {
                 setSuperAdminTab('directory');
                 navigate('/super-admin');
-              } else if (isAffiliatedUser || demoMode) {
-                setShowPublicTools(false);
+              } else if (isAffiliatedUser || canViewAdminOperations || demoMode) {
                 navigate('/sms/profile');
               } else if (currentUser) {
                 navigate('/sms/onboarding');
@@ -4898,9 +5110,8 @@ function AppContent() {
                 setNoticesModalOpen(false);
                 setSuperAdminTab('notices');
                 navigate('/super-admin');
-              } else if (isAffiliatedUser || (demoMode && userRole !== 'super-admin')) {
+              } else if (isAffiliatedUser || canViewAdminOperations || (demoMode && userRole !== 'super-admin')) {
                 setNoticesModalOpen(false);
-                setShowPublicTools(false);
                 setSmsDashboardTab('notifications');
                 navigate('/sms');
               } else {

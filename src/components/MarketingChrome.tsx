@@ -63,7 +63,7 @@ export const MarketingHeader: React.FC<MarketingHeaderProps> = ({
   };
 
   return (
-    <header className="marketing-topbar sticky top-0 z-40 bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-800 text-[#FAF8F5]">
+    <header className="marketing-topbar no-print print:hidden sticky top-0 z-40 bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-800 text-[#FAF8F5]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         <Link to="/#top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="flex items-center gap-2.5 group shrink-0">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#7F1D1D] to-[#C2410C] border border-[#FED7AA]/30 flex items-center justify-center shadow-sm">
@@ -230,7 +230,7 @@ export const MarketingFooter: React.FC = () => {
   };
 
   return (
-    <footer className="bg-[#0F172A] text-slate-300 border-t border-slate-800">
+    <footer className="no-print print:hidden bg-[#0F172A] text-slate-300 border-t border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           <div className="space-y-3">

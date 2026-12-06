@@ -28,6 +28,11 @@ import {
 import { calculateStudentFeeLedger } from '../utils/feeCalculations';
 import { computeStudentExamResult } from '../utils/examCalculations';
 import { exportA4ElementAsPdf } from '../../../utils/mobilePdfExport';
+import { getHomeworkDirectionProps } from '../../../utils/homeworkAiHelpers';
+import {
+  HomeworkPrintModal,
+  type PrintableHomeworkData,
+} from './HomeworkPrintModal';
 
 export const AttendanceLogSection: React.FC<{
   attendanceStats: StudentAttendanceSummary;
@@ -101,8 +106,11 @@ export const TimetableAndHomeworkSection: React.FC<{
   timetableEntries: TimetableEntry[];
   homeworkItems: HomeworkItem[];
   classLabel: string;
-}> = ({ timetableEntries, homeworkItems, classLabel }) => {
+  schoolName?: string;
+}> = ({ timetableEntries, homeworkItems, classLabel, schoolName }) => {
   const [selectedDay, setSelectedDay] = useState<'All' | TimetableDay>('All');
+  const [printModalHomework, setPrintModalHomework] =
+    useState<PrintableHomeworkData | null>(null);
   const displayedTimetable =
     selectedDay === 'All'
       ? timetableEntries
@@ -200,55 +208,89 @@ export const TimetableAndHomeworkSection: React.FC<{
           </div>
         ) : (
           <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-            {homeworkItems.map((hw) => (
-              <div
-                key={hw.id}
-                className="p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/60 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] space-y-1"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                      {hw.subject}
+            {homeworkItems.map((hw) => {
+              const bodyText = hw.content || hw.description;
+              const contentDir = getHomeworkDirectionProps(bodyText);
+              const titleDir = getHomeworkDirectionProps(hw.title || bodyText);
+              const topicsDir = getHomeworkDirectionProps(hw.topics);
+              return (
+                <div
+                  key={hw.id}
+                  className="p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#2C1215]/60 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                        {hw.subject}
+                      </span>
+                      {hw.duration && (
+                        <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                          {hw.duration}
+                        </span>
+                      )}
+                      {hw.difficulty && (
+                        <span className="px-2 py-0.5 rounded bg-[#FEF2F2] dark:bg-[#3F1014] text-[#7F1D1D] dark:text-[#FCA5A5] text-[10px] font-bold">
+                          {hw.difficulty}
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[#57534E] dark:text-[#D6CCC2]">
+                      <Clock className="w-3 h-3" />
+                      Due: {hw.dueDate}
                     </span>
-                    {hw.duration && (
-                      <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
-                        {hw.duration}
-                      </span>
-                    )}
-                    {hw.difficulty && (
-                      <span className="px-2 py-0.5 rounded bg-[#FEF2F2] dark:bg-[#3F1014] text-[#7F1D1D] dark:text-[#FCA5A5] text-[10px] font-bold">
-                        {hw.difficulty}
-                      </span>
-                    )}
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[#57534E] dark:text-[#D6CCC2]">
-                    <Clock className="w-3 h-3" />
-                    Due: {hw.dueDate}
-                  </span>
+                  {hw.title && (
+                    <div
+                      dir={titleDir.dir}
+                      className={`${titleDir.directionClass} text-xs font-bold text-[#1C1917] dark:text-[#FAF8F5]`}
+                    >
+                      {hw.title}
+                    </div>
+                  )}
+                  {hw.topics && (
+                    <div className="text-[10px] text-[#78716C] dark:text-[#D6CCC2]">
+                      <strong>Topics:</strong>{' '}
+                      <span dir={topicsDir.dir} className={topicsDir.directionClass}>
+                        {hw.topics}
+                      </span>
+                    </div>
+                  )}
+                  <p
+                    dir={contentDir.dir}
+                    className={`${contentDir.directionClass} text-[11px] text-[#57534E] dark:text-[#E7E0D4] leading-snug whitespace-pre-line`}
+                  >
+                    {bodyText}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {hw.teacherName ? (
+                      <div className="text-[10px] text-[#78716C] dark:text-[#D6CCC2]">
+                        Assigned by: {hw.teacherName}
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPrintModalHomework(hw)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#C2410C] text-[10px] font-bold text-[#1C1917] dark:text-[#FAF8F5] transition cursor-pointer"
+                      title="Print or download homework PDF"
+                    >
+                      <Printer className="w-3 h-3" />
+                      <span>PDF / Print</span>
+                    </button>
+                  </div>
                 </div>
-                {hw.title && (
-                  <div className="text-xs font-bold text-[#1C1917] dark:text-[#FAF8F5]">
-                    {hw.title}
-                  </div>
-                )}
-                {hw.topics && (
-                  <div className="text-[10px] text-[#78716C] dark:text-[#D6CCC2]">
-                    <strong>Topics:</strong> {hw.topics}
-                  </div>
-                )}
-                <p className="text-[11px] text-[#57534E] dark:text-[#E7E0D4] leading-snug whitespace-pre-line">
-                  {hw.content || hw.description}
-                </p>
-                {hw.teacherName && (
-                  <div className="text-[10px] text-[#78716C] dark:text-[#D6CCC2]">
-                    Assigned by: {hw.teacherName}
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      <HomeworkPrintModal
+        homework={printModalHomework}
+        schoolName={schoolName}
+        onClose={() => setPrintModalHomework(null)}
+      />
     </div>
   );
 };

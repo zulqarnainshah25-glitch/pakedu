@@ -31,6 +31,7 @@ import {
   ReportCardPrintModal,
   TimetableAndHomeworkSection,
 } from './StudentAcademicSections';
+import { getHomeworkDirectionProps } from '../../../utils/homeworkAiHelpers';
 import { ParentNotificationPreferencesCard } from './ParentNotificationPreferencesCard';
 import { InternalChatPanel } from './InternalChatPanel';
 
@@ -578,6 +579,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = () => {
           timetableEntries={childTimetable}
           homeworkItems={childHomework}
           classLabel={`${childStudent.grade} - ${childStudent.section}`}
+          schoolName={activeSchool?.name}
         />
 
         {/* Shared Class Syllabus & Lesson Plans Overview (Parent Read-Only) */}
@@ -627,11 +629,20 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = () => {
                     </strong>
                     {plan.slos}
                   </div>
-                  {plan.homework && (
-                    <div className="text-[11px] text-[#57534E] dark:text-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#211415] p-2.5 rounded-lg border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.10)]">
-                      <strong>Home Review:</strong> {plan.homework}
-                    </div>
-                  )}
+                  {plan.homework && (() => {
+                    const planHwDir = getHomeworkDirectionProps(plan.homework);
+                    return (
+                      <div className="text-[11px] text-[#57534E] dark:text-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#211415] p-2.5 rounded-lg border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.10)] space-y-0.5">
+                        <strong>Home Review:</strong>
+                        <p
+                          dir={planHwDir.dir}
+                          className={`${planHwDir.directionClass} whitespace-pre-line`}
+                        >
+                          {plan.homework}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

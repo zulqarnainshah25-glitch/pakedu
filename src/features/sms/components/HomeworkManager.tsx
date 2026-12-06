@@ -4,6 +4,7 @@ import {
   BookOpen,
   Calendar,
   Plus,
+  Printer,
   Search,
   Trash2,
   X,
@@ -14,6 +15,11 @@ import {
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import { AiHomeworkGenerator } from './AiHomeworkGenerator';
+import { getHomeworkDirectionProps } from '../../../utils/homeworkAiHelpers';
+import {
+  HomeworkPrintModal,
+  type PrintableHomeworkData,
+} from './HomeworkPrintModal';
 
 export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const {
@@ -36,6 +42,8 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showAiGenerator, setShowAiGenerator] = useState(true);
+  const [printModalHomework, setPrintModalHomework] =
+    useState<PrintableHomeworkData | null>(null);
 
   const defaultDueDate = () => {
     const dt = new Date();
@@ -250,6 +258,10 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
               isAdmin ||
               hw.teacherId === currentUserProfile?.uid ||
               hw.teacherId === activeTeacher?.id;
+            const bodyText = hw.content || hw.description;
+            const contentDir = getHomeworkDirectionProps(bodyText);
+            const titleDir = getHomeworkDirectionProps(hw.title || bodyText);
+            const topicsDir = getHomeworkDirectionProps(hw.topics);
 
             return (
               <div
@@ -290,19 +302,28 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
                   </div>
 
                   {hw.title && (
-                    <h3 className="text-sm font-bold text-[#1C1917] dark:text-[#FAF8F5]">
+                    <h3
+                      dir={titleDir.dir}
+                      className={`${titleDir.directionClass} text-sm font-bold text-[#1C1917] dark:text-[#FAF8F5]`}
+                    >
                       {hw.title}
                     </h3>
                   )}
 
                   {hw.topics && (
                     <p className="text-[11px] text-[#78716C] dark:text-[#D6CCC2]">
-                      <strong>Topics:</strong> {hw.topics}
+                      <strong>Topics:</strong>{' '}
+                      <span dir={topicsDir.dir} className={topicsDir.directionClass}>
+                        {hw.topics}
+                      </span>
                     </p>
                   )}
 
-                  <p className="text-xs text-[#57534E] dark:text-[#E7E0D4] leading-relaxed whitespace-pre-line max-h-60 overflow-y-auto">
-                    {hw.content || hw.description}
+                  <p
+                    dir={contentDir.dir}
+                    className={`${contentDir.directionClass} text-xs text-[#57534E] dark:text-[#E7E0D4] leading-relaxed whitespace-pre-line max-h-60 overflow-y-auto`}
+                  >
+                    {bodyText}
                   </p>
                 </div>
 
@@ -318,16 +339,27 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
                     </span>
                   </div>
 
-                  {isAuthor && canPostHomework && (
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => deleteHomework(hw.id)}
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
-                      title="Delete homework"
+                      onClick={() => setPrintModalHomework(hw)}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#C2410C] text-[11px] font-bold text-[#1C1917] dark:text-[#FAF8F5] transition cursor-pointer"
+                      title="Print or download homework PDF"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>PDF / Print</span>
                     </button>
-                  )}
+                    {isAuthor && canPostHomework && (
+                      <button
+                        type="button"
+                        onClick={() => deleteHomework(hw.id)}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                        title="Delete homework"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -423,8 +455,11 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
                     type="text"
                     value={formTitle}
                     onChange={(e) => setFormTitle(e.target.value)}
+                    dir={getHomeworkDirectionProps(formTitle).dir}
                     placeholder="e.g., Unit 3 Practice Questions"
-                    className="w-full min-h-[44px] px-3 py-2 bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl text-xs text-[#1C1917] dark:text-[#FAF8F5]"
+                    className={`w-full min-h-[44px] px-3 py-2 bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl text-xs text-[#1C1917] dark:text-[#FAF8F5] ${
+                      formTitle.trim() ? getHomeworkDirectionProps(formTitle).directionClass : ''
+                    }`}
                   />
                 </div>
               </div>
@@ -437,8 +472,13 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
                   rows={4}
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
+                  dir={getHomeworkDirectionProps(formDescription).dir}
                   placeholder="Write clear instructions, page numbers, or questions for students..."
-                  className="w-full px-3 py-2.5 bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl text-xs text-[#1C1917] dark:text-[#FAF8F5]"
+                  className={`w-full px-3 py-2.5 bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl text-xs text-[#1C1917] dark:text-[#FAF8F5] ${
+                    formDescription.trim()
+                      ? getHomeworkDirectionProps(formDescription).directionClass
+                      : ''
+                  }`}
                   required
                 />
               </div>
@@ -463,6 +503,11 @@ export const HomeworkManager: React.FC<{ onBack: () => void }> = ({ onBack }) =>
           </div>
         </div>
       )}
+      <HomeworkPrintModal
+        homework={printModalHomework}
+        schoolName={activeSchool?.name}
+        onClose={() => setPrintModalHomework(null)}
+      />
     </div>
   );
 };

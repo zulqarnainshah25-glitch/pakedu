@@ -6279,7 +6279,8 @@ async function runAllUnitTests() {
     assert.equal(appSrc.includes('openPublicToolsInBrowser()'), true);
     assert.equal(appSrc.includes('to={isSignedIn ? defaultHomePath : \'/login\'}'), true);
     assert.equal(appSrc.includes('path="/tools/lesson-planner"'), true);
-    assert.equal(appSrc.includes('!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && (!isAffiliatedUser || showPublicTools)'), true);
+    assert.equal(appSrc.includes('!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith(\'/sms\')'), true);
+    assert.equal(appSrc.includes('showPublicTools'), false);
 
     console.log('✅ PASS: Mobile APK & Windows EXE Standalone SMS Separation Tests');
   }
@@ -6646,6 +6647,182 @@ async function runAllUnitTests() {
     assert.equal(rulesSrc.includes('request.resource.data.classId in userDoc().assignedClassIds'), true);
 
     console.log('✅ PASS: AI Homework Generator (SMS Command Center, Duration Prompts, API, RBAC & Read-Only Views) Tests');
+  }
+
+  // 53. Homework RTL/LTR Language Detection (Sindhi/Urdu vs English) & PDF/Print Tests
+  {
+    const {
+      RTL_SCRIPT_REGEX,
+      isRtlText,
+      detectHomeworkTextDirection,
+      getHomeworkDirectionProps,
+    } = await import('./homeworkAiHelpers');
+
+    // Urdu & Sindhi samples must be detected as RTL
+    const urduSample = '۱۔ درج ذیل سوالات کے جوابات اپنی کاپی میں خوشخط لکھیں۔';
+    const sindhiSample = 'سنڌي سبق پڙهو ۽ هيٺ ڏنل سوالن جا جواب لکو۔';
+    const englishSample = '1. Solve all fractions and decimal exercises from Chapter 4 neatly.';
+
+    assert.equal(RTL_SCRIPT_REGEX.test(urduSample), true);
+    assert.equal(RTL_SCRIPT_REGEX.test(sindhiSample), true);
+    assert.equal(RTL_SCRIPT_REGEX.test(englishSample), false);
+
+    assert.equal(isRtlText(urduSample), true);
+    assert.equal(isRtlText(sindhiSample), true);
+    assert.equal(isRtlText(englishSample), false);
+    assert.equal(isRtlText(''), false);
+    assert.equal(isRtlText(null), false);
+
+    assert.equal(detectHomeworkTextDirection(urduSample), 'rtl');
+    assert.equal(detectHomeworkTextDirection(sindhiSample), 'rtl');
+    assert.equal(detectHomeworkTextDirection(englishSample), 'ltr');
+
+    assert.deepEqual(getHomeworkDirectionProps(sindhiSample), {
+      dir: 'rtl',
+      directionClass: 'rtl-text',
+      isRtl: true,
+    });
+    assert.deepEqual(getHomeworkDirectionProps(englishSample), {
+      dir: 'ltr',
+      directionClass: 'ltr-text',
+      isRtl: false,
+    });
+
+    const root = process.cwd();
+    const indexCss = fs.readFileSync(path.resolve(root, 'src/index.css'), 'utf-8');
+    const aiHwSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/AiHomeworkGenerator.tsx'),
+      'utf-8'
+    );
+    const hwManagerSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/HomeworkManager.tsx'),
+      'utf-8'
+    );
+    const studentSecSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/StudentAcademicSections.tsx'),
+      'utf-8'
+    );
+    const parentDashSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/ParentDashboard.tsx'),
+      'utf-8'
+    );
+    const hwPrintModalSrc = fs.readFileSync(
+      path.resolve(root, 'src/features/sms/components/HomeworkPrintModal.tsx'),
+      'utf-8'
+    );
+
+    assert.equal(indexCss.includes('.rtl-text'), true);
+    assert.equal(indexCss.includes('direction: rtl !important;'), true);
+    assert.equal(indexCss.includes('text-align: right !important;'), true);
+    assert.equal(indexCss.includes('.ltr-text'), true);
+    assert.equal(indexCss.includes('direction: ltr !important;'), true);
+    assert.equal(indexCss.includes('text-align: left !important;'), true);
+    assert.equal(indexCss.includes('.homework-printable-content'), true);
+    assert.equal(indexCss.includes('.homework-print-modal-overlay'), true);
+
+    assert.equal(aiHwSrc.includes('getHomeworkDirectionProps'), true);
+    assert.equal(aiHwSrc.includes('HomeworkPrintModal'), true);
+    assert.equal(hwManagerSrc.includes('getHomeworkDirectionProps'), true);
+    assert.equal(hwManagerSrc.includes('HomeworkPrintModal'), true);
+    assert.equal(studentSecSrc.includes('getHomeworkDirectionProps'), true);
+    assert.equal(studentSecSrc.includes('HomeworkPrintModal'), true);
+    assert.equal(parentDashSrc.includes('getHomeworkDirectionProps'), true);
+    assert.equal(hwPrintModalSrc.includes('printable-a4-sheet'), true);
+    assert.equal(hwPrintModalSrc.includes('exportA4ElementAsPdf'), true);
+    assert.equal(hwPrintModalSrc.includes('triggerPrintDocument'), true);
+
+    console.log('✅ PASS: Homework RTL/LTR Language Detection (Sindhi/Urdu vs English) & PDF/Print Tests');
+  }
+
+  // 54. School Admin Sidebar Separation, Landing Page AI & Teacher Tools Tiles & Public Tool Routes
+  {
+    const {
+      PUBLIC_TEACHER_TOOLS,
+      isPublicToolPath,
+    } = await import('../data/publicTools');
+    const { evaluateRouteAccess } = await import('../components/ProtectedRoute');
+
+    assert.equal(PUBLIC_TEACHER_TOOLS.length, 6);
+    assert.deepEqual(
+      PUBLIC_TEACHER_TOOLS.map((t) => t.route),
+      [
+        '/teacher/lesson-planner',
+        '/tools/salary-calculator',
+        '/tools/leave-generator',
+        '/tools/atlier-cv',
+        '/tools/service-book',
+        '/teacher/question-paper',
+      ]
+    );
+    assert.deepEqual(
+      PUBLIC_TEACHER_TOOLS.map((t) => t.title),
+      [
+        'AI Lesson Planner',
+        'Sindh Salary Calculator',
+        'SELD FRAMES Leave Generator',
+        'AtlierCV Studio',
+        'Service Book & Pension Calculator',
+        'AI Question Paper Maker',
+      ]
+    );
+
+    assert.equal(isPublicToolPath('/teacher/lesson-planner'), true);
+    assert.equal(isPublicToolPath('/tools/lesson-planner'), true);
+    assert.equal(isPublicToolPath('/tools/salary-calculator'), true);
+    assert.equal(isPublicToolPath('/tools/leave-generator'), true);
+    assert.equal(isPublicToolPath('/tools/atlier-cv'), true);
+    assert.equal(isPublicToolPath('/tools/service-book'), true);
+    assert.equal(isPublicToolPath('/teacher/question-paper'), true);
+    assert.equal(isPublicToolPath('/sms'), false);
+    assert.equal(isPublicToolPath('/super-admin'), false);
+
+    // School Admin & Principal smart route to /sms, General User blocked from SMS
+    const principalSmart = determineSmartRoute(
+      { email: 'principal.gov@seld.pk', uid: 'pr_1' },
+      {
+        uid: 'pr_1',
+        email: 'principal.gov@seld.pk',
+        fullName: 'Principal Sahab',
+        role: 'principal',
+        status: 'active',
+        schoolId: 'sch_9',
+        assignedClassIds: [],
+      },
+      []
+    );
+    assert.equal(principalSmart.targetPath, '/sms');
+    assert.equal(principalSmart.role, 'admin');
+
+    const generalToSmsDecision = evaluateRouteAccess(
+      {
+        isAuthenticated: true,
+        effectiveRole: 'general',
+        isAffiliated: false,
+      },
+      {
+        allowedRoles: ['admin', 'principal', 'teacher'],
+        requireAffiliated: true,
+      }
+    );
+    assert.equal(generalToSmsDecision.allowed, false);
+
+    const root = process.cwd();
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+    const landingSrc = fs.readFileSync(path.resolve(root, 'src/components/LandingPage.tsx'), 'utf-8');
+    const shellSrc = fs.readFileSync(path.resolve(root, 'src/components/PublicToolPageShell.tsx'), 'utf-8');
+
+    assert.equal(appSrc.includes('showPublicTools'), false);
+    assert.equal(appSrc.includes("window.open('/#ai-tools', '_blank', 'noopener,noreferrer')"), true);
+    assert.equal(appSrc.includes('isPublicToolPath(location.pathname)'), true);
+    assert.equal(appSrc.includes('PublicToolPageShell'), true);
+    assert.equal(appSrc.includes('if (isAffiliatedUser || canViewAdminOperations) return \'/sms\';'), true);
+
+    assert.equal(landingSrc.includes('id="ai-tools"'), true);
+    assert.equal(landingSrc.includes('PUBLIC_TEACHER_TOOLS.map'), true);
+    assert.equal(shellSrc.includes('to="/#ai-tools"'), true);
+    assert.equal(shellSrc.includes('Return to School SMS'), true);
+
+    console.log('✅ PASS: School Admin Sidebar Separation, Landing Page AI & Teacher Tools Tiles & Public Tool Routes Tests');
   }
 
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');

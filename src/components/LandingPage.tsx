@@ -46,6 +46,8 @@ import {
   fetchAppUpdateFeed,
   type AppUpdateFeedResponse,
 } from '../utils/appUpdates';
+import { PUBLIC_TEACHER_TOOLS } from '../data/publicTools';
+import { renderPublicToolIcon } from './PublicToolPageShell';
 
 interface LandingPageProps {
   isAuthenticated?: boolean;
@@ -233,6 +235,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => scrollToMarketingAnchor('ai-tools')}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-bold bg-white/10 hover:bg-white/20 text-[#FED7AA] border border-[#FED7AA]/30 backdrop-blur-sm transition cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Explore AI &amp; Teacher Tools</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={onTryDemo}
                     className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-bold bg-white/10 hover:bg-white/20 text-white border border-white/25 backdrop-blur-sm transition cursor-pointer"
                   >
@@ -329,6 +340,75 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ================================================================= */}
+        {/* SECTION: AI & TEACHER TOOLS (PUBLIC CLICKABLE LAUNCHPAD TILES)    */}
+        {/* ================================================================= */}
+        <section
+          id="ai-tools"
+          className="py-16 sm:py-20 bg-white border-b border-[#E7E0D4]"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+            <div className="max-w-3xl mx-auto text-center space-y-3">
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#7F1D1D] text-xs font-bold uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>AI &amp; Teacher Tools</span>
+              </span>
+              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#0F172A]">
+                Free Public Tools for Every Pakistani Educator
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                Launch curriculum-grounded AI planners, question paper generators, ATlierCV
+                studio, SELD leave proformas, salary &amp; pension calculators directly from your
+                browser—no School SMS login required.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {PUBLIC_TEACHER_TOOLS.map((tool) => (
+                <Link
+                  key={tool.id}
+                  to={tool.route}
+                  className="group rounded-3xl bg-[#FAF8F5] hover:bg-white border border-[#E7E0D4] hover:border-[#C2410C]/60 p-6 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between gap-5"
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${tool.accentGradient} text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform shrink-0`}
+                      >
+                        {renderPublicToolIcon(tool.icon, 'w-6 h-6')}
+                      </div>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider ${tool.badgeBgClass}`}
+                      >
+                        {tool.badge}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        {tool.tagline}
+                      </div>
+                      <h3 className="text-lg font-extrabold text-[#0F172A] group-hover:text-[#7F1D1D] transition-colors">
+                        {tool.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        {tool.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`pt-3.5 border-t border-[#E7E0D4] flex items-center justify-between text-xs font-extrabold ${tool.badgeTextClass}`}
+                  >
+                    <span>{tool.ctaLabel}</span>
+                    <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </Link>
+              ))}
             </div>
           </div>
         </section>
@@ -436,101 +516,129 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   question papers, and professional academic resume building.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onGetStarted}
+              <Link
+                to="/teacher/lesson-planner"
                 className="self-start lg:self-auto inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold shadow-sm transition cursor-pointer"
               >
-                <span>Try Teacher&apos;s AI Studio</span>
+                <span>Open Teacher&apos;s AI Studio</span>
                 <ArrowRight className="w-4 h-4" />
-              </button>
+              </Link>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#7F1D1D] to-[#C2410C] flex items-center justify-center text-white">
-                  <BookOpen className="w-6 h-6" />
-                </div>
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#FED7AA]">
-                    Sindh STBB &amp; Punjab PTB
+              <Link
+                to="/teacher/lesson-planner"
+                className="group bg-slate-900 hover:bg-slate-900/90 border border-slate-800 hover:border-[#C2410C]/60 rounded-3xl p-6 space-y-4 transition flex flex-col justify-between"
+              >
+                <div className="space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#7F1D1D] to-[#C2410C] flex items-center justify-center text-white">
+                    <BookOpen className="w-6 h-6" />
                   </div>
-                  <h3 className="text-xl font-extrabold text-white">AI Lesson Planner</h3>
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Generate SLO-aligned daily and weekly lesson plans with chapter lookup,
-                    warm-up activities, board work, homework, and teacher reflections—ready
-                    for A4 print or parent sharing.
-                  </p>
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#FED7AA]">
+                      Sindh STBB &amp; Punjab PTB
+                    </div>
+                    <h3 className="text-xl font-extrabold text-white group-hover:text-[#FED7AA] transition">
+                      AI Lesson Planner
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Generate SLO-aligned daily and weekly lesson plans with chapter lookup,
+                      warm-up activities, board work, homework, and teacher reflections—ready
+                      for A4 print or parent sharing.
+                    </p>
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-800">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Sindh &amp; Punjab Textbook Chapter Grounding</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Bloom&apos;s Taxonomy &amp; Formative Assessments</span>
+                    </li>
+                  </ul>
                 </div>
-                <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-800">
-                  <li className="flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Sindh &amp; Punjab Textbook Chapter Grounding</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Bloom&apos;s Taxonomy &amp; Formative Assessments</span>
-                  </li>
-                </ul>
-              </div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FED7AA] pt-1">
+                  <span>Open Tool</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#B45309] to-[#C2410C] flex items-center justify-center text-white">
-                  <FileText className="w-6 h-6" />
-                </div>
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#FED7AA]">
-                    Class 1 to Class 12
+              <Link
+                to="/teacher/question-paper"
+                className="group bg-slate-900 hover:bg-slate-900/90 border border-slate-800 hover:border-[#C2410C]/60 rounded-3xl p-6 space-y-4 transition flex flex-col justify-between"
+              >
+                <div className="space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#B45309] to-[#C2410C] flex items-center justify-center text-white">
+                    <FileText className="w-6 h-6" />
                   </div>
-                  <h3 className="text-xl font-extrabold text-white">
-                    AI Question Paper Maker
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Create balanced board-pattern exam papers with MCQs, short questions,
-                    and descriptive sections in minutes, complete with marks distribution
-                    and attachable directly to scheduled school exams.
-                  </p>
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#FED7AA]">
+                      Class 1 to Class 12
+                    </div>
+                    <h3 className="text-xl font-extrabold text-white group-hover:text-[#FED7AA] transition">
+                      AI Question Paper Maker
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Create balanced board-pattern exam papers with MCQs, short questions,
+                      and descriptive sections in minutes, complete with marks distribution
+                      and attachable directly to scheduled school exams.
+                    </p>
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-800">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Custom Difficulty &amp; Chapter Weightage</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Instant Print-Ready Exam Paper Layout</span>
+                    </li>
+                  </ul>
                 </div>
-                <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-800">
-                  <li className="flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Custom Difficulty &amp; Chapter Weightage</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Instant Print-Ready Exam Paper Layout</span>
-                  </li>
-                </ul>
-              </div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FED7AA] pt-1">
+                  <span>Open Tool</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0F766E] to-[#065F46] flex items-center justify-center text-white">
-                  <Briefcase className="w-6 h-6" />
-                </div>
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                    Career &amp; Faculty Portfolios
+              <Link
+                to="/tools/atlier-cv"
+                className="group bg-slate-900 hover:bg-slate-900/90 border border-slate-800 hover:border-emerald-400/60 rounded-3xl p-6 space-y-4 transition flex flex-col justify-between"
+              >
+                <div className="space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0F766E] to-[#065F46] flex items-center justify-center text-white">
+                    <Briefcase className="w-6 h-6" />
                   </div>
-                  <h3 className="text-xl font-extrabold text-white">
-                    AtlierCV Studio (ATS-Ready)
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Launch seamlessly via Unified Firebase SSO into AtlierCV Studio to craft
-                    clean, ATS-friendly teaching resumes and administrative CVs tailored for
-                    Pakistani educational institutions.
-                  </p>
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                      Career &amp; Faculty Portfolios
+                    </div>
+                    <h3 className="text-xl font-extrabold text-white group-hover:text-emerald-300 transition">
+                      AtlierCV Studio (ATS-Ready)
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Launch seamlessly via Unified Firebase SSO into AtlierCV Studio to craft
+                      clean, ATS-friendly teaching resumes and administrative CVs tailored for
+                      Pakistani educational institutions.
+                    </p>
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-800">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>ATS-Optimized Academic Templates</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Single Sign-On With PakEdu Account</span>
+                    </li>
+                  </ul>
                 </div>
-                <ul className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-800">
-                  <li className="flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>ATS-Optimized Academic Templates</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Single Sign-On With PakEdu Account</span>
-                  </li>
-                </ul>
-              </div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 pt-1">
+                  <span>Open Tool</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
             </div>
           </div>
         </section>
@@ -554,47 +662,74 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="rounded-3xl bg-[#FAF8F5] border border-[#E7E0D4] p-6 space-y-4">
-                <div className="w-11 h-11 rounded-2xl bg-[#7F1D1D] text-white flex items-center justify-center">
-                  <Calculator className="w-5 h-5" />
+              <Link
+                to="/tools/salary-calculator"
+                className="group rounded-3xl bg-[#FAF8F5] hover:bg-white border border-[#E7E0D4] hover:border-[#7F1D1D]/50 p-6 flex flex-col justify-between gap-4 transition hover:shadow-md"
+              >
+                <div className="space-y-4">
+                  <div className="w-11 h-11 rounded-2xl bg-[#7F1D1D] text-white flex items-center justify-center">
+                    <Calculator className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-lg font-extrabold text-[#0F172A] group-hover:text-[#7F1D1D] transition">
+                    Sindh Salary Calculator (BPS-01 to BPS-22)
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    Calculate 2026 revised Basic Pay Scales (BPS-01 to BPS-22), House Rent,
+                    Conveyance, Medical, Ad-Hoc Relief Allowances (ARA), GP Fund, Income Tax,
+                    and net monthly take-home pay instantly.
+                  </p>
                 </div>
-                <h3 className="text-lg font-extrabold text-[#0F172A]">
-                  Sindh Salary Calculator (BPS-01 to BPS-22)
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Calculate 2026 revised Basic Pay Scales (BPS-01 to BPS-22), House Rent,
-                  Conveyance, Medical, Ad-Hoc Relief Allowances (ARA), GP Fund, Income Tax,
-                  and net monthly take-home pay instantly.
-                </p>
-              </div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#7F1D1D]">
+                  <span>Open Salary Calculator</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
 
-              <div className="rounded-3xl bg-[#FAF8F5] border border-[#E7E0D4] p-6 space-y-4">
-                <div className="w-11 h-11 rounded-2xl bg-[#C2410C] text-white flex items-center justify-center">
-                  <Award className="w-5 h-5" />
+              <Link
+                to="/tools/service-book"
+                className="group rounded-3xl bg-[#FAF8F5] hover:bg-white border border-[#E7E0D4] hover:border-[#C2410C]/50 p-6 flex flex-col justify-between gap-4 transition hover:shadow-md"
+              >
+                <div className="space-y-4">
+                  <div className="w-11 h-11 rounded-2xl bg-[#C2410C] text-white flex items-center justify-center">
+                    <Award className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-lg font-extrabold text-[#0F172A] group-hover:text-[#C2410C] transition">
+                    Service Book &amp; Pension Calculator
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    Compute qualifying years of service, gross pension, 35% commutation,
+                    net monthly pension, and service book milestone projections for retiring
+                    teachers and school officers.
+                  </p>
                 </div>
-                <h3 className="text-lg font-extrabold text-[#0F172A]">
-                  Service Book &amp; Pension Calculator
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Compute qualifying years of service, gross pension, 35% commutation,
-                  net monthly pension, and service book milestone projections for retiring
-                  teachers and school officers.
-                </p>
-              </div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#C2410C]">
+                  <span>Open Service Book</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
 
-              <div className="rounded-3xl bg-[#FAF8F5] border border-[#E7E0D4] p-6 space-y-4">
-                <div className="w-11 h-11 rounded-2xl bg-[#0F172A] text-white flex items-center justify-center">
-                  <FileCheck2 className="w-5 h-5" />
+              <Link
+                to="/tools/leave-generator"
+                className="group rounded-3xl bg-[#FAF8F5] hover:bg-white border border-[#E7E0D4] hover:border-[#0F172A]/50 p-6 flex flex-col justify-between gap-4 transition hover:shadow-md"
+              >
+                <div className="space-y-4">
+                  <div className="w-11 h-11 rounded-2xl bg-[#0F172A] text-white flex items-center justify-center">
+                    <FileCheck2 className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-lg font-extrabold text-[#0F172A]">
+                    SELD FRAMES Leave Proforma (38 Leave Types)
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    Generate formatted SELD &amp; FRAMES compliant applications across 38 leave
+                    categories including Earned Leave, Casual, Medical, Maternity, Paternity,
+                    and Ex-Pakistan leave—ready to print in one click.
+                  </p>
                 </div>
-                <h3 className="text-lg font-extrabold text-[#0F172A]">
-                  SELD FRAMES Leave Proforma (38 Leave Types)
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Generate formatted SELD &amp; FRAMES compliant applications across 38 leave
-                  categories including Earned Leave, Casual, Medical, Maternity, Paternity,
-                  and Ex-Pakistan leave—ready to print in one click.
-                </p>
-              </div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0F172A]">
+                  <span>Open Leave Generator</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
             </div>
           </div>
         </section>

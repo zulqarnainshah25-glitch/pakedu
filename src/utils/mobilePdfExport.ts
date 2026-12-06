@@ -40,6 +40,15 @@ export async function exportA4ElementAsPdf(
   // Strip .no-print interactive controls inside cloned sheet if any
   clone.querySelectorAll('.no-print').forEach((el) => el.remove());
 
+  // Expand scrollable homework blocks and normalize paper ink for clean PDF pagination
+  clone.querySelectorAll('.homework-printable-content').forEach((el) => {
+    const htmlEl = el as HTMLElement;
+    htmlEl.style.maxHeight = 'none';
+    htmlEl.style.overflow = 'visible';
+    htmlEl.style.background = '#ffffff';
+    htmlEl.style.color = '#1c1917';
+  });
+
   wrapper.appendChild(clone);
   document.body.appendChild(wrapper);
 
