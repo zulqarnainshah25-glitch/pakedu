@@ -197,6 +197,83 @@ function registerIpcHandlers() {
       }
     });
   });
+
+  ipcMain.handle('get-app-version', () => app.getVersion());
+
+  ipcMain.handle('open-external-url', async (_event, rawUrl) => {
+    if (!isSafeExternalUrl(rawUrl)) {
+      return false;
+    }
+    try {
+      await shell.openExternal(rawUrl);
+      return true;
+    } catch (err) {
+      console.error('Failed to open external URL via IPC:', err);
+      return false;
+    }
+  });
+
+  ipcMain.handle('prompt-app-update', async (event, payload = {}) => {
+    const downloadUrl = typeof payload?.downloadUrl === 'string' ? payload.downloadUrl.trim() : '';
+    if (!isSafeExternalUrl(downloadUrl)) {
+      return { action: 'error', opened: false, error: 'Invalid update download URL.' };
+    }
+
+    const currentVersion =
+      typeof payload?.currentVersion === 'string' ? payload.currentVersion : app.getVersion();
+    const latestVersion =
+      typeof payload?.latestVersion === 'string' ? payload.latestVersion : '';
+    const releaseNotes =
+      typeof payload?.releaseNotes === 'string' ? payload.releaseNotes.trim() : '';
+
+    if (payload?.showNativeDialog === false) {
+      try {
+        await shell.openExternal(downloadUrl);
+        return { action: 'update', opened: true };
+      } catch (err) {
+        return {
+          action: 'error',
+          opened: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }
+
+    try {
+      const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+      const detailParts = [
+        `Installed version: v${currentVersion}`,
+        latestVersion ? `Latest version: v${latestVersion}` : '',
+        releaseNotes || 'Download and install the latest PakEdu Portal Windows installer.',
+      ].filter(Boolean);
+
+      const dialogOptions = {
+        type: 'info',
+        buttons: ['Update Now', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+        title: 'PakEdu Portal Update Available',
+        message: 'New update available! Please update to continue.',
+        detail: detailParts.join('\n'),
+      };
+
+      const result = ownerWindow
+        ? await dialog.showMessageBox(ownerWindow, dialogOptions)
+        : await dialog.showMessageBox(dialogOptions);
+
+      if (result.response === 0) {
+        await shell.openExternal(downloadUrl);
+        return { action: 'update', opened: true };
+      }
+      return { action: 'later', opened: false };
+    } catch (err) {
+      return {
+        action: 'error',
+        opened: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
 }
 
 async function createWindow() {

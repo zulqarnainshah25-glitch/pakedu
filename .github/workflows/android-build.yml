@@ -79,18 +79,58 @@ jobs:
         if: success()
         run: chmod +x android/gradlew
 
-      # Step 11: Build Debug APK using Gradle
-      - name: Build Debug APK
+      # Step 11: Decode Consistent Android Release Keystore from GitHub Secrets
+      - name: Decode Android Release Keystore
+        if: success()
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p android/apk-out
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/pakedu-release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=${{ runner.temp }}/pakedu-release.keystore" >> "$GITHUB_ENV"
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
+            echo "Consistent Android release keystore decoded."
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set; falling back to debug APK signing."
+          fi
+
+      # Step 12: Build Signed Release APK (or Debug Fallback when keystore secrets are absent)
+      - name: Build Signed APK
         if: success()
         working-directory: android
-        run: ./gradlew assembleDebug --stacktrace
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
+            ./gradlew assembleRelease --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk apk-out/PakEdu-Portal-release.apk
+            BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+            if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+              "$BUILD_TOOLS_DIR/apksigner" verify --print-certs apk-out/PakEdu-Portal-release.apk
+            fi
+          else
+            ./gradlew assembleDebug --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk apk-out/PakEdu-Portal-debug.apk
+          fi
 
-      # Step 12: Upload Debug APK as a Downloadable Artifact
-      - name: Upload Debug APK Artifact
+      # Step 13: Clean Up Temporary Keystore File
+      - name: Remove Temporary Keystore
+        if: always()
+        shell: bash
+        run: rm -f "${{ runner.temp }}/pakedu-release.keystore"
+
+      # Step 14: Upload Signed APK as a Downloadable Artifact
+      - name: Upload Signed APK Artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: PakEdu-Portal-Debug-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: PakEdu-Portal-APK
+          path: android/apk-out/*.apk
           if-no-files-found: error
           retention-days: 14

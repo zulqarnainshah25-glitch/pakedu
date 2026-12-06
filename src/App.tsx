@@ -62,6 +62,7 @@ import {
   MessageSquare,
   LifeBuoy,
   ExternalLink,
+  Download,
 } from 'lucide-react';
 import {
   ProtectedRoute,
@@ -86,6 +87,11 @@ import {
   isStandaloneSmsApp,
   openPublicToolsInBrowser,
 } from './utils/platform';
+import {
+  checkForStandaloneAppUpdate,
+  openAppUpdateDownloadUrl,
+  type AppUpdateCheckResult,
+} from './utils/appUpdates';
 import {
   UNIFIED_FIREBASE_PROJECT_ID,
   DemoUserSession,
@@ -719,6 +725,136 @@ function AppContent() {
   const [smsOnboardingTab, setSmsOnboardingTab] = useState<'register' | 'join'>('register');
   const [superAdminTab, setSuperAdminTab] = useState<SuperAdminTab>('analytics');
   const isStandaloneApp = useMemo(() => isStandaloneSmsApp(), []);
+  const [pendingAppUpdate, setPendingAppUpdate] = useState<AppUpdateCheckResult | null>(null);
+  const [updatePromptDismissed, setUpdatePromptDismissed] = useState(false);
+  const promptedNativeUpdateVersionRef = useRef<string | null>(null);
+
+  // In-app update check on launch (APK & Windows EXE only; skips cleanly when offline)
+  useEffect(() => {
+    if (!isStandaloneApp) return;
+    let cancelled = false;
+
+    const runUpdateCheck = async () => {
+      const result = await checkForStandaloneAppUpdate();
+      if (cancelled || !result.hasUpdate || !result.downloadUrl) {
+        return;
+      }
+      setPendingAppUpdate(result);
+      setUpdatePromptDismissed(false);
+
+      if (
+        result.platform === 'exe' &&
+        typeof window !== 'undefined' &&
+        typeof window.electronAPI?.promptAppUpdate === 'function' &&
+        promptedNativeUpdateVersionRef.current !== (result.latestVersion || 'update')
+      ) {
+        promptedNativeUpdateVersionRef.current = result.latestVersion || 'update';
+        void window.electronAPI.promptAppUpdate({
+          currentVersion: result.currentVersion || '1.0.6',
+          latestVersion: result.latestVersion || '',
+          downloadUrl: result.downloadUrl,
+          releaseNotes: result.releaseNotes,
+          showNativeDialog: true,
+        });
+      }
+    };
+
+    void runUpdateCheck();
+
+    const handleOnline = () => {
+      void runUpdateCheck();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline);
+    }
+    return () => {
+      cancelled = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline);
+      }
+    };
+  }, [isStandaloneApp]);
+
+  const handleInstallAvailableUpdate = () => {
+    const downloadUrl = pendingAppUpdate?.downloadUrl;
+    if (!downloadUrl) return;
+    if (
+      pendingAppUpdate?.platform === 'exe' &&
+      typeof window !== 'undefined' &&
+      typeof window.electronAPI?.promptAppUpdate === 'function'
+    ) {
+      void window.electronAPI.promptAppUpdate({
+        currentVersion: pendingAppUpdate.currentVersion || '1.0.6',
+        latestVersion: pendingAppUpdate.latestVersion || '',
+        downloadUrl,
+        releaseNotes: pendingAppUpdate.releaseNotes,
+        showNativeDialog: false,
+      });
+      return;
+    }
+    openAppUpdateDownloadUrl(downloadUrl);
+  };
+
+  const renderAppUpdateModal = () => {
+    if (!pendingAppUpdate?.hasUpdate || !pendingAppUpdate.downloadUrl || updatePromptDismissed) {
+      return null;
+    }
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pakedu-update-title"
+        className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs"
+      >
+        <div className="w-full max-w-md rounded-2xl bg-[#FFFDF9] border border-[#E7E0D4] shadow-2xl p-6 space-y-4 text-[#1C1917]">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#7F1D1D] flex items-center justify-center shrink-0">
+              <Download className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <h2 id="pakedu-update-title" className="text-base font-extrabold text-[#0F172A]">
+                New update available! Please update to continue.
+              </h2>
+              <p className="text-xs text-[#57534E]">
+                Version{' '}
+                <span className="font-mono font-bold text-[#7F1D1D]">
+                  v{pendingAppUpdate.latestVersion}
+                </span>{' '}
+                is ready (installed:{' '}
+                <span className="font-mono">v{pendingAppUpdate.currentVersion}</span>).
+              </p>
+            </div>
+          </div>
+          {pendingAppUpdate.releaseNotes && (
+            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-xs text-[#44403C]">
+              {pendingAppUpdate.releaseNotes}
+            </div>
+          )}
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={handleInstallAvailableUpdate}
+              className="flex-1 py-2.5 px-4 rounded-xl bg-[#7F1D1D] hover:bg-[#651414] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition shadow-xs"
+            >
+              <Download className="w-4 h-4" />
+              <span>
+                {pendingAppUpdate.platform === 'apk'
+                  ? 'Download APK Update'
+                  : 'Download Windows Update'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUpdatePromptDismissed(true)}
+              className="py-2.5 px-4 rounded-xl bg-[#F3EFEA] hover:bg-[#E7E0D4] text-[#44403C] text-xs font-bold cursor-pointer transition"
+            >
+              Later
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const isParentUser = !demoMode && currentUserProfile?.role === 'parent';
   const isStudentUser = !demoMode && currentUserProfile?.role === 'student';
@@ -1406,6 +1542,8 @@ function AppContent() {
 
   if (portalAccess.isInitializing && !isPublicMarketingPath) {
     return (
+      <>
+        {renderAppUpdateModal()}
       <div
         className="app-safe-screen min-h-[100dvh] w-[100vw] max-w-full flex flex-col items-center justify-center px-[6vw] py-[5dvh] text-[#FAF8F5] relative overflow-hidden select-none"
         style={{
@@ -1456,6 +1594,7 @@ function AppContent() {
           </p>
         </div>
       </div>
+      </>
     );
   }
 
@@ -1467,6 +1606,7 @@ function AppContent() {
         : routeError);
     return (
       <>
+        {renderAppUpdateModal()}
         <AuthModal
           isOpen={authModalOpen}
           logoutNotice={loginRedirectHint}
@@ -1507,6 +1647,8 @@ function AppContent() {
       />
       {/* Top 3px Progress / Accent Bar */}
       <div className="allforu-progress-bar no-print" />
+
+      {renderAppUpdateModal()}
 
       {/* Optional Auth Modal */}
       <AuthModal

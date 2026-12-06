@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ClipboardList,
   CreditCard,
+  Download,
   FileCheck2,
   FileSpreadsheet,
   FileText,
@@ -18,10 +19,13 @@ import {
   HeartHandshake,
   Layers,
   LayoutDashboard,
+  Loader2,
   MessageSquare,
+  Monitor,
   Quote,
   School,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Users,
   Wallet,
@@ -38,6 +42,10 @@ import {
   getPlanPriceForCycle,
   mergeWithDefaultPlans,
 } from '../features/sms/utils/billingHelpers';
+import {
+  fetchAppUpdateFeed,
+  type AppUpdateFeedResponse,
+} from '../utils/appUpdates';
 
 interface LandingPageProps {
   isAuthenticated?: boolean;
@@ -80,7 +88,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 }) => {
   const { subscriptionPlans, publishedBlogPosts } = useSms();
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
+  const [downloadFeed, setDownloadFeed] = useState<AppUpdateFeedResponse | null>(null);
+  const [downloadLoading, setDownloadLoading] = useState(true);
   const location = useLocation();
+
+  useEffect(() => {
+    let active = true;
+    setDownloadLoading(true);
+    fetchAppUpdateFeed()
+      .then((feed) => {
+        if (active) {
+          setDownloadFeed(feed);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setDownloadLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const hash = location.hash;
@@ -891,6 +920,153 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
                 </Link>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ================================================================= */}
+        {/* SECTION 8: DOWNLOAD DEDICATED SMS APPS (APK & WINDOWS EXE)        */}
+        {/* ================================================================= */}
+        <section id="download" className="py-16 bg-[#FAF8F5] border-t border-[#E7E0D4]">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="bg-white border border-[#E7E0D4] rounded-3xl p-6 sm:p-10 shadow-xs space-y-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-2">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF2F2] text-[#7F1D1D] text-xs font-bold uppercase tracking-wider">
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download</span>
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A]">
+                    Install PakEdu School Management App
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 max-w-2xl leading-relaxed">
+                    Run dedicated SMS workspaces directly on Android phones or Windows desktops
+                    with offline sync support and instant login.
+                  </p>
+                </div>
+                {downloadLoading && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#FAF8F5] border border-[#E7E0D4] text-xs font-semibold text-slate-600 shrink-0"
+                  >
+                    <Loader2 className="w-4 h-4 animate-spin text-[#7F1D1D]" />
+                    <span>Fetching latest releases...</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* 1. Download APK (Android) */}
+                <div className="p-5 rounded-2xl bg-[#FAF8F5] border border-[#E7E0D4] flex flex-col justify-between gap-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Smartphone className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-extrabold text-[#0F172A]">
+                          Android App (APK)
+                        </h3>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Android 8.0+ · Signed Install-in-Place Release
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E7E0D4] text-[11px] font-mono font-bold text-[#0F172A] shrink-0">
+                      {downloadLoading
+                        ? 'Checking...'
+                        : downloadFeed?.apk?.version
+                        ? `v${downloadFeed.apk.version}`
+                        : 'Latest'}
+                    </span>
+                  </div>
+                  <a
+                    href={downloadFeed?.apk?.url || '#download'}
+                    target={downloadFeed?.apk?.url ? '_blank' : undefined}
+                    rel={downloadFeed?.apk?.url ? 'noopener noreferrer' : undefined}
+                    aria-busy={downloadLoading}
+                    aria-disabled={downloadLoading || !downloadFeed?.apk?.url}
+                    onClick={(e) => {
+                      if (downloadLoading || !downloadFeed?.apk?.url) {
+                        e.preventDefault();
+                      }
+                    }}
+                    className={`w-full py-3 px-4 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition shadow-xs ${
+                      downloadLoading || !downloadFeed?.apk?.url
+                        ? 'bg-slate-200 text-slate-500 cursor-wait'
+                        : 'bg-[#15803D] hover:bg-[#166534] text-white cursor-pointer'
+                    }`}
+                  >
+                    {downloadLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Loading APK Link...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4" />
+                        <span>Download APK (Android)</span>
+                      </>
+                    )}
+                  </a>
+                </div>
+
+                {/* 2. Download for Windows (EXE) */}
+                <div className="p-5 rounded-2xl bg-[#FAF8F5] border border-[#E7E0D4] flex flex-col justify-between gap-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#7F1D1D] flex items-center justify-center shrink-0">
+                        <Monitor className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-extrabold text-[#0F172A]">
+                          Windows Desktop (EXE)
+                        </h3>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Windows 10 / 11 (64-bit) · Native Print &amp; Save Dialogs
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E7E0D4] text-[11px] font-mono font-bold text-[#0F172A] shrink-0">
+                      {downloadLoading
+                        ? 'Checking...'
+                        : downloadFeed?.exe?.version
+                        ? `v${downloadFeed.exe.version}`
+                        : 'Latest'}
+                    </span>
+                  </div>
+                  <a
+                    href={downloadFeed?.exe?.url || '#download'}
+                    target={downloadFeed?.exe?.url ? '_blank' : undefined}
+                    rel={downloadFeed?.exe?.url ? 'noopener noreferrer' : undefined}
+                    aria-busy={downloadLoading}
+                    aria-disabled={downloadLoading || !downloadFeed?.exe?.url}
+                    onClick={(e) => {
+                      if (downloadLoading || !downloadFeed?.exe?.url) {
+                        e.preventDefault();
+                      }
+                    }}
+                    className={`w-full py-3 px-4 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition shadow-xs ${
+                      downloadLoading || !downloadFeed?.exe?.url
+                        ? 'bg-slate-200 text-slate-500 cursor-wait'
+                        : 'bg-[#7F1D1D] hover:bg-[#651414] text-white cursor-pointer'
+                    }`}
+                  >
+                    {downloadLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Loading EXE Link...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4" />
+                        <span>Download for Windows (EXE)</span>
+                      </>
+                    )}
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
         </section>

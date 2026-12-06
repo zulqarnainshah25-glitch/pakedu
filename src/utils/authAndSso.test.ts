@@ -6283,6 +6283,201 @@ async function runAllUnitTests() {
     console.log('✅ PASS: Mobile APK & Windows EXE Standalone SMS Separation Tests');
   }
 
+  // 51. GAS Release Feed, Landing Download Buttons, In-App Update Checks & Consistent Signing Tests
+  {
+    const {
+      APP_UPDATE_FEED_URL,
+      compareSemverVersions,
+      sanitizeExternalDownloadUrl,
+      fetchAppUpdateFeed,
+      checkForStandaloneAppUpdate,
+    } = await import('./appUpdates');
+
+    assert.equal(
+      APP_UPDATE_FEED_URL,
+      'https://script.google.com/macros/s/AKfycbwk5vJv4Ch67AzHb3w2aeTUsRRt-ahg7FNvzKhvZ9A48R8Dir8FVSkhCcQkmyZyhmzcgg/exec'
+    );
+
+    // Semver comparator
+    assert.equal(compareSemverVersions('1.0.6', '1.0.7'), -1);
+    assert.equal(compareSemverVersions('1.0.6', '1.0.6'), 0);
+    assert.equal(compareSemverVersions('1.0.9', '1.0.10'), -1);
+    assert.equal(compareSemverVersions('v1.1.0', '1.0.9'), 1);
+    assert.equal(compareSemverVersions('1.0.6', '2.0.0'), -1);
+
+    // URL sanitization
+    assert.equal(
+      sanitizeExternalDownloadUrl('https://drive.google.com/uc?export=download&id=abc123'),
+      'https://drive.google.com/uc?export=download&id=abc123'
+    );
+    assert.equal(sanitizeExternalDownloadUrl('javascript:alert(1)'), null);
+    assert.equal(sanitizeExternalDownloadUrl(''), null);
+
+    // Fetch GAS JSON cleanly and reject unsafe URLs
+    const mockFetch = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        apk: {
+          version: '1.0.7',
+          url: 'https://drive.google.com/uc?export=download&id=APK123',
+          release_notes: 'Android attendance sync boost',
+        },
+        exe: {
+          version: '1.0.8',
+          url: 'https://drive.google.com/uc?export=download&id=EXE456',
+          release_notes: 'Windows tray fix',
+        },
+      }),
+    })) as unknown as typeof fetch;
+
+    const parsedFeed = await fetchAppUpdateFeed({
+      fetchImpl: mockFetch,
+      skipOfflineCheck: true,
+    });
+    assert.equal(parsedFeed?.apk?.version, '1.0.7');
+    assert.equal(parsedFeed?.apk?.url, 'https://drive.google.com/uc?export=download&id=APK123');
+    assert.equal(parsedFeed?.exe?.version, '1.0.8');
+
+    // Web platform never triggers in-app update checks
+    const webRes = await checkForStandaloneAppUpdate({
+      platformOverride: {
+        capacitorIsNativePlatform: false,
+        electronBuildEnv: '',
+        hasElectronApi: false,
+        userAgent: 'Mozilla/5.0',
+      },
+      isOnlineOverride: true,
+      fetchImpl: mockFetch,
+    });
+    assert.equal(webRes.checked, false);
+    assert.equal(webRes.hasUpdate, false);
+
+    // Offline standalone builds skip fetch gracefully
+    let fetchCalledOffline = false;
+    const offlineRes = await checkForStandaloneAppUpdate({
+      platformOverride: {
+        capacitorIsNativePlatform: true,
+        electronBuildEnv: '',
+        hasElectronApi: false,
+        userAgent: 'Mozilla/5.0',
+      },
+      isOnlineOverride: false,
+      fetchImpl: (async () => {
+        fetchCalledOffline = true;
+        throw new Error('Should not fetch when offline');
+      }) as unknown as typeof fetch,
+    });
+    assert.equal(offlineRes.checked, false);
+    assert.equal(offlineRes.offline, true);
+    assert.equal(offlineRes.hasUpdate, false);
+    assert.equal(fetchCalledOffline, false);
+
+    // Android APK newer version detected via Capacitor App.getInfo() contract
+    const apkUpdateRes = await checkForStandaloneAppUpdate({
+      platformOverride: {
+        capacitorIsNativePlatform: true,
+        electronBuildEnv: '',
+        hasElectronApi: false,
+        userAgent: 'Android',
+      },
+      isOnlineOverride: true,
+      fetchImpl: mockFetch,
+      capacitorGetInfo: async () => ({ version: '1.0.6', build: '6' }),
+    });
+    assert.equal(apkUpdateRes.checked, true);
+    assert.equal(apkUpdateRes.hasUpdate, true);
+    assert.equal(apkUpdateRes.platform, 'apk');
+    assert.equal(apkUpdateRes.currentVersion, '1.0.6');
+    assert.equal(apkUpdateRes.latestVersion, '1.0.7');
+    assert.equal(
+      apkUpdateRes.downloadUrl,
+      'https://drive.google.com/uc?export=download&id=APK123'
+    );
+
+    // Android APK already on latest -> no update popup
+    const apkCurrentRes = await checkForStandaloneAppUpdate({
+      platformOverride: {
+        capacitorIsNativePlatform: true,
+        electronBuildEnv: '',
+        hasElectronApi: false,
+        userAgent: 'Android',
+      },
+      isOnlineOverride: true,
+      fetchImpl: mockFetch,
+      capacitorGetInfo: async () => ({ version: '1.0.7', build: '7' }),
+    });
+    assert.equal(apkCurrentRes.checked, true);
+    assert.equal(apkCurrentRes.hasUpdate, false);
+
+    // Windows Electron EXE newer version detected via Electron IPC getAppVersion()
+    const exeUpdateRes = await checkForStandaloneAppUpdate({
+      platformOverride: {
+        capacitorIsNativePlatform: false,
+        electronBuildEnv: 'true',
+        hasElectronApi: true,
+        userAgent: 'Electron/45.5.0',
+      },
+      isOnlineOverride: true,
+      fetchImpl: mockFetch,
+      electronGetAppVersion: async () => '1.0.6',
+    });
+    assert.equal(exeUpdateRes.checked, true);
+    assert.equal(exeUpdateRes.hasUpdate, true);
+    assert.equal(exeUpdateRes.platform, 'exe');
+    assert.equal(exeUpdateRes.latestVersion, '1.0.8');
+    assert.equal(
+      exeUpdateRes.downloadUrl,
+      'https://drive.google.com/uc?export=download&id=EXE456'
+    );
+
+    // Source wiring & signing config assertions
+    const root = process.cwd();
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(root, 'package.json'), 'utf-8'));
+    const viteSrc = fs.readFileSync(path.resolve(root, 'vite.config.ts'), 'utf-8');
+    const landingSrc = fs.readFileSync(path.resolve(root, 'src/components/LandingPage.tsx'), 'utf-8');
+    const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+    const appUpdatesSrc = fs.readFileSync(path.resolve(root, 'src/utils/appUpdates.ts'), 'utf-8');
+    const mainJsSrc = fs.readFileSync(path.resolve(root, 'electron/main.js'), 'utf-8');
+    const preloadSrc = fs.readFileSync(path.resolve(root, 'electron/preload.cjs'), 'utf-8');
+    const builderCfg = JSON.parse(fs.readFileSync(path.resolve(root, 'electron-builder.json'), 'utf-8'));
+    const buildGradleSrc = fs.readFileSync(path.resolve(root, 'android/app/build.gradle'), 'utf-8');
+    const androidWorkflowSrc = fs.readFileSync(
+      path.resolve(root, '.github/workflows/android-build.yml'),
+      'utf-8'
+    );
+
+    assert.equal(pkg.version, '1.0.6');
+    assert.equal(Boolean(pkg.dependencies?.['@capacitor/app']), true);
+    assert.equal(viteSrc.includes("'process.env.APP_VERSION'"), true);
+    assert.equal(appUpdatesSrc.includes("from '@capacitor/app'"), true);
+    assert.equal(landingSrc.includes('id="download"'), true);
+    assert.equal(landingSrc.includes('Download APK (Android)'), true);
+    assert.equal(landingSrc.includes('Download for Windows (EXE)'), true);
+    assert.equal(landingSrc.includes('fetchAppUpdateFeed'), true);
+    assert.equal(landingSrc.includes('downloadLoading'), true);
+    assert.equal(appSrc.includes('checkForStandaloneAppUpdate'), true);
+    assert.equal(appSrc.includes('New update available! Please update to continue.'), true);
+    assert.equal(appSrc.includes('promptAppUpdate'), true);
+    assert.equal(mainJsSrc.includes("ipcMain.handle('get-app-version'"), true);
+    assert.equal(mainJsSrc.includes("ipcMain.handle('prompt-app-update'"), true);
+    assert.equal(mainJsSrc.includes('dialog.showMessageBox'), true);
+    assert.equal(preloadSrc.includes('promptAppUpdate'), true);
+    assert.equal(preloadSrc.includes('getAppVersion'), true);
+    assert.equal(builderCfg.nsis?.guid, 'a7f3c8e2-91d4-4b6e-8a2c-7e5d1c3f4a90');
+    assert.equal(builderCfg.nsis?.deleteAppDataOnUninstall, false);
+    assert.equal(buildGradleSrc.includes('signingConfigs'), true);
+    assert.equal(buildGradleSrc.includes('ANDROID_KEYSTORE_PATH'), true);
+    assert.equal(buildGradleSrc.includes('versionName "1.0.6"'), true);
+    assert.equal(androidWorkflowSrc.includes('ANDROID_KEYSTORE_BASE64'), true);
+    assert.equal(androidWorkflowSrc.includes('ANDROID_KEYSTORE_PASSWORD'), true);
+    assert.equal(androidWorkflowSrc.includes('ANDROID_KEY_ALIAS'), true);
+    assert.equal(androidWorkflowSrc.includes('ANDROID_KEY_PASSWORD'), true);
+    assert.equal(androidWorkflowSrc.includes('assembleRelease'), true);
+
+    console.log('✅ PASS: GAS Release Feed, Landing Download Buttons, In-App Update Checks & Consistent Signing Tests');
+  }
+
   console.log('\n🎉 ALL UNIT & SECURITY TESTS PASSED SUCCESSFULLY!');
 }
 

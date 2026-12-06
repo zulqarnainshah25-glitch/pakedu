@@ -1,7 +1,12 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+
+const pkgJson = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
+) as { version?: string };
 
 export default defineConfig(() => {
   const isElectronTarget = process.env.ELECTRON_BUILD === 'true';
@@ -9,6 +14,7 @@ export default defineConfig(() => {
     base: isElectronTarget ? './' : '/',
     define: {
       'process.env.ELECTRON_BUILD': JSON.stringify(process.env.ELECTRON_BUILD || ''),
+      'process.env.APP_VERSION': JSON.stringify(pkgJson.version || '1.0.6'),
     },
     plugins: [react(), tailwindcss()],
     resolve: {

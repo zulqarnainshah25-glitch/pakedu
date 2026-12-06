@@ -9,6 +9,20 @@ export interface ElectronPrintResult {
   error?: string;
 }
 
+export interface ElectronAppUpdatePayload {
+  currentVersion: string;
+  latestVersion: string;
+  downloadUrl: string;
+  releaseNotes?: string;
+  showNativeDialog?: boolean;
+}
+
+export interface ElectronAppUpdateResult {
+  action: 'update' | 'later' | 'error';
+  opened: boolean;
+  error?: string;
+}
+
 export interface ElectronAPI {
   isElectron: boolean;
   saveFile: (payload: {
@@ -20,6 +34,11 @@ export interface ElectronAPI {
     silent?: boolean;
     printBackground?: boolean;
   }) => Promise<ElectronPrintResult>;
+  getAppVersion?: () => Promise<string>;
+  promptAppUpdate?: (
+    payload: ElectronAppUpdatePayload
+  ) => Promise<ElectronAppUpdateResult>;
+  openExternalUrl?: (url: string) => Promise<boolean>;
 }
 
 declare global {

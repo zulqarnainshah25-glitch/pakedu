@@ -18,14 +18,19 @@
         ]
       }
     ],
+    "artifactName": "PakEdu-Portal-Setup-${version}.${ext}",
+    "verifyUpdateCodeSignature": false,
     "signAndEditExecutable": false
   },
   "nsis": {
+    "guid": "a7f3c8e2-91d4-4b6e-8a2c-7e5d1c3f4a90",
     "oneClick": false,
     "perMachine": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "PakEdu Portal"
+    "shortcutName": "PakEdu Portal",
+    "uninstallDisplayName": "PakEdu Portal",
+    "deleteAppDataOnUninstall": false
   }
 }
