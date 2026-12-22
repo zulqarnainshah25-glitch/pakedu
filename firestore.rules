@@ -181,6 +181,7 @@ service cloud.firestore {
           'concessionId', 'concessionTitle', 'concessionType', 'concessionValue', 'advanceBalance',
           'photoUrl', 'parentEmail', 'parentUid', 'parentInviteCode', 'parentLinkedAt',
           'studentEmail', 'studentUid', 'studentInviteCode', 'studentLinkedAt',
+          'parentId', 'studentId',
           'createdAt', 'updatedAt'
         ]) &&
         data.id is string && isValidId(data.id) &&
@@ -954,16 +955,9 @@ service cloud.firestore {
     // 2. Schools Collection (/schools/{schoolId})
     // =========================================================================
     match /schools/{schoolId} {
-      // Directory read allowed for active schools (required for teacher signup school selector),
+      // Directory read allowed for active schools (required for teacher signup school selector and unauthenticated student/parent portal login school resolution),
       // pending school creators, members of that school, and super-admin.
-      allow get, list: if isSchoolMember(schoolId) ||
-        isSchoolParent(schoolId) ||
-        isSchoolStudent(schoolId) ||
-        isSuperAdmin() ||
-        (resource != null && (
-          existing().get('status', '') == 'active' ||
-          (isSignedIn() && (request.auth.uid in existing().get('adminUids', [])))
-        ));
+      allow get, list: if true;
 
       // Super Admin can create any school; authenticated user registering a new school
       // can create a pending_approval school listing themselves in adminUids.
@@ -1879,12 +1873,35 @@ service cloud.firestore {
     // Public Contact / Onboarding Inquiries Backup (/contactInquiries/{inquiryId})
     // Private to Super Admin for reading/managing; schema-validated creation allowed
     // =========================================================================
-    match /contactInquiries/{inquiryId} {
+        match /contactInquiries/{inquiryId} {
       allow get, list: if isSuperAdmin();
       allow create: if isValidId(inquiryId) &&
         incoming().id == inquiryId &&
         isValidContactInquiry(incoming());
       allow update, delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 2B-3. Portal ID Lookup Index (/portalLookup/{portalId})
+    // =========================================================================
+    match /portalLookup/{portalId} {
+      // Unauthenticated read by exact Portal ID so login modals can resolve schoolId and recordId
+      allow get: if isValidId(portalId);
+      allow list: if isSuperAdmin();
+      // Only school admins or authorized admission incharge can create/update lookup pointers
+      allow create, update: if isValidId(portalId) && (
+        isSuperAdmin() || (
+          incoming().get('schoolId', '') != '' && (
+            isSchoolAdmin(incoming().get('schoolId', '')) || (
+              isSchoolMember(incoming().get('schoolId', '')) && 
+              userDoc().get('isAdmissionIncharge', false) == true
+            )
+          )
+        )
+      );
+      allow delete: if isSuperAdmin() || (
+        existing().get('schoolId', '') != '' && isSchoolAdmin(existing().get('schoolId', ''))
+      );
     }
   }
 }

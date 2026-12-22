@@ -241,6 +241,8 @@ export interface Student {
   studentUid?: string;
   studentInviteCode?: string;
   studentLinkedAt?: string;
+  parentId?: string;
+  studentId?: string;
 }
 
 export interface AttendanceRecord {

@@ -42,6 +42,7 @@ import { AnalyticsDashboardPanel } from './AnalyticsDashboardPanel';
 import { AuditLogViewerPanel } from './AuditLogViewerPanel';
 import { InternalChatPanel } from './InternalChatPanel';
 import { SupportTicketsPanel } from './SupportTicketsPanel';
+import { AdmitCardGenerator } from './AdmitCardGenerator';
 
 interface SmsDashboardProps {
   onNavigateToClasses: () => void;
@@ -114,7 +115,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
   } = useSms();
 
   const [dashboardTab, setDashboardTab] = React.useState<
-    'overview' | 'analytics' | 'homework' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'
+    'overview' | 'analytics' | 'homework' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs' | 'admit_cards'
   >(requestedTab || 'overview');
 
   React.useEffect(() => {
@@ -124,7 +125,7 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
   }, [requestedTab]);
 
   const selectDashboardTab = (
-    tab: 'overview' | 'analytics' | 'homework' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs'
+    tab: 'overview' | 'analytics' | 'homework' | 'messages' | 'support' | 'notifications' | 'sms_alerts' | 'data_export' | 'audit_logs' | 'admit_cards'
   ) => {
     setDashboardTab(tab);
     if (tab === 'overview' || tab === 'notifications' || tab === 'analytics') {
@@ -318,6 +319,21 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
           )}
         </button>
 
+        {isAdmin && !isReadOnlyImpersonation && (
+          <button
+            type="button"
+            onClick={() => selectDashboardTab('admit_cards')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shrink-0 ${
+              dashboardTab === 'admit_cards'
+                ? 'bg-[#7F1D1D] text-white shadow-xs'
+                : 'text-[#57534E] dark:text-[#D6CCC2] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014]'
+            }`}
+          >
+            <FileBadge2 className="w-4 h-4" />
+            <span>Admit Cards</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => selectDashboardTab('notifications')}
@@ -439,6 +455,8 @@ export const SmsDashboard: React.FC<SmsDashboardProps> = ({
               : 'My Assigned Classes · Homework & AI Generator'
           }
         />
+      ) : dashboardTab === 'admit_cards' && isAdmin && !isReadOnlyImpersonation ? (
+        <AdmitCardGenerator />
       ) : dashboardTab === 'messages' && !isReadOnlyImpersonation ? (
         <InternalChatPanel />
       ) : dashboardTab === 'support' && isAdmin && !isReadOnlyImpersonation ? (

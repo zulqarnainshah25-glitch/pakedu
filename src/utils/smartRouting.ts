@@ -72,6 +72,19 @@ export function getRoutePathForTool(tool: ActiveToolId): string {
   return TOOL_ROUTE_PATHS[tool] || '/dashboard';
 }
 
+export function isRoutePathMatch(pathname: string, targetPath: string): boolean {
+  if (targetPath === '/sms/students') {
+    return pathname === '/sms/students' || pathname.startsWith('/sms/students/');
+  }
+  if (targetPath === '/sms/exams') {
+    return pathname === '/sms/exams' || pathname.startsWith('/sms/exams/');
+  }
+  if (targetPath === '/sms/salary' || targetPath === '/sms/payroll') {
+    return pathname === '/sms/salary' || pathname === '/sms/payroll';
+  }
+  return pathname === targetPath;
+}
+
 export function navigateBySmartRoute(
   navigate: (to: string, options?: { replace?: boolean }) => void,
   result: SmartRouteResult,

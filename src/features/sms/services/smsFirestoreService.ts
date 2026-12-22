@@ -172,6 +172,39 @@ function normalizeTimestamps<T extends Record<string, any>>(data: T): T {
 }
 
 // 1. School Document Management
+// 1. School Document Management
+export async function savePortalLookupToFirestore(portalId: string, data: { schoolId: string; role: 'student' | 'parent'; recordId: string }) {
+  if (isDeviceOffline()) return;
+  const path = `portalLookup/${portalId}`;
+  try {
+    await runOnlineFirestoreWrite('savePortalLookup', path, () =>
+      setDoc(
+        doc(db, 'portalLookup', portalId),
+        sanitizeFirestoreData({
+          ...data,
+          createdAt: serverTimestamp(),
+        })
+      )
+    );
+  } catch (err) {
+    throw classifyFirestoreError(err, 'savePortalLookup', path);
+  }
+}
+
+export async function fetchPortalLookupFromFirestore(portalId: string): Promise<{ schoolId: string; role: 'student' | 'parent'; recordId: string } | null> {
+  if (isDeviceOffline()) return null;
+  const path = `portalLookup/${portalId}`;
+  try {
+    const docRef = doc(db, 'portalLookup', portalId);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return null;
+    return snap.data() as any;
+  } catch (err) {
+    logger.warn('[Firestore] Fetch portal lookup notice:', err);
+    return null;
+  }
+}
+
 export async function saveSchoolToFirestore(school: School): Promise<boolean> {
   if (!school.id) {
     throw new FirestoreSyncError('Cannot save school without a valid ID', 'invalid-argument', 'saveSchool');
@@ -3350,6 +3383,18 @@ export async function batchWriteStudentsToFirestore(params: {
     });
   }
 
+  // First, fetch school to get semisCode for portalLookup
+  let semisCode = '';
+  try {
+    const schoolRef = doc(db, 'schools', schoolId);
+    const schoolSnap = await getDoc(schoolRef);
+    if (schoolSnap.exists()) {
+      semisCode = (schoolSnap.data() as any).semisCode || '';
+    }
+  } catch {
+    // If we can't fetch school, continue without semisCode (will use GR- format)
+  }
+
   const batches = chunkArray(items, 500);
   const importedStudents: Student[] = [];
   const failedRows: BulkImportFailedRow[] = [];
@@ -3401,6 +3446,61 @@ export async function batchWriteStudentsToFirestore(params: {
       batchIndex: bIdx + 1,
       totalBatches: batches.length,
     });
+  }
+
+  // Create portalLookup entries for imported students (for auto-school selection during login)
+  if (importedStudents.length > 0) {
+    const portalLookupBatch = writeBatch(db);
+    let portalLookupWrites = 0;
+    
+    importedStudents.forEach((student) => {
+      const grNumber = student.grNumber.trim().toUpperCase();
+      if (!grNumber) return;
+      
+      // Portal IDs users type during login
+      const studentPortalId = semisCode ? `PAK-${semisCode}-S-${grNumber}` : `GR-${grNumber}`;
+      const parentPortalId = semisCode ? `PAK-${semisCode}-P-${grNumber}` : `GR-${grNumber}`;
+      
+      // Student portal lookup
+      const studentLookupRef = doc(db, 'portalLookup', studentPortalId);
+      portalLookupBatch.set(studentLookupRef, sanitizeFirestoreData({
+        schoolId,
+        role: 'student',
+        recordId: grNumber,
+        createdAt: serverTimestamp(),
+      }), { merge: true });
+      portalLookupWrites++;
+      
+      // Parent portal lookup
+      const parentLookupRef = doc(db, 'portalLookup', parentPortalId);
+      portalLookupBatch.set(parentLookupRef, sanitizeFirestoreData({
+        schoolId,
+        role: 'parent',
+        recordId: grNumber,
+        createdAt: serverTimestamp(),
+      }), { merge: true });
+      portalLookupWrites++;
+      
+      // Also register GR format for backward compatibility
+      if (semisCode) {
+        const grLookupRef = doc(db, 'portalLookup', `GR-${grNumber}`);
+        portalLookupBatch.set(grLookupRef, sanitizeFirestoreData({
+          schoolId,
+          role: 'student',
+          recordId: grNumber,
+          createdAt: serverTimestamp(),
+        }), { merge: true });
+        portalLookupWrites++;
+      }
+    });
+    
+    if (portalLookupWrites > 0) {
+      try {
+        await portalLookupBatch.commit();
+      } catch (portalErr) {
+        logger.warn('[Firestore][BulkImport] portalLookup creation notice:', portalErr);
+      }
+    }
   }
 
   // Update class totalStudents counts in separate batches (<= 500 classes per batch)

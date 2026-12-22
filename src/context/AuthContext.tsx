@@ -37,6 +37,7 @@ export interface AuthContextType {
   currentUser: User | null;
   currentUserProfile: UserProfile | null;
   authLoading: boolean;
+  isProfileLoading: boolean;
   smartRoute: SmartRouteResult | null;
   postLoginRedirectPath: string | null;
   superAdminSyncStatus: SuperAdminSyncStatus;
@@ -75,6 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     hasFirestoreRole: false,
     syncState: 'not_applicable',
   });
+  const [isProfileLoading, setIsProfileLoading] = useState(false);
 
   const requestSuperAdminBootstrap = useCallback(
     async (user: User): Promise<{ ok: boolean; error?: string }> => {
@@ -165,6 +167,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUser(user);
     setCurrentUserProfile((prev) => (prev && prev.uid === user.uid ? prev : null));
     setSmartRoute((prev) => (prev && currentUser?.uid === user.uid ? prev : null));
+    setIsProfileLoading(true);
     try {
       // Read Firebase token claims (superAdmin custom claim)
       let tokenResult = await user.getIdTokenResult();
@@ -232,12 +235,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } else {
           // Self-heal missing Firestore user document immediately with a rule-compliant baseline profile
           // so logged-in users / newly signed-up accounts never remain without a `users/{uid}` document.
+          const uEmail = (user.email || '').trim().toLowerCase();
+          const isSyntheticStudent = uEmail.includes('@student.pakedu.app');
+          const isSyntheticParent = uEmail.includes('@parent.pakedu.app');
+
           const basicProfile: UserProfile = {
             uid: user.uid,
             email: user.email || '',
-            fullName: user.displayName || 'Educator',
-            role: 'teacher',
-            status: 'none',
+            fullName: user.displayName || (isSyntheticStudent ? 'Student' : isSyntheticParent ? 'Parent / Guardian' : 'Educator'),
+            role: isSyntheticStudent ? 'student' : isSyntheticParent ? 'parent' : 'teacher',
+            status: isSyntheticStudent || isSyntheticParent ? 'active' : 'none',
             assignedClassIds: [],
             isSuperAdmin: false,
             isAdmissionIncharge: false,
@@ -409,6 +416,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return fallbackProfile;
     } finally {
       setAuthLoading(false);
+      setIsProfileLoading(false);
     }
   }, [requestSuperAdminBootstrap]);
 
@@ -513,6 +521,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         currentUser,
         currentUserProfile,
         authLoading,
+        isProfileLoading,
         smartRoute,
         postLoginRedirectPath,
         superAdminSyncStatus,

@@ -72,6 +72,37 @@ export function buildSyntheticStudentEmail(schoolId: string, identifier: string)
   return `stu.${cleanId}.${cleanSchool}@student.pakedu.app`;
 }
 
+export function buildSyntheticParentEmail(schoolId: string, identifier: string): string {
+  const cleanSchool = (schoolId || 'default')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_');
+  const cleanId = (identifier || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  return `par.${cleanId}.${cleanSchool}@parent.pakedu.app`;
+}
+
+export function isParentPortalIdInput(identifier: string): boolean {
+  const trimmed = (identifier || '').trim().toUpperCase();
+  return trimmed.includes('-P-');
+}
+
+export function isStudentPortalIdInput(identifier: string): boolean {
+  const trimmed = (identifier || '').trim().toUpperCase();
+  return trimmed.includes('-S-');
+}
+
+export function buildSyntheticPortalEmail(
+  schoolId: string,
+  identifier: string,
+  role: 'parent' | 'student'
+): string {
+  if (role === 'parent') return buildSyntheticParentEmail(schoolId, identifier);
+  return buildSyntheticStudentEmail(schoolId, identifier);
+}
+
 export function isSyntheticStudentEmail(email: string): boolean {
   return /^stu\.[a-z0-9]+\.[a-z0-9_-]+@student\.pakedu\.app$/i.test((email || '').trim());
 }

@@ -27,7 +27,8 @@ import {
   MapPin,
   Phone,
 } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { auth, googleProvider, db } from '../firebase';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   validateAuthCredentials,
   checkAuthRateLimit,
@@ -38,6 +39,9 @@ import {
   ATLIER_CV_LIVE_URL,
   buildSyntheticStudentEmail,
   isGrOrStudentIdInput,
+  isParentPortalIdInput,
+  isStudentPortalIdInput,
+  buildSyntheticPortalEmail,
 } from '../utils/authAndSso';
 import { useSms } from '../features/sms/context/SmsContext';
 import { useAuth, setAuthSignupTransactionInFlight } from '../context/AuthContext';
@@ -49,6 +53,7 @@ import {
   fetchSchoolsFromFirestore,
   verifyAndClaimParentLink,
   verifyAndClaimStudentLink,
+  fetchPortalLookupFromFirestore,
   FirestoreSyncError,
 } from '../features/sms/services/smsFirestoreService';
 import {
@@ -91,6 +96,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [loginGrNumber, setLoginGrNumber] = useState<string>('');
+  const [loginInviteCode, setLoginInviteCode] = useState<string>('');
 
   // Parent Portal Signup Fields
   const [parentFullName, setParentFullName] = useState('');
@@ -109,26 +116,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [studentTargetSemisCode, setStudentTargetSemisCode] = useState('');
   const [studentIsManualSemis, setStudentIsManualSemis] = useState(false);
 
-  // Student GR / ID Login School Context (for Sign-In with GR instead of Email)
-  const [loginSchoolId, setLoginSchoolId] = useState<string>(() => {
-    try {
-      return localStorage.getItem(LAST_STUDENT_SCHOOL_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-  const [loginIsManualSemis, setLoginIsManualSemis] = useState(false);
-  const [loginTargetSemisCode, setLoginTargetSemisCode] = useState('');
-
-  // Admin Specific Registration Fields
-  const [adminFullName, setAdminFullName] = useState('');
-  const [schoolName, setSchoolName] = useState('');
-  const [semisCode, setSemisCode] = useState('');
-  const [board, setBoard] = useState<'Sindh STBB' | 'Punjab PTB' | 'Federal'>('Sindh STBB');
-  const [district, setDistrict] = useState('Hyderabad');
-  const [taluka, setTaluka] = useState('Latifabad');
-  const [adminPhone, setAdminPhone] = useState('0300-');
-
   // Teacher Specific Join Fields
   const [teacherFullName, setTeacherFullName] = useState('');
   const [fatherName, setFatherName] = useState('');
@@ -140,6 +127,69 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [availableSchools, setAvailableSchools] = useState<School[]>([]);
   const [isLoadingSchools, setIsLoadingSchools] = useState(false);
   const [isManualSemis, setIsManualSemis] = useState(false);
+
+  // Admin School Registration Fields
+  const [adminFullName, setAdminFullName] = useState('');
+  const [schoolName, setSchoolName] = useState('');
+  const [semisCode, setSemisCode] = useState('');
+  const [board, setBoard] = useState<'Sindh STBB' | 'Punjab PTB' | 'Federal'>('Sindh STBB');
+  const [district, setDistrict] = useState('');
+  const [taluka, setTaluka] = useState('');
+  const [adminPhone, setAdminPhone] = useState('0300-');
+
+  // Student GR / ID Login School Context (for Sign-In with GR instead of Email)
+  const [loginSchoolId, setLoginSchoolId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LAST_STUDENT_SCHOOL_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [loginIsManualSemis, setLoginIsManualSemis] = useState(false);
+  const [loginTargetSemisCode, setLoginTargetSemisCode] = useState('');
+
+  // Update school lookup when GR/ID input changes
+  useEffect(() => {
+    if (!email.trim()) return;
+
+    const timer = setTimeout(async () => {
+      const trimmedId = email.trim();
+      const isParentId = isParentPortalIdInput(trimmedId);
+      const isStudentId = isStudentPortalIdInput(trimmedId);
+
+      if (isParentId || isStudentId || /^GR-/i.test(trimmedId)) {
+        console.log('[AUTO SCHOOL] Detecting school for ID:', trimmedId);
+
+        // Ensure portalLookup collection is ready
+        const lookupId = trimmedId.toUpperCase();
+        const portalLookup = await fetchPortalLookupFromFirestore(lookupId);
+
+        console.log('[AUTO SCHOOL] portalLookup result:', portalLookup);
+
+        if (portalLookup?.schoolId) {
+          // Use availableSchools first, fallback to registeredSchools
+          const schoolPool = availableSchools.length > 0 ? availableSchools : registeredSchools;
+          const matchedSchool = schoolPool.find((s) => s.id === portalLookup.schoolId);
+          if (matchedSchool) {
+            console.log('[AUTO SCHOOL] Auto-selected school:', matchedSchool.name);
+            setLoginSchoolId(matchedSchool.id);
+            setLoginIsManualSemis(false);
+            setLoginTargetSemisCode(matchedSchool.semisCode);
+          } else {
+            // If school not in local list, check if it's a known schoolId
+            console.log('[AUTO SCHOOL] School ID found in lookup but not in local list:', portalLookup.schoolId);
+            setLoginSchoolId(portalLookup.schoolId);
+            setLoginIsManualSemis(true);
+            setLoginTargetSemisCode(portalLookup.schoolId);
+          }
+        } else {
+          console.log('[AUTO SCHOOL] No schoolId found for ID:', lookupId);
+        }
+      }
+    }, 500); // Debounce to allow user to finish typing
+
+    return () => clearTimeout(timer);
+  }, [email, availableSchools, registeredSchools]);
 
   // Auto-parse ?parent_invite=... or ?student_invite=... when opened via Admin Invite Link
   useEffect(() => {
@@ -390,6 +440,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         studentGrNumber.trim()
       );
     } else if (mode === 'signin' && isGrOrStudentIdInput(email)) {
+      const isParentId = isParentPortalIdInput(email);
+      const isStudentId = isStudentPortalIdInput(email);
+      if (!isParentId && !isStudentId && !/^GR-/i.test(email.trim()) && !/^std_/i.test(email.trim())) {
+        setErrorMessage('Invalid portal ID format. Use PAK-...-P-... (Parent) or PAK-...-S-... (Student) ID.');
+        return;
+      }
+      if (isParentId) {
+        setAccountIntent('parent');
+      } else if (isStudentId) {
+        setAccountIntent('student');
+      }
       const pool = availableSchools.length > 0 ? availableSchools : registeredSchools;
       const cleanLoginSchoolId =
         loginSchoolId && loginSchoolId !== 'manual' ? loginSchoolId : '';
@@ -407,7 +468,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setErrorMessage('Please select your school (or enter School SEMIS Code) to sign in with Student GR / ID.');
         return;
       }
-      effectiveEmailInput = buildSyntheticStudentEmail(resolvedStudentSchoolId, email.trim());
+      effectiveEmailInput = buildSyntheticPortalEmail(resolvedStudentSchoolId, email.trim(), isParentId ? 'parent' : 'student');
     }
 
     const validation = validateAuthCredentials({
@@ -527,7 +588,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ...baseAdminProfile,
                   role: 'teacher',
                   status: 'none',
-                }).catch(() => {});
+                }).catch(() => { });
                 throw profileErr;
               }
 
@@ -645,24 +706,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               );
             }
           } else if (accountIntent === 'parent' || accountIntent === 'student') {
+            // Parent/Student Portal Signup: claim school record + save role-correct users/{uid} doc
+            const derivedProvisionIntent: 'parent' | 'student' = isParentPortalIdInput(email)
+              ? 'parent'
+              : isStudentPortalIdInput(email)
+                ? 'student'
+                : accountIntent;
+            console.log('[PROVISION] Signup: calling provisionPortalUserProfile with derived intent:', derivedProvisionIntent, 'state accountIntent:', accountIntent);
             try {
               await provisionPortalUserProfile({
-                intent: accountIntent,
+                intent: derivedProvisionIntent,
                 uid: credential.user.uid,
                 userEmail: validation.sanitizedEmail,
                 fallbackDisplayName: '',
-                strictStudentClaim: accountIntent === 'student',
+                strictStudentClaim: derivedProvisionIntent === 'student',
               });
               if (accountIntent === 'student' && resolvedStudentSchoolId) {
                 try {
                   localStorage.setItem(LAST_STUDENT_SCHOOL_STORAGE_KEY, resolvedStudentSchoolId);
-                } catch {}
+                } catch { }
               }
             } catch (claimErr) {
               // Roll back unverified synthetic Auth account so real student isn't locked out by email-already-in-use
               if (accountIntent === 'student' && newlyCreatedStudentUser) {
-                await newlyCreatedStudentUser.delete().catch(() => {});
-                await signOut(auth).catch(() => {});
+                await newlyCreatedStudentUser.delete().catch(() => { });
+                await signOut(auth).catch(() => { });
               }
               throw claimErr;
             }
@@ -692,11 +760,95 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setAuthSignupTransactionInFlight(false);
         }
       } else {
-        await signInWithEmailAndPassword(auth, validation.sanitizedEmail, password);
-        if (resolvedStudentSchoolId) {
-          try {
-            localStorage.setItem(LAST_STUDENT_SCHOOL_STORAGE_KEY, resolvedStudentSchoolId);
-          } catch {}
+        // Sign-in mode: Try createUserWithEmailAndPassword first in case account doesn't exist yet,
+        // then fallback to signInWithEmailAndPassword if email is already in use.
+        try {
+          console.log('[LOGIN PATH] identifier:', email);
+          console.log('[LOGIN PATH] isStudentPortalIdInput:', isStudentPortalIdInput(email));
+          console.log('[LOGIN PATH] isParentPortalIdInput:', isParentPortalIdInput(email));
+          console.log('[ID LOGIN] Trying createUserWithEmailAndPassword for', validation.sanitizedEmail);
+          const cred = await createUserWithEmailAndPassword(auth, validation.sanitizedEmail, password);
+          if (resolvedStudentSchoolId) {
+            try {
+              localStorage.setItem(LAST_STUDENT_SCHOOL_STORAGE_KEY, resolvedStudentSchoolId);
+            } catch { }
+          }
+          // Provision portal user profile after account creation/sign-in
+          const targetIntent = isParentPortalIdInput(email)
+            ? 'parent'
+            : isStudentPortalIdInput(email)
+              ? 'student'
+              : accountIntent;
+          console.log('[PROVISION] Sign-in create: calling provisionPortalUserProfile with derived intent:', targetIntent, 'state accountIntent:', accountIntent, 'resolvedStudentSchoolId:', resolvedStudentSchoolId);
+          if (targetIntent === 'parent' || targetIntent === 'student') {
+            try {
+              // Fetch portalLookup to get GR number (recordId) for sign-in mode
+              const portalLookup = await fetchPortalLookupFromFirestore(email.trim());
+              console.log('[SIGN-IN] portalLookup for', email.trim(), '→', portalLookup);
+              await provisionPortalUserProfile({
+                intent: targetIntent,
+                uid: cred.user.uid,
+                userEmail: validation.sanitizedEmail,
+                fallbackDisplayName: '',
+                schoolId: resolvedStudentSchoolId || undefined,
+                grNumber: portalLookup?.recordId,
+                inviteCode: password.trim(),
+                strictStudentClaim: targetIntent === 'student',
+              });
+              console.log('[PROVISION] Sign-in create: provisionPortalUserProfile SUCCESS for', targetIntent);
+            } catch (provisionErr: any) {
+              console.error('[PROVISION] Sign-in create: provisionPortalUserProfile FAILED:', provisionErr);
+              // Cleanup orphaned Firebase Auth user
+              try {
+                await cred.user.delete();
+                console.log('[AUTH CLEANUP] Deleted orphaned Firebase Auth user:', cred.user.uid);
+              } catch (deleteErr) {
+                console.error('[AUTH CLEANUP] Failed to delete orphaned user:', deleteErr);
+              }
+              throw provisionErr;
+            }
+          }
+        } catch (createErr: any) {
+          const code = createErr?.code || '';
+          console.log('[ID LOGIN] createUserWithEmailAndPassword failed with code:', code, '— trying signInWithEmailAndPassword');
+          if (code === 'auth/email-already-in-use' || code === 'auth/invalid-credential') {
+            const signInCred = await signInWithEmailAndPassword(auth, validation.sanitizedEmail, password);
+            if (resolvedStudentSchoolId) {
+              try {
+                localStorage.setItem(LAST_STUDENT_SCHOOL_STORAGE_KEY, resolvedStudentSchoolId);
+              } catch { }
+            }
+            // PROVISION PORTAL USER PROFILE AFTER SIGN-IN FALLBACK
+            const fallbackTargetIntent = isParentPortalIdInput(email)
+              ? 'parent'
+              : isStudentPortalIdInput(email)
+                ? 'student'
+                : accountIntent;
+            console.log('[PROVISION] Sign-in fallback: calling provisionPortalUserProfile with derived intent:', fallbackTargetIntent, 'state accountIntent:', accountIntent, 'resolvedStudentSchoolId:', resolvedStudentSchoolId);
+            if (fallbackTargetIntent === 'parent' || fallbackTargetIntent === 'student') {
+              try {
+                // Fetch portalLookup to get GR number (recordId) for sign-in fallback mode
+                const portalLookup = await fetchPortalLookupFromFirestore(email.trim());
+                console.log('[SIGN-IN FALLBACK] portalLookup for', email.trim(), '→', portalLookup);
+                await provisionPortalUserProfile({
+                  intent: fallbackTargetIntent,
+                  uid: signInCred.user.uid,
+                  userEmail: validation.sanitizedEmail,
+                  fallbackDisplayName: '',
+                  schoolId: resolvedStudentSchoolId || undefined,
+                  grNumber: portalLookup?.recordId,
+                  inviteCode: password.trim(),
+                  strictStudentClaim: fallbackTargetIntent === 'student',
+                });
+                console.log('[PROVISION] Sign-in fallback: provisionPortalUserProfile SUCCESS for', fallbackTargetIntent);
+              } catch (provisionErr: any) {
+                console.error('[PROVISION] Sign-in fallback: provisionPortalUserProfile FAILED:', provisionErr);
+                throw provisionErr;
+              }
+            }
+          } else {
+            throw createErr;
+          }
         }
       }
 
@@ -724,16 +876,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     uid: string;
     userEmail: string;
     fallbackDisplayName: string;
+    schoolId?: string;
+    grNumber?: string;
+    inviteCode?: string;
     strictStudentClaim?: boolean;
   }) => {
-    const { intent, uid, userEmail, fallbackDisplayName, strictStudentClaim } = params;
+    const { intent, uid, userEmail, fallbackDisplayName, schoolId: schoolIdOverride, grNumber: grNumberOverride, inviteCode: inviteCodeOverride, strictStudentClaim } = params;
+    console.log('[PROVISION DEBUG] params:', { intent, uid, userEmail, schoolIdOverride, grNumberOverride, inviteCodeOverride });
+    console.log('[LOGIN PATH] about to save user doc with role:', intent);
+    console.log('[LOGIN PATH] userDoc:', JSON.stringify({ intent, uid, userEmail }));
+    console.log('[PROVISION] provisionPortalUserProfile called with intent:', intent, 'accountIntent:', accountIntent);
     const pool = availableSchools.length > 0 ? availableSchools : registeredSchools;
     const isStudent = intent === 'student';
     const rawSelectedId = isStudent ? studentSelectedSchoolId : parentSelectedSchoolId;
-    const selectedId = rawSelectedId && rawSelectedId !== 'manual' ? rawSelectedId : '';
+    let selectedId = rawSelectedId && rawSelectedId !== 'manual' ? rawSelectedId : '';
+    // Use the schoolId override (set during sign-in auto school selection) first
+    if (schoolIdOverride) {
+      selectedId = schoolIdOverride;
+    }
     const manualSemis = (isStudent ? studentTargetSemisCode : parentTargetSemisCode).trim();
-    const grUpper = (isStudent ? studentGrNumber : childGrNumber).trim().toUpperCase();
-    const codeUpper = (isStudent ? studentInviteCode : parentInviteCode).trim().toUpperCase();
+    let grUpper = (isStudent ? studentGrNumber : childGrNumber).trim().toUpperCase();
+    let codeUpper = (isStudent ? studentInviteCode : parentInviteCode).trim().toUpperCase();
+    // Use override values if provided (sign-in mode)
+    if (grNumberOverride) {
+      grUpper = grNumberOverride.trim().toUpperCase();
+    }
+    if (inviteCodeOverride) {
+      codeUpper = inviteCodeOverride.trim().toUpperCase();
+    }
     const resolvedName =
       (isStudent ? studentFullName : parentFullName).trim() ||
       fallbackDisplayName ||
@@ -747,112 +917,94 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const targetSchoolId = matchedSchool
       ? matchedSchool.id
       : selectedId || (sanitizedSemis ? `sch_${sanitizedSemis}` : '');
+    console.log('[PROVISION DEBUG] resolved schoolId:', targetSchoolId, 'grNumber:', grUpper);
 
     if (isStudent) {
-      try {
-        if (!targetSchoolId || !grUpper) {
-          throw new Error('School and GR / Student ID required to claim student profile.');
-        }
-        const claimed = await verifyAndClaimStudentLink({
-          schoolId: targetSchoolId,
-          grNumber: grUpper,
-          uid,
-          studentEmail: userEmail,
-          inviteCode: codeUpper,
-        });
-        await saveUserProfileToFirestore({
-          uid,
-          email: userEmail,
-          fullName: resolvedName,
-          role: 'student',
-          status: 'active',
-          schoolId: claimed.schoolId,
-          schoolName: claimed.schoolName || matchedSchool?.name || '',
-          semisCode: claimed.semisCode || resolvedSemis,
-          studentId: claimed.studentId,
-          studentGrNumber: claimed.grNumber,
-          studentLinkId: claimed.id,
-          linkedInviteCode: codeUpper || claimed.inviteCode,
-          assignedClassIds: [],
-          isSuperAdmin: false,
-          isAdmissionIncharge: false,
-          createdAt: new Date().toISOString(),
-        });
-      } catch (err) {
-        if (strictStudentClaim) {
-          throw err instanceof Error
-            ? err
-            : new Error('Invalid School, Student ID / GR Number, or Student Invite Code.');
-        }
-        await saveUserProfileToFirestore({
-          uid,
-          email: userEmail,
-          fullName: resolvedName,
-          role: 'student',
-          status: 'pending',
-          schoolId: targetSchoolId || undefined,
-          schoolName: matchedSchool?.name,
-          semisCode: resolvedSemis || undefined,
-          studentGrNumber: grUpper || undefined,
-          linkedInviteCode: codeUpper || undefined,
-          assignedClassIds: [],
-          isSuperAdmin: false,
-          isAdmissionIncharge: false,
-          createdAt: new Date().toISOString(),
-        });
-      }
-      return;
-    }
-
-    try {
       if (!targetSchoolId || !grUpper) {
-        throw new Error('School and GR Number required to claim child profile.');
+        throw new Error('School and GR / Student ID required to claim student profile.');
       }
-      const claimed = await verifyAndClaimParentLink({
+      console.log('[PROVISION DEBUG] Calling verifyAndClaimStudentLink with:', { schoolId: targetSchoolId, grNumber: grUpper, uid, studentEmail: userEmail, inviteCode: codeUpper });
+      const claimed = await verifyAndClaimStudentLink({
         schoolId: targetSchoolId,
         grNumber: grUpper,
         uid,
-        parentEmail: userEmail,
-        parentPhone: parentPhone.trim(),
+        studentEmail: userEmail,
         inviteCode: codeUpper,
       });
-      await saveUserProfileToFirestore({
+      console.log('[PROVISION DEBUG] verifyAndClaimStudentLink result:', JSON.stringify(claimed));
+
+      const userDoc: UserProfile = {
         uid,
         email: userEmail,
         fullName: resolvedName,
-        role: 'parent',
+        role: 'student',
         status: 'active',
         schoolId: claimed.schoolId,
         schoolName: claimed.schoolName || matchedSchool?.name || '',
         semisCode: claimed.semisCode || resolvedSemis,
-        phone: parentPhone.trim(),
-        childStudentId: claimed.studentId,
-        childGrNumber: claimed.grNumber,
-        childName: claimed.studentName,
-        parentLinkId: claimed.id,
+        studentId: claimed.studentId,
+        studentGrNumber: claimed.grNumber,
+        studentLinkId: claimed.id,
         linkedInviteCode: codeUpper || claimed.inviteCode,
         assignedClassIds: [],
         isSuperAdmin: false,
         isAdmissionIncharge: false,
         createdAt: new Date().toISOString(),
-      });
-    } catch {
-      await saveUserProfileToFirestore({
-        uid,
-        email: userEmail,
-        fullName: resolvedName,
-        role: 'parent',
-        status: 'pending',
-        schoolId: targetSchoolId || undefined,
-        schoolName: matchedSchool?.name,
-        semisCode: resolvedSemis || undefined,
-        phone: parentPhone.trim(),
-        childGrNumber: grUpper || undefined,
-        assignedClassIds: [],
-        isSuperAdmin: false,
-        isAdmissionIncharge: false,
-        createdAt: new Date().toISOString(),
-      });
+      };
+      console.log('[PROVISION] About to save user doc:', JSON.stringify(userDoc));
+      const saveResult = await saveUserProfileToFirestore(userDoc);
+      console.log('[PROVISION DEBUG] saveUserProfileToFirestore result:', saveResult);
+      const userDocRef = doc(db, 'users', uid);
+      const userDocSnap = await getDoc(userDocRef);
+      console.log('[PROVISION DEBUG] Verify doc exists:', userDocSnap.exists());
+      if (!userDocSnap.exists()) {
+        throw new Error('Failed to create users/{uid} document after save.');
+      }
+      return;
+    }
+
+    if (!targetSchoolId || !grUpper) {
+      throw new Error('School and GR Number required to claim child profile.');
+    }
+    console.log('[PROVISION DEBUG] Calling verifyAndClaimParentLink with:', { schoolId: targetSchoolId, grNumber: grUpper, uid, parentEmail: userEmail, parentPhone: parentPhone.trim(), inviteCode: codeUpper });
+    const claimed = await verifyAndClaimParentLink({
+      schoolId: targetSchoolId,
+      grNumber: grUpper,
+      uid,
+      parentEmail: userEmail,
+      parentPhone: parentPhone.trim(),
+      inviteCode: codeUpper,
+    });
+    console.log('[PROVISION DEBUG] verifyAndClaimParentLink result:', JSON.stringify(claimed));
+
+    const parentUserDoc: UserProfile = {
+      uid,
+      email: userEmail,
+      fullName: resolvedName,
+      role: 'parent',
+      status: 'active',
+      schoolId: claimed.schoolId,
+      schoolName: claimed.schoolName || matchedSchool?.name || '',
+      semisCode: claimed.semisCode || resolvedSemis,
+      phone: parentPhone.trim(),
+      childStudentId: claimed.studentId,
+      childGrNumber: claimed.grNumber,
+      childName: claimed.studentName,
+      parentLinkId: claimed.id,
+      linkedInviteCode: codeUpper || claimed.inviteCode,
+      assignedClassIds: [],
+      isSuperAdmin: false,
+      isAdmissionIncharge: false,
+      createdAt: new Date().toISOString(),
+    };
+    console.log('[PROVISION] About to save user doc:', JSON.stringify(parentUserDoc));
+    const saveResult = await saveUserProfileToFirestore(parentUserDoc);
+    console.log('[PROVISION DEBUG] saveUserProfileToFirestore result:', saveResult);
+    const parentDocRef = doc(db, 'users', uid);
+    const parentDocSnap = await getDoc(parentDocRef);
+    console.log('[PROVISION DEBUG] Verify doc exists:', parentDocSnap.exists());
+    if (!parentDocSnap.exists()) {
+      throw new Error('Failed to create users/{uid} document after save.');
     }
   };
 
@@ -1078,11 +1230,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     setErrorMessage(null);
                     setSuccessMessage(null);
                   }}
-                  className={`min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    mode === 'signin'
-                      ? 'bg-[#7F1D1D] text-white shadow-xs'
-                      : 'text-[#57534E] dark:text-[#E7E0D4] hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
+                  className={`min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${mode === 'signin'
+                    ? 'bg-[#7F1D1D] text-white shadow-xs'
+                    : 'text-[#57534E] dark:text-[#E7E0D4] hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                    }`}
                 >
                   Sign In
                 </button>
@@ -1093,11 +1244,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     setErrorMessage(null);
                     setSuccessMessage(null);
                   }}
-                  className={`min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    mode === 'signup'
-                      ? 'bg-[#7F1D1D] text-white shadow-xs'
-                      : 'text-[#57534E] dark:text-[#E7E0D4] hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
+                  className={`min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${mode === 'signup'
+                    ? 'bg-[#7F1D1D] text-white shadow-xs'
+                    : 'text-[#57534E] dark:text-[#E7E0D4] hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                    }`}
                 >
                   Create Account
                 </button>
@@ -1108,11 +1258,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     setErrorMessage(null);
                     setSuccessMessage(null);
                   }}
-                  className={`min-h-[44px] sm:min-h-[38px] px-2 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    mode === 'reset'
-                      ? 'bg-[#7F1D1D] text-white shadow-xs'
-                      : 'text-[#57534E] dark:text-[#E7E0D4] hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
-                  }`}
+                  className={`min-h-[44px] sm:min-h-[38px] px-2 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${mode === 'reset'
+                    ? 'bg-[#7F1D1D] text-white shadow-xs'
+                    : 'text-[#57534E] dark:text-[#E7E0D4] hover:text-[#1C1917] dark:hover:text-[#FAF8F5]'
+                    }`}
                 >
                   Reset Password
                 </button>
@@ -1195,11 +1344,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       {/* Option 1: General User (AI Tools Only) */}
                       <div
                         onClick={() => setAccountIntent('general')}
-                        className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between text-left ${
-                          accountIntent === 'general'
-                            ? 'border-[#7F1D1D] bg-[#FEF2F2]/70 dark:bg-[#3F1014]/40 text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
-                            : 'border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
-                        }`}
+                        className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between text-left ${accountIntent === 'general'
+                          ? 'border-[#7F1D1D] bg-[#FEF2F2]/70 dark:bg-[#3F1014]/40 text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
+                          : 'border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
@@ -1224,11 +1372,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       {/* Option 2: School Management (Admin/Teacher) */}
                       <div
                         onClick={() => setAccountIntent('sms')}
-                        className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between text-left ${
-                          accountIntent === 'sms'
-                            ? 'border-[#7F1D1D] bg-[#FEF2F2]/70 dark:bg-[#3F1014]/40 text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
-                            : 'border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
-                        }`}
+                        className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between text-left ${accountIntent === 'sms'
+                          ? 'border-[#7F1D1D] bg-[#FEF2F2]/70 dark:bg-[#3F1014]/40 text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
+                          : 'border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
@@ -1253,11 +1400,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       {/* Option 3: Parent / Guardian (Read-Only Child Portal) */}
                       <div
                         onClick={() => setAccountIntent('parent')}
-                        className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between text-left ${
-                          accountIntent === 'parent'
-                            ? 'border-[#7F1D1D] bg-[#FEF2F2]/70 dark:bg-[#3F1014]/40 text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
-                            : 'border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
-                        }`}
+                        className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between text-left ${accountIntent === 'parent'
+                          ? 'border-[#7F1D1D] bg-[#FEF2F2]/70 dark:bg-[#3F1014]/40 text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
+                          : 'border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
@@ -1282,11 +1428,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       {/* Option 4: Student (Read-Only Student Portal) */}
                       <div
                         onClick={() => setAccountIntent('student')}
-                        className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between text-left sm:col-span-3 ${
-                          accountIntent === 'student'
-                            ? 'border-[#C2410C] bg-[#FFF7ED]/70 dark:bg-[#7C2D12]/40 text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
-                            : 'border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
-                        }`}
+                        className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between text-left sm:col-span-3 ${accountIntent === 'student'
+                          ? 'border-[#C2410C] bg-[#FFF7ED]/70 dark:bg-[#7C2D12]/40 text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
+                          : 'border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] hover:border-[#D6CCC2] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#57534E] dark:text-[#D6CCC2]'
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
@@ -1325,11 +1470,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           {/* Option 1: Register New School (Admin/Principal) */}
                           <div
                             onClick={() => setSmsRoleIntent('admin')}
-                            className={`p-2.5 rounded-lg border-2 cursor-pointer transition-all flex items-start gap-2.5 text-left ${
-                              smsRoleIntent === 'admin'
-                                ? 'border-[#7F1D1D] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
-                                : 'border-[#FECACA]/70 dark:border-[#7F1D1D]/60 hover:border-[#7F1D1D] bg-white/60 dark:bg-[#211415]/50 text-[#57534E] dark:text-[#D6CCC2]'
-                            }`}
+                            className={`p-2.5 rounded-lg border-2 cursor-pointer transition-all flex items-start gap-2.5 text-left ${smsRoleIntent === 'admin'
+                              ? 'border-[#7F1D1D] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
+                              : 'border-[#FECACA]/70 dark:border-[#7F1D1D]/60 hover:border-[#7F1D1D] bg-white/60 dark:bg-[#211415]/50 text-[#57534E] dark:text-[#D6CCC2]'
+                              }`}
                           >
                             <input
                               type="radio"
@@ -1356,11 +1500,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           {/* Option 2: Join Existing School (Teacher) */}
                           <div
                             onClick={() => setSmsRoleIntent('teacher')}
-                            className={`p-2.5 rounded-lg border-2 cursor-pointer transition-all flex items-start gap-2.5 text-left ${
-                              smsRoleIntent === 'teacher'
-                                ? 'border-[#7F1D1D] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
-                                : 'border-[#FECACA]/70 dark:border-[#7F1D1D]/60 hover:border-[#7F1D1D] bg-white/60 dark:bg-[#211415]/50 text-[#57534E] dark:text-[#D6CCC2]'
-                            }`}
+                            className={`p-2.5 rounded-lg border-2 cursor-pointer transition-all flex items-start gap-2.5 text-left ${smsRoleIntent === 'teacher'
+                              ? 'border-[#7F1D1D] bg-[#FFFDF9] dark:bg-[#2C1215] text-[#1C1917] dark:text-[#FAF8F5] shadow-xs'
+                              : 'border-[#FECACA]/70 dark:border-[#7F1D1D]/60 hover:border-[#7F1D1D] bg-white/60 dark:bg-[#211415]/50 text-[#57534E] dark:text-[#D6CCC2]'
+                              }`}
                           >
                             <input
                               type="radio"
@@ -1978,21 +2121,54 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         ? 'Admin Official Email (Login ID) *'
                         : 'Teacher Official Email (Login ID) *'
                       : mode === 'signup' && accountIntent === 'parent'
-                      ? 'Parent Email Address (matches school record if pre-linked) *'
-                      : mode === 'signin'
-                      ? 'Email Address or Student GR / ID *'
-                      : 'Email Address *'}
+                        ? 'Parent Email Address (matches school record if pre-linked) *'
+                        : mode === 'signin'
+                          ? 'Email Address or Student GR / ID *'
+                          : 'Email Address *'}
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type={mode === 'signup' ? 'email' : 'text'}
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        // Trigger auto-school lookup for ANY portal ID format (PAK-...-P-... or PAK-...-S-... or GR-... or std_...)
+                        // Use isGrOrStudentIdInput to catch partial input, but only fetch if it looks like a portal ID pattern
+                        const val = e.target.value.trim();
+                        if (mode === 'signin' && isGrOrStudentIdInput(val)) {
+                          const looksLikePortalId = val.toUpperCase().includes('-P-') || val.toUpperCase().includes('-S-') || /^GR-/i.test(val) || /^std_/i.test(val);
+                          if (looksLikePortalId) {
+                            console.log('[AUTO SCHOOL] checking:', val);
+                            fetchPortalLookupFromFirestore(val).then((res) => {
+                              console.log('[AUTO SCHOOL] lookup result:', res);
+                              if (res?.schoolId) {
+                                console.log('[AUTO SCHOOL] portalLookup fetch for', val, '→ schoolId:', res.schoolId, 'recordId:', res.recordId);
+                                setLoginSchoolId(res.schoolId);
+                                if (res.recordId) {
+                                  setLoginGrNumber(res.recordId);
+                                }
+                                if (res.role) {
+                                  setAccountIntent(res.role);
+                                }
+                                // Also set semisCode for dropdown
+                                const schoolPool = availableSchools.length > 0 ? availableSchools : registeredSchools;
+                                const found = schoolPool.find((s) => s.id === res.schoolId);
+                                if (found) {
+                                  setLoginTargetSemisCode(found.semisCode);
+                                  setLoginIsManualSemis(false);
+                                } else {
+                                  setLoginIsManualSemis(true);
+                                }
+                              }
+                            });
+                          }
+                        }
+                      }}
                       autoCapitalize="none"
                       placeholder={
                         mode === 'signin'
-                          ? 'Email (teacher@...) or Student GR / ID (e.g., GR-1001)'
+                          ? 'Email (teacher@...) or Student GR / ID (e.g., GR-1001, PAK-...-S-...)'
                           : 'teacher@seld.gos.pk or Gmail address'
                       }
                       className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#D6CCC2] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215]/90 text-[#1C1917] dark:text-[#FAF8F5] focus:outline-none focus:ring-2 focus:ring-[#7F1D1D]"
@@ -2099,18 +2275,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   {loading
                     ? 'Processing Authentication...'
                     : mode === 'signin'
-                    ? 'Sign In to Portal & AtlierCV ID'
-                    : mode === 'signup'
-                    ? accountIntent === 'sms'
-                      ? smsRoleIntent === 'admin'
-                        ? 'Submit School Registration & Create Account'
-                        : 'Submit Join Request & Create Account'
-                      : accountIntent === 'parent'
-                      ? 'Verify Child & Create Parent Account'
-                      : accountIntent === 'student'
-                      ? 'Verify Student & Create Account'
-                      : 'Create Unified Account'
-                    : 'Send Password Reset Email'}
+                      ? 'Sign In to Portal & AtlierCV ID'
+                      : mode === 'signup'
+                        ? accountIntent === 'sms'
+                          ? smsRoleIntent === 'admin'
+                            ? 'Submit School Registration & Create Account'
+                            : 'Submit Join Request & Create Account'
+                          : accountIntent === 'parent'
+                            ? 'Verify Child & Create Parent Account'
+                            : accountIntent === 'student'
+                              ? 'Verify Student & Create Account'
+                              : 'Create Unified Account'
+                        : 'Send Password Reset Email'}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>

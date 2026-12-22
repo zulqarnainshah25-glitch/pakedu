@@ -1,0 +1,1890 @@
+﻿rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // =========================================================================
+    // Global Safety Net (Default-Deny Catch-All)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Core Identity, Validation & Role-Based Access Control (RBAC) Helpers
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Super Admin: Prefer custom claim request.auth.token.superAdmin == true (NOT an email check)
+    // with user doc role 'super-admin' or isSuperAdmin == true as fallback
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        request.auth.token.get('superAdmin', false) == true ||
+        request.auth.token.get('role', '') == 'super-admin' ||
+        (hasUserDoc() && (
+          userDoc().get('isSuperAdmin', false) == true ||
+          (userDoc().get('role', '') == 'super-admin' && userDoc().get('status', 'active') == 'active')
+        ))
+      );
+    }
+
+    // School Staff Member: Active teacher, admin, or principal belonging to schoolId (strictly excludes Super Admin and parents)
+    function isSchoolMember(schoolId) {
+      return hasUserDoc() &&
+        userDoc().get('status', '') == 'active' &&
+        userDoc().get('schoolId', '') == schoolId &&
+        (userDoc().get('role', '') in ['teacher', 'admin', 'principal']);
+    }
+
+    // Verified Parent Member: Active parent linked strictly to a single child in schoolId
+    function isSchoolParent(schoolId) {
+      return hasUserDoc() &&
+        userDoc().get('status', '') == 'active' &&
+        userDoc().get('schoolId', '') == schoolId &&
+        userDoc().get('role', '') == 'parent';
+    }
+
+    // Verified Student Member: Active student linked strictly to their own studentId in schoolId
+    function isSchoolStudent(schoolId) {
+      return hasUserDoc() &&
+        userDoc().get('status', '') == 'active' &&
+        userDoc().get('schoolId', '') == schoolId &&
+        userDoc().get('role', '') == 'student';
+    }
+
+    function isSchoolStudentInClass(schoolId, targetClassId) {
+      return isSchoolStudent(schoolId) &&
+        userDoc().get('studentId', '') != '' &&
+        exists(/databases/$(database)/documents/schools/$(schoolId)/students/$(userDoc().get('studentId', ''))) &&
+        targetClassId == get(/databases/$(database)/documents/schools/$(schoolId)/students/$(userDoc().get('studentId', ''))).data.get('classId', '');
+    }
+
+    function isSchoolParentInClass(schoolId, targetClassId) {
+      return isSchoolParent(schoolId) &&
+        userDoc().get('childStudentId', '') != '' &&
+        exists(/databases/$(database)/documents/schools/$(schoolId)/students/$(userDoc().get('childStudentId', ''))) &&
+        targetClassId == get(/databases/$(database)/documents/schools/$(schoolId)/students/$(userDoc().get('childStudentId', ''))).data.get('classId', '');
+    }
+
+    function parentLinkDoc(linkId) {
+      return get(/databases/$(database)/documents/parentLinks/$(linkId)).data;
+    }
+
+    function studentLinkDoc(linkId) {
+      return get(/databases/$(database)/documents/studentLinks/$(linkId)).data;
+    }
+
+    // Server-side verification of Parent Portal claim against Admin/Incharge /parentLinks record
+    function isVerifiedParentClaim(data) {
+      return isSignedIn() &&
+        data.get('parentLinkId', '') is string &&
+        isValidId(data.get('parentLinkId', '')) &&
+        exists(/databases/$(database)/documents/parentLinks/$(data.get('parentLinkId', ''))) &&
+        parentLinkDoc(data.get('parentLinkId', '')).schoolId == data.get('schoolId', '') &&
+        parentLinkDoc(data.get('parentLinkId', '')).studentId == data.get('childStudentId', '') &&
+        parentLinkDoc(data.get('parentLinkId', '')).grNumber == data.get('childGrNumber', '') &&
+        (
+          (
+            parentLinkDoc(data.get('parentLinkId', '')).get('parentEmail', '') != '' &&
+            request.auth.token.email != null &&
+            parentLinkDoc(data.get('parentLinkId', '')).get('parentEmail', '').lower() == request.auth.token.email.lower()
+          ) || (
+            parentLinkDoc(data.get('parentLinkId', '')).get('inviteCode', '') != '' &&
+            data.get('linkedInviteCode', '') == parentLinkDoc(data.get('parentLinkId', '')).get('inviteCode', '')
+          ) || (
+            parentLinkDoc(data.get('parentLinkId', '')).get('guardianPhone', '') != '' &&
+            data.get('phone', '') == parentLinkDoc(data.get('parentLinkId', '')).get('guardianPhone', '')
+          )
+        );
+    }
+
+    // Server-side verification of Student Portal claim against Admin/Incharge /studentLinks record
+    function isVerifiedStudentClaim(data) {
+      return isSignedIn() &&
+        data.get('studentLinkId', '') is string &&
+        isValidId(data.get('studentLinkId', '')) &&
+        exists(/databases/$(database)/documents/studentLinks/$(data.get('studentLinkId', ''))) &&
+        studentLinkDoc(data.get('studentLinkId', '')).schoolId == data.get('schoolId', '') &&
+        studentLinkDoc(data.get('studentLinkId', '')).studentId == data.get('studentId', '') &&
+        studentLinkDoc(data.get('studentLinkId', '')).grNumber == data.get('studentGrNumber', '') &&
+        (
+          (
+            studentLinkDoc(data.get('studentLinkId', '')).get('studentEmail', '') != '' &&
+            request.auth.token.email != null &&
+            studentLinkDoc(data.get('studentLinkId', '')).get('studentEmail', '').lower() == request.auth.token.email.lower()
+          ) || (
+            studentLinkDoc(data.get('studentLinkId', '')).get('inviteCode', '') != '' &&
+            data.get('linkedInviteCode', '') == studentLinkDoc(data.get('studentLinkId', '')).get('inviteCode', '')
+          )
+        );
+    }
+
+    // School Admin: Strictly school-level Admin or Principal (excludes Super Admin from direct tenant mutations)
+    function isSchoolAdmin(schoolId) {
+      return isSchoolMember(schoolId) &&
+        (userDoc().get('role', '') == 'admin' || userDoc().get('role', '') == 'principal');
+    }
+
+    // Verified Faculty Author: Teacher or Admin with status 'active'
+    function canAuthorSyllabus() {
+      return isSuperAdmin() || (
+        hasUserDoc() &&
+        userDoc().get('status', '') == 'active' &&
+        (userDoc().get('role', '') in ['teacher', 'admin', 'principal'])
+      );
+    }
+
+    // =========================================================================
+    // Validation Schemas for School Management System (SMS) Documents
+    // =========================================================================
+    function isValidClassSection(data) {
+      return data.keys().hasAll(['id', 'grade', 'section', 'medium', 'academicYear']) &&
+        data.keys().hasOnly(['id', 'grade', 'section', 'medium', 'academicYear', 'classTeacherId', 'classTeacherName', 'roomNumber', 'totalStudents', 'capacity', 'createdAt', 'updatedAt']) &&
+        data.id is string && isValidId(data.id) &&
+        data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 50 &&
+        data.section is string && data.section.size() >= 1 && data.section.size() <= 50 &&
+        data.medium is string && (data.medium == 'English' || data.medium == 'Urdu' || data.medium == 'Sindhi') &&
+        data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['id', 'grNumber', 'fullName', 'fatherName', 'gender', 'classId', 'guardianPhone', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'grNumber', 'fullName', 'name', 'fatherName', 'gender', 'dob', 'admissionDate',
+          'classId', 'currentClassId', 'grade', 'currentGrade', 'section', 'currentSection',
+          'bFormNumber', 'bFormOrCnic', 'guardianPhone', 'address', 'status',
+          'concessionId', 'concessionTitle', 'concessionType', 'concessionValue', 'advanceBalance',
+          'photoUrl', 'parentEmail', 'parentUid', 'parentInviteCode', 'parentLinkedAt',
+          'studentEmail', 'studentUid', 'studentInviteCode', 'studentLinkedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.grNumber is string && data.grNumber.size() >= 1 && data.grNumber.size() <= 50 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.fatherName is string && data.fatherName.size() >= 1 && data.fatherName.size() <= 120 &&
+        data.guardianPhone is string && data.guardianPhone.size() >= 5 && data.guardianPhone.size() <= 30 &&
+        data.gender is string && (data.gender == 'Male' || data.gender == 'Female' || data.gender == 'Other') &&
+        data.classId is string && isValidId(data.classId) &&
+        data.status is string && (data.status in ['active', 'struck_off', 'transferred', 'graduated', 'Active', 'Struck Off', 'SLC Issued', 'Passed Out']);
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['id', 'schoolId', 'classId', 'date', 'records']) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'classId', 'grade', 'section', 'date', 'records',
+          'conductedBy', 'conductedByUid', 'markedByUid', 'markedByName', 'markedAt',
+          'summary', 'notes', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.classId is string && isValidId(data.classId) &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+        data.records is map;
+    }
+
+    function isValidFeeStructure(data) {
+      return data.keys().hasAll(['id', 'schoolId', 'classId', 'grade', 'monthlyTuitionFee']) &&
+        data.keys().hasOnly(['id', 'schoolId', 'classId', 'grade', 'monthlyTuitionFee', 'admissionFee', 'examFee', 'customCharges', 'academicYear', 'updatedAt']) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.classId is string && isValidId(data.classId) &&
+        data.monthlyTuitionFee is number;
+    }
+
+    function isValidFeePayment(data) {
+      return data.keys().hasAll(['id', 'schoolId', 'studentId', 'month', 'netAmount', 'paidAmount', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'studentId', 'studentName', 'grNumber', 'classId', 'grade', 'section',
+          'month', 'monthLabel', 'academicYear', 'baseAmount', 'customChargesAmount',
+          'discount', 'concessionId', 'concessionTitle', 'concessionPercent',
+          'netAmount', 'paidAmount', 'pendingBalance', 'advanceUsed', 'advanceGenerated',
+          'allocatedNextMonth', 'installments',
+          'status', 'paymentDate', 'paymentMethod', 'receiptNumber', 'notes',
+          'recordedByUid', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.studentId is string && isValidId(data.studentId) &&
+        data.month is string &&
+        data.netAmount is number &&
+        data.paidAmount is number &&
+        (data.status == 'paid' || data.status == 'unpaid' || data.status == 'partial');
+    }
+
+    function isValidFeeConcession(data) {
+      return data.keys().hasAll(['id', 'schoolId', 'title', 'discountType', 'value']) &&
+        data.keys().hasOnly(['id', 'schoolId', 'title', 'discountType', 'value', 'description', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        (data.discountType == 'percentage' || data.discountType == 'fixed') &&
+        data.value is number && data.value >= 0;
+    }
+
+    function isValidExam(data) {
+      return data.keys().hasAll(['id', 'schoolId', 'title', 'classIds', 'subjects', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'title', 'termType', 'academicYear', 'startDate', 'endDate',
+          'classIds', 'subjects', 'status', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.classIds is list &&
+        data.subjects is list && data.subjects.size() >= 1 &&
+        (data.status in ['draft', 'published', 'archived']);
+    }
+
+    function isValidExamMarks(data) {
+      return data.keys().hasAll(['id', 'schoolId', 'examId', 'classId', 'studentId', 'subjectMarks']) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'examId', 'classId', 'studentId', 'studentName', 'grNumber',
+          'grade', 'section', 'subjectMarks', 'absentSubjects', 'remarks',
+          'totalObtained', 'totalMax', 'percentage', 'overallGrade', 'resultStatus',
+          'enteredByUid', 'enteredByName', 'enteredAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.examId is string && isValidId(data.examId) &&
+        data.classId is string && isValidId(data.classId) &&
+        data.studentId is string && isValidId(data.studentId) &&
+        data.subjectMarks is map;
+    }
+
+    function isValidSalaryStructure(data) {
+      return data.keys().hasAll(['id', 'schoolId', 'employeeId', 'employeeName', 'basicSalary', 'allowances', 'deductions', 'netSalary']) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'employeeId', 'employeeUid', 'employeeName', 'employeeEmail',
+          'designation', 'employeeType', 'bpsGrade', 'cnic', 'phone',
+          'bankName', 'bankAccountTitle', 'accountNumber',
+          'basicSalary', 'allowances', 'deductions',
+          'totalAllowances', 'grossSalary', 'totalDeductions', 'netSalary',
+          'notes', 'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+          'lastAction', 'auditTrail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.employeeId is string && isValidId(data.employeeId) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120 &&
+        data.basicSalary is number && data.basicSalary >= 0 &&
+        data.allowances is list &&
+        data.deductions is list &&
+        data.netSalary is number && data.netSalary >= 0;
+    }
+
+    function isValidPayslip(data) {
+      return data.keys().hasAll(['id', 'payslipNumber', 'schoolId', 'month', 'employeeId', 'employeeName', 'basicSalary', 'netSalary', 'status', 'isFinalized']) &&
+        data.keys().hasOnly([
+          'id', 'payslipNumber', 'schoolId', 'month', 'monthLabel', 'year', 'monthNumber',
+          'employeeId', 'employeeUid', 'employeeName', 'employeeEmail',
+          'designation', 'employeeType', 'bpsGrade', 'cnic', 'phone',
+          'bankName', 'bankAccountTitle', 'accountNumber',
+          'basicSalary', 'allowances', 'deductions',
+          'totalAllowances', 'grossSalary', 'totalDeductions',
+          'adjustmentAmount', 'adjustmentReason', 'netSalary',
+          'status', 'isFinalized', 'finalizedAt', 'paymentDate', 'paymentMethod', 'transactionRef',
+          'notes', 'generatedByUid', 'generatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.month is string && data.month.size() >= 6 && data.month.size() <= 16 &&
+        data.employeeId is string && isValidId(data.employeeId) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120 &&
+        data.basicSalary is number && data.basicSalary >= 0 &&
+        data.netSalary is number && data.netSalary >= 0 &&
+        data.isFinalized is bool &&
+        (data.status in ['draft', 'finalized', 'paid']);
+    }
+
+    function isTeacherPayslipPortalEnabled(schoolId) {
+      return !exists(/databases/$(database)/documents/schools/$(schoolId)/payrollSettings/config) ||
+        get(/databases/$(database)/documents/schools/$(schoolId)/payrollSettings/config).data.get('teacherPayslipAccessEnabled', true) == true;
+    }
+
+    function isValidSchoolLessonPlan(data) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'classId', 'grade', 'teacherId', 'subject', 'chapter', 'topic', 'slos', 'sharedWithParents'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'classId', 'grade', 'section', 'teacherId', 'teacherUid', 'teacherName',
+          'board', 'curriculumSection', 'subject', 'chapter', 'topic', 'duration', 'planType', 'syllabusSource',
+          'slos', 'previousKnowledge', 'teachingAids', 'introduction', 'procedure', 'teacherActivities',
+          'studentActivities', 'assessment', 'homework', 'vocabulary', 'lifeSkills', 'teacherReflection',
+          'questions', 'exercise', 'worksheetPrompt', 'bloomAssessment',
+          'sharedWithParents', 'sharedAt', 'reviewedByAdmin', 'adminReviewNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.classId is string && isValidId(data.classId) &&
+        data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+        data.chapter is string && data.chapter.size() >= 1 && data.chapter.size() <= 240 &&
+        data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 240 &&
+        data.sharedWithParents is bool;
+    }
+
+    function isValidSchoolQuestionPaper(data) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'classId', 'subject', 'difficulty', 'totalMarks', 'language', 'syllabusCovered', 'paper', 'attachedToExam'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'examId', 'examTitle', 'attachedToExam', 'attachedAt',
+          'classId', 'className', 'grade', 'section', 'subject', 'difficulty', 'totalMarks',
+          'timeAllowed', 'language', 'syllabusCovered', 'linkedLessonPlanIds', 'linkedLessonPlanTopics',
+          'generationSource', 'paper', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && isValidId(data.schoolId) &&
+        data.classId is string && isValidId(data.classId) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+        (data.difficulty in ['Easy', 'Medium', 'Hard']) &&
+        (data.language in ['English', 'Urdu', 'Sindhi']) &&
+        data.totalMarks is number && data.totalMarks >= 10 && data.totalMarks <= 200 &&
+        data.attachedToExam is bool &&
+        data.paper is map;
+    }
+
+    // =========================================================================
+    // Validation & Plan Helpers for SaaS Billing (/platform/plans & /schools/{id}/subscription|payments)
+    // =========================================================================
+    function isValidSubscriptionPlan(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'tier', 'pricePkr', 'duration', 'isActive', 'features'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'tier', 'description', 'pricePkr', 'yearlyPricePkr',
+          'duration', 'durationDays', 'maxStudents', 'maxTeachers',
+          'highlights', 'isActive', 'isDefaultTrial', 'sortOrder', 'features',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        (data.tier in ['free_trial', 'basic', 'pro', 'enterprise']) &&
+        data.pricePkr is number && data.pricePkr >= 0 && data.pricePkr <= 10000000 &&
+        (data.duration in ['trial', 'monthly', 'yearly']) &&
+        data.isActive is bool &&
+        data.features is map &&
+        data.features.keys().hasAll(['aiLessonPlanner', 'aiQuestionPaper', 'smsNotifications']);
+    }
+
+    function isValidSchoolSubscription(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'planId', 'planName', 'tier', 'status',
+        'billingCycle', 'pricePkr', 'startDate', 'expiresAt', 'graceEndsAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'planId', 'planName', 'tier', 'status',
+          'billingCycle', 'pricePkr', 'startDate', 'expiresAt', 'gracePeriodDays', 'graceEndsAt',
+          'trialExtendedDays', 'lastPaymentId', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        data.planId is string && isValidId(data.planId) &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 80 &&
+        (data.tier in ['free_trial', 'basic', 'pro', 'enterprise']) &&
+        (data.status in ['trial', 'active', 'grace_period', 'expired']) &&
+        (data.billingCycle in ['trial', 'monthly', 'yearly']) &&
+        data.pricePkr is number && data.pricePkr >= 0 &&
+        data.startDate is string && data.expiresAt is string && data.graceEndsAt is string;
+    }
+
+    function isValidBillingPayment(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'planId', 'planName', 'tier', 'billingCycle',
+        'amountPkr', 'gateway', 'status', 'transactionRef', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'planId', 'planName', 'tier', 'billingCycle',
+          'amountPkr', 'currency', 'gateway', 'status', 'transactionRef',
+          'transactionId', 'proofScreenshotDataUrl', 'proofFileName', 'walletNumber', 'submittedAt',
+          'reviewedByUid', 'reviewedByName', 'reviewedAt', 'reviewNotes',
+          'checkoutSessionId', 'customerPhone', 'customerEmail', 'failureReason',
+          'initiatedByUid', 'initiatedByName', 'paidAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        data.planId is string && isValidId(data.planId) &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 80 &&
+        (data.tier in ['free_trial', 'basic', 'pro', 'enterprise']) &&
+        (data.billingCycle in ['monthly', 'yearly']) &&
+        data.amountPkr is number && data.amountPkr >= 0 &&
+        (data.gateway in ['safepay', 'jazzcash', 'easypaisa', 'manual_super_admin']) &&
+        (data.status in ['pending', 'pending_verification', 'succeeded', 'failed', 'rejected', 'refunded']) &&
+        data.transactionRef is string && data.transactionRef.size() >= 3 && data.transactionRef.size() <= 160 &&
+        data.createdAt is string;
+    }
+
+    function schoolSubPath(schoolId) {
+      return /databases/$(database)/documents/schools/$(schoolId)/subscription/current;
+    }
+
+    function hasSchoolSubDoc(schoolId) {
+      return exists(schoolSubPath(schoolId));
+    }
+
+    function schoolSubData(schoolId) {
+      return get(schoolSubPath(schoolId)).data;
+    }
+
+    function hasActiveSubscriptionTier(schoolId, allowedTiers) {
+      return hasSchoolSubDoc(schoolId) &&
+        (schoolSubData(schoolId).get('status', 'expired') in ['active', 'trial']) &&
+        (schoolSubData(schoolId).get('tier', 'free_trial') in allowedTiers);
+    }
+
+    function canWriteLessonPlansByPlan(schoolId) {
+      return hasActiveSubscriptionTier(schoolId, ['basic', 'pro', 'enterprise']);
+    }
+
+    function canWriteQuestionPapersByPlan(schoolId) {
+      return hasActiveSubscriptionTier(schoolId, ['pro', 'enterprise']);
+    }
+
+    function hasVerifiedBillingPayment(schoolId, subData) {
+      return ('lastPaymentId' in subData) &&
+        subData.lastPaymentId is string &&
+        isValidId(subData.lastPaymentId) &&
+        exists(/databases/$(database)/documents/schools/$(schoolId)/payments/$(subData.lastPaymentId)) &&
+        get(/databases/$(database)/documents/schools/$(schoolId)/payments/$(subData.lastPaymentId)).data.get('status', '') == 'succeeded' &&
+        get(/databases/$(database)/documents/schools/$(schoolId)/payments/$(subData.lastPaymentId)).data.get('planId', '') == subData.planId &&
+        get(/databases/$(database)/documents/schools/$(schoolId)/payments/$(subData.lastPaymentId)).data.get('schoolId', '') == schoolId;
+    }
+
+    // =========================================================================
+    // Validation Helpers for SMS / WhatsApp Notifications
+    // =========================================================================
+    function isValidNotificationTemplate(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'type', 'name', 'bodyTemplate', 'defaultChannel', 'isEnabled', 'autoTrigger'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'type', 'name', 'bodyTemplate', 'defaultChannel',
+          'isEnabled', 'autoTrigger', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.type in ['absent_alert', 'fee_reminder', 'result_published', 'custom']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.bodyTemplate is string && data.bodyTemplate.size() >= 1 && data.bodyTemplate.size() <= 1000 &&
+        (data.defaultChannel in ['sms', 'whatsapp', 'email']) &&
+        data.isEnabled is bool &&
+        data.autoTrigger is bool;
+    }
+
+    function isValidNotificationSettings(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'enabled', 'providerMode', 'testMode', 'autoFeeReminderEnabled'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'enabled', 'providerMode', 'testMode',
+          'autoFeeReminderEnabled', 'autoFeeReminderDayOfMonth',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]) &&
+        data.id == 'config' &&
+        data.schoolId == schoolId &&
+        data.enabled is bool &&
+        (data.providerMode in ['mock', 'twilio', 'zong']) &&
+        data.testMode is bool &&
+        data.autoFeeReminderEnabled is bool;
+    }
+
+    function isValidNotificationQueueItem(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'templateId', 'templateType', 'triggerSource',
+        'channel', 'recipientName', 'messageBody', 'status', 'attempts', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'templateId', 'templateType', 'triggerSource',
+          'channel', 'recipientName', 'recipientPhone', 'recipientEmail',
+          'studentId', 'studentName', 'grNumber', 'className', 'messageBody',
+          'status', 'providerUsed', 'providerMessageId', 'errorMessage',
+          'attempts', 'dedupeKey', 'createdByUid', 'createdByName',
+          'createdAt', 'sentAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.templateType in ['absent_alert', 'fee_reminder', 'result_published', 'custom']) &&
+        (data.triggerSource in ['attendance_auto', 'fee_manual', 'fee_scheduled', 'exam_auto', 'custom_broadcast', 'chat_message', 'support_ticket']) &&
+        (data.channel in ['sms', 'whatsapp', 'email']) &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 140 &&
+        data.messageBody is string && data.messageBody.size() >= 1 && data.messageBody.size() <= 1200 &&
+        (data.status in ['Pending', 'Sent', 'Failed']) &&
+        data.attempts is number && data.attempts >= 0 &&
+        data.createdAt is string;
+    }
+
+    function isValidParentNotificationPrefs(data, schoolId, studentId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'studentId', 'channels', 'alerts'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'studentId', 'parentUid', 'parentName',
+          'channels', 'alerts', 'smsPhone', 'whatsappPhone', 'email', 'updatedAt'
+        ]) &&
+        data.id == studentId &&
+        data.schoolId == schoolId &&
+        data.studentId == studentId &&
+        data.channels is map &&
+        data.channels.keys().hasAll(['sms', 'whatsapp', 'email']) &&
+        data.alerts is map &&
+        data.alerts.keys().hasAll(['absentAlert', 'feeReminder', 'resultPublished', 'announcements']);
+    }
+
+    function isValidExportHistoryRecord(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'exportType', 'format', 'status',
+        'recordCount', 'fileName', 'fileSize', 'downloadUrl', 'accessToken',
+        'requestedByUid', 'requestedByRole', 'createdAt', 'expiresAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'exportType', 'format', 'status',
+          'recordCount', 'fileName', 'fileSize', 'fileSizeLabel', 'downloadUrl', 'accessToken',
+          'requestedByUid', 'requestedByName', 'requestedByRole',
+          'monthFilter', 'errorMessage', 'createdAt', 'expiresAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.exportType in ['students', 'teachers', 'fees', 'attendance', 'exams', 'complete_backup']) &&
+        (data.format in ['csv', 'xlsx', 'zip']) &&
+        (data.status in ['pending', 'completed', 'failed']) &&
+        data.recordCount is number && data.recordCount >= 0 &&
+        data.fileSize is number && data.fileSize >= 0 &&
+        data.requestedByUid == request.auth.uid;
+    }
+
+    function isValidBackupScheduleSettings(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'enabled', 'frequency', 'exportType', 'format'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'enabled', 'frequency', 'dayOfWeek', 'dayOfMonth',
+          'exportType', 'format', 'recipientEmail', 'lastRunAt', 'nextRunAt',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]) &&
+        data.id == 'config' &&
+        data.schoolId == schoolId &&
+        data.enabled is bool &&
+        (data.frequency in ['daily', 'weekly', 'monthly']) &&
+        (data.exportType in ['students', 'teachers', 'fees', 'attendance', 'exams', 'complete_backup']) &&
+        (data.format in ['csv', 'xlsx', 'zip']);
+    }
+
+    function isValidSchoolAnalyticsSnapshot(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'granularity', 'periodKey', 'periodLabel',
+        'totalStudents', 'activeStudents', 'totalTeachers', 'totalClasses',
+        'maleCount', 'femaleCount', 'attendancePct', 'feeCollected', 'feePending',
+        'feeDefaultersCount', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'granularity', 'periodKey', 'periodLabel',
+          'totalStudents', 'activeStudents', 'totalTeachers', 'totalClasses',
+          'maleCount', 'femaleCount', 'attendancePct', 'attendanceDaysMarked',
+          'feeCollected', 'feePending', 'feeDefaultersCount', 'newAdmissionsCount',
+          'totalHomeworkCount', 'activeHomeworkCount',
+          'classFeeBreakdown', 'classAttendanceBreakdown', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.granularity in ['daily', 'monthly']) &&
+        data.totalStudents is number && data.totalStudents >= 0 &&
+        data.activeStudents is number && data.activeStudents >= 0 &&
+        data.totalTeachers is number && data.totalTeachers >= 0 &&
+        data.totalClasses is number && data.totalClasses >= 0 &&
+        data.maleCount is number && data.maleCount >= 0 &&
+        data.femaleCount is number && data.femaleCount >= 0 &&
+        data.attendancePct is number && data.attendancePct >= 0 && data.attendancePct <= 100 &&
+        data.feeCollected is number && data.feeCollected >= 0 &&
+        data.feePending is number && data.feePending >= 0 &&
+        data.feeDefaultersCount is number && data.feeDefaultersCount >= 0;
+    }
+
+    function isValidAuditLog(data, schoolId) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'action', 'description',
+        'performedByUid', 'performedByName', 'performedByRole',
+        'targetId', 'targetType', 'timestamp'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'action', 'description',
+          'performedByUid', 'performedByName', 'performedByRole',
+          'targetId', 'targetType', 'timestamp', 'ipAddress', 'metadata'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId == schoolId &&
+        (data.action in [
+          'student_added', 'student_edited', 'student_deleted',
+          'fee_structure_changed', 'fee_collected',
+          'teacher_approved', 'teacher_rejected',
+          'salary_paid', 'exam_created', 'exam_published', 'marks_entered',
+          'subscription_changed', 'login', 'logout'
+        ]) &&
+        data.description is string && data.description.size() >= 3 && data.description.size() <= 1000 &&
+        data.performedByUid is string && data.performedByUid == request.auth.uid &&
+        data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 200 &&
+        (data.performedByRole in ['admin', 'principal', 'teacher', 'super-admin', 'parent', 'student']) &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 200 &&
+        (data.targetType in ['student', 'fee_structure', 'fee', 'teacher', 'salary', 'exam', 'marks', 'subscription', 'auth']) &&
+        data.timestamp == request.time;
+    }
+
+    function isValidAuditRetentionSettings(data, schoolId) {
+      return data.keys().hasAll(['id', 'schoolId', 'retentionDays']) &&
+        data.keys().hasOnly(['id', 'schoolId', 'retentionDays', 'updatedByUid', 'updatedByName', 'updatedAt']) &&
+        data.id == 'config' &&
+        data.schoolId == schoolId &&
+        data.retentionDays is number &&
+        data.retentionDays >= 7 &&
+        data.retentionDays <= 3650;
+    }
+
+    // =========================================================================
+    // Validation Blueprints for Internal Chat & Support Tickets (Phase C)
+    // =========================================================================
+    function canParticipateInSchoolChat(schoolId) {
+      return !isSuperAdmin() &&
+        schoolId is string &&
+        schoolId.size() > 0 &&
+        (isSchoolMember(schoolId) || isSchoolParent(schoolId));
+    }
+
+    function isValidChatThread(data) {
+      return data.keys().hasAll([
+        'id', 'schoolId', 'participants', 'participantProfiles',
+        'lastMessage', 'lastMessageAt', 'unreadCountByUid', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolId', 'schoolName', 'participants', 'participantProfiles',
+          'lastMessage', 'lastMessageAt', 'lastSenderUid', 'unreadCountByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolId is string && data.schoolId.size() >= 1 &&
+        data.participants is list && data.participants.size() == 2 &&
+        data.participantProfiles is map &&
+        data.lastMessage is string && data.lastMessage.size() <= 4000 &&
+        data.lastMessageAt is string &&
+        data.unreadCountByUid is map &&
+        data.createdAt is string;
+    }
+
+    function isValidChatMessage(data, chatId, parentChat) {
+      return data.keys().hasAll([
+        'id', 'chatId', 'schoolId', 'senderUid', 'senderName',
+        'senderRole', 'text', 'timestamp'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'chatId', 'schoolId', 'senderUid', 'senderName',
+          'senderRole', 'text', 'attachments', 'timestamp'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.chatId == chatId &&
+        data.schoolId == parentChat.schoolId &&
+        data.senderUid == request.auth.uid &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 140 &&
+        (data.senderRole in ['admin', 'principal', 'teacher', 'parent']) &&
+        data.text is string && data.text.size() <= 4000 &&
+        (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 3)) &&
+        data.timestamp == request.time;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+        'id', 'ticketNumber', 'schoolId', 'schoolName', 'subject', 'description',
+        'category', 'priority', 'status', 'createdByUid', 'createdByName',
+        'createdByRole', 'replies', 'unreadBySuperAdmin', 'unreadBySchoolAdmin', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'ticketNumber', 'schoolId', 'schoolName', 'semisCode', 'subject', 'description',
+          'category', 'priority', 'status', 'createdByUid', 'createdByName', 'createdByEmail',
+          'createdByRole', 'attachments', 'replies', 'unreadBySuperAdmin',
+          'unreadBySchoolAdmin', 'lastReplyAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.ticketNumber is string && data.ticketNumber.size() >= 4 && data.ticketNumber.size() <= 40 &&
+        data.schoolId is string && data.schoolId.size() >= 1 &&
+        data.schoolName is string && data.schoolName.size() >= 1 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 200 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 5000 &&
+        (data.category in ['billing', 'bug_report', 'account_access', 'feature_request', 'general']) &&
+        (data.priority in ['low', 'medium', 'high']) &&
+        (data.status in ['open', 'in_progress', 'resolved', 'closed']) &&
+        (data.createdByRole in ['admin', 'principal']) &&
+        data.replies is list && data.replies.size() <= 200 &&
+        data.unreadBySuperAdmin is bool &&
+        data.unreadBySchoolAdmin is bool &&
+        (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 3)) &&
+        data.createdAt is string;
+    }
+
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'slug', 'excerpt', 'content', 'author', 'date', 'tags', 'published'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'slug', 'excerpt', 'content', 'author', 'authorUid',
+          'date', 'publishedAt', 'featuredImage', 'tags', 'published',
+          'seoTitle', 'seoDescription', 'readTimeMinutes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 220 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 140 &&
+        data.excerpt is string && data.excerpt.size() <= 600 &&
+        data.content is string && data.content.size() >= 10 && data.content.size() <= 60000 &&
+        data.author is string && data.author.size() >= 1 && data.author.size() <= 120 &&
+        data.date is string &&
+        data.tags is list && data.tags.size() <= 12 &&
+        data.published is bool;
+    }
+
+    function isValidContactInquiry(data) {
+      return data.keys().hasAll([
+        'id', 'schoolName', 'email', 'message', 'recipientEmail',
+        'status', 'emailStatus', 'source', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'id', 'schoolName', 'email', 'message', 'recipientEmail',
+          'status', 'emailStatus', 'smtpMessageId', 'errorMessage',
+          'source', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 200 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 4000 &&
+        data.recipientEmail == 'support.pakedu@gmail.com' &&
+        (data.status in ['emailed', 'email_failed', 'pending_email']) &&
+        (data.emailStatus in ['sent', 'failed', 'pending']) &&
+        data.source == 'web-contact-form' &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    // =========================================================================
+    // Validation Blueprint for SyllabusLessonPlan
+    // =========================================================================
+    function isValidSyllabusLessonPlan(data) {
+      return data.keys().hasAll([
+        'board', 'section', 'className', 'subject', 'chapter', 'topic', 'duration',
+        'planType', 'slos', 'previousKnowledge', 'teachingAids', 'introduction',
+        'procedure', 'teacherActivities', 'studentActivities', 'assessment',
+        'homework', 'vocabulary', 'lifeSkills', 'teacherReflection', 'questions',
+        'exercise', 'worksheetPrompt', 'bloomAssessment', 'visibility', 'authorId',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'board', 'section', 'className', 'subject', 'chapter', 'topic', 'duration',
+        'planType', 'slos', 'previousKnowledge', 'teachingAids', 'introduction',
+        'procedure', 'teacherActivities', 'studentActivities', 'assessment',
+        'homework', 'vocabulary', 'lifeSkills', 'teacherReflection', 'questions',
+        'exercise', 'worksheetPrompt', 'bloomAssessment', 'visibility', 'authorId',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.board is string && data.board.size() >= 1 && data.board.size() <= 50 &&
+      (data.board == 'Sindh STBB' || data.board == 'Punjab PTB') &&
+      data.section is string && data.section.size() >= 1 && data.section.size() <= 50 &&
+      (data.section == 'Primary' || data.section == 'Middle' || data.section == 'Secondary' || data.section == 'Higher Secondary') &&
+      data.className is string && data.className.size() >= 1 && data.className.size() <= 30 &&
+      data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+      data.chapter is string && data.chapter.size() >= 1 && data.chapter.size() <= 200 &&
+      data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 200 &&
+      data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 50 &&
+      data.planType is string && data.planType.size() >= 1 && data.planType.size() <= 20 &&
+      (data.planType == 'Daily' || data.planType == 'Weekly') &&
+      data.slos is string && data.slos.size() >= 1 && data.slos.size() <= 3000 &&
+      data.previousKnowledge is string && data.previousKnowledge.size() >= 1 && data.previousKnowledge.size() <= 2000 &&
+      data.teachingAids is string && data.teachingAids.size() >= 1 && data.teachingAids.size() <= 2000 &&
+      data.introduction is string && data.introduction.size() >= 1 && data.introduction.size() <= 3000 &&
+      data.procedure is string && data.procedure.size() >= 1 && data.procedure.size() <= 5000 &&
+      data.teacherActivities is string && data.teacherActivities.size() >= 1 && data.teacherActivities.size() <= 3000 &&
+      data.studentActivities is string && data.studentActivities.size() >= 1 && data.studentActivities.size() <= 3000 &&
+      data.assessment is string && data.assessment.size() >= 1 && data.assessment.size() <= 3000 &&
+      data.homework is string && data.homework.size() >= 1 && data.homework.size() <= 2000 &&
+      data.vocabulary is string && data.vocabulary.size() >= 1 && data.vocabulary.size() <= 4000 &&
+      data.lifeSkills is string && data.lifeSkills.size() >= 1 && data.lifeSkills.size() <= 2000 &&
+      data.teacherReflection is string && data.teacherReflection.size() >= 1 && data.teacherReflection.size() <= 2000 &&
+      data.questions is string && data.questions.size() >= 1 && data.questions.size() <= 4000 &&
+      data.exercise is string && data.exercise.size() >= 1 && data.exercise.size() <= 4000 &&
+      data.worksheetPrompt is string && data.worksheetPrompt.size() >= 1 && data.worksheetPrompt.size() <= 4000 &&
+      data.bloomAssessment is string && data.bloomAssessment.size() >= 1 && data.bloomAssessment.size() <= 4000 &&
+      data.visibility is string && data.visibility == 'public' &&
+      data.authorId is string && isValidId(data.authorId) &&
+      data.authorId == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // 1. Users Collection (/users/{uid})
+    // =========================================================================
+    match /users/{uid} {
+      // User can read their own profile; Super Admin can read all; School Admin can read/list staff of their school
+      allow get: if isSuperAdmin() ||
+        (isSignedIn() && request.auth.uid == uid) ||
+        (resource != null && existing().get('schoolId', '') != '' && isSchoolAdmin(existing().get('schoolId', '')));
+      allow list: if isSuperAdmin() ||
+        (existing().get('schoolId', '') != '' && isSchoolAdmin(existing().get('schoolId', '')));
+
+      // Newly authenticated user can create own profile during signup immediately:
+      // - 'teacher' or 'admin' with status 'none' or 'pending' (no schoolId required yet!)
+      // - 'parent' with status 'active' ONLY when server-verified against /parentLinks (or 'pending' before link)
+      // - Never allow self-assigning 'super-admin', isSuperAdmin, isAdmissionIncharge, or active admin/teacher status.
+      // Active School Admin may also create/activate a teacher doc for their own school during approval.
+      allow create: if isSuperAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        isValidId(uid) &&
+        incoming().get('uid', uid) == uid &&
+        (!('isSuperAdmin' in incoming()) || incoming().isSuperAdmin == false) &&
+        incoming().get('isAdmissionIncharge', false) == false &&
+        (
+          (
+            (incoming().get('role', '') in ['teacher', 'admin']) &&
+            (incoming().get('status', '') in ['none', 'pending'])
+          ) || (
+            incoming().get('role', '') == 'parent' &&
+            incoming().get('status', '') == 'active' &&
+            isVerifiedParentClaim(incoming())
+          ) || (
+            incoming().get('role', '') == 'parent' &&
+            incoming().get('status', '') == 'pending'
+          ) || (
+            incoming().get('role', '') == 'student' &&
+            incoming().get('status', '') == 'active' &&
+            isVerifiedStudentClaim(incoming())
+          ) || (
+            incoming().get('role', '') == 'student' &&
+            incoming().get('status', '') == 'pending'
+          )
+        )
+      ) || (
+        isSignedIn() &&
+        isValidId(uid) &&
+        (!('isSuperAdmin' in incoming()) || incoming().isSuperAdmin == false) &&
+        incoming().get('role', '') == 'teacher' &&
+        (incoming().get('status', '') in ['pending', 'active']) &&
+        incoming().get('schoolId', '') is string &&
+        incoming().get('schoolId', '').size() > 0 &&
+        isSchoolAdmin(incoming().get('schoolId', ''))
+      );
+
+      // Update rules:
+      // 1. Super Admin can update any user (including approving school admins)
+      // 2. User can update own doc:
+      //    - normal edits keep role, schoolId, status unchanged
+      //    - onboarding / school-linking transition while unlinked (schoolId == '') or status in ['none', 'rejected'] -> 'none' | 'pending'
+      //    - verified parent claim linking from unlinked/pending state -> role 'parent', status 'active'
+      //    - never self-elevate to 'active' admin/teacher or 'super-admin'
+      // 3. Active School Admin can approve/update teachers belonging to (or applying to) their school
+      allow update: if isSuperAdmin() || (
+        isSignedIn() &&
+        isValidId(uid) &&
+        (!('isSuperAdmin' in incoming()) || incoming().isSuperAdmin == existing().get('isSuperAdmin', false)) &&
+        (
+          (
+            request.auth.uid == uid &&
+            incoming().get('isAdmissionIncharge', false) == existing().get('isAdmissionIncharge', false) &&
+            (
+              (
+                incoming().get('role', '') == existing().get('role', '') &&
+                incoming().get('schoolId', '') == existing().get('schoolId', '') &&
+                incoming().get('status', '') == existing().get('status', '')
+              ) || (
+                (existing().get('schoolId', '') == '' || (existing().get('status', 'none') in ['none', 'rejected'])) &&
+                (incoming().get('status', '') in ['none', 'pending']) &&
+                (incoming().get('role', '') in ['teacher', 'admin', 'parent', 'student'])
+              ) || (
+                (existing().get('schoolId', '') == '' || (existing().get('status', 'none') in ['none', 'pending', 'rejected'])) &&
+                incoming().get('role', '') == 'parent' &&
+                incoming().get('status', '') == 'active' &&
+                isVerifiedParentClaim(incoming())
+              ) || (
+                (existing().get('schoolId', '') == '' || (existing().get('status', 'none') in ['none', 'pending', 'rejected'])) &&
+                incoming().get('role', '') == 'student' &&
+                incoming().get('status', '') == 'active' &&
+                isVerifiedStudentClaim(incoming())
+              )
+            )
+          ) || (
+            existing().get('isSuperAdmin', false) == false &&
+            existing().get('role', '') != 'super-admin' &&
+            incoming().get('role', '') == 'teacher' &&
+            (incoming().get('status', '') in ['active', 'rejected', 'pending']) &&
+            incoming().get('schoolId', '') is string &&
+            incoming().get('schoolId', '').size() > 0 &&
+            isSchoolAdmin(incoming().get('schoolId', '')) &&
+            (
+              existing().get('schoolId', '') == '' ||
+              existing().get('schoolId', '') == incoming().get('schoolId', '')
+            )
+          )
+        )
+      );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 2. Schools Collection (/schools/{schoolId})
+    // =========================================================================
+    match /schools/{schoolId} {
+      // Directory read allowed for active schools (required for teacher signup school selector),
+      // pending school creators, members of that school, and super-admin.
+      allow get, list: if isSchoolMember(schoolId) ||
+        isSchoolParent(schoolId) ||
+        isSchoolStudent(schoolId) ||
+        isSuperAdmin() ||
+        (resource != null && (
+          existing().get('status', '') == 'active' ||
+          (isSignedIn() && (request.auth.uid in existing().get('adminUids', [])))
+        ));
+
+      // Super Admin can create any school; authenticated user registering a new school
+      // can create a pending_approval school listing themselves in adminUids.
+      allow create: if isValidId(schoolId) && (
+        isSuperAdmin() || (
+          isSignedIn() &&
+          incoming().get('status', '') == 'pending_approval' &&
+          (request.auth.uid in incoming().get('adminUids', []))
+        )
+      );
+
+      // Update by Super Admin only (or school admin for limited profile fields, or active staff syncing aggregated analytics)
+      allow update: if isValidId(schoolId) && (
+        isSuperAdmin() || (
+          isSchoolAdmin(schoolId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'phone',
+            'email',
+            'address',
+            'activeAcademicYear',
+            'logoUrl',
+            'analytics',
+            'updatedAt'
+          ])
+        ) || (
+          isSchoolMember(schoolId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'analytics',
+            'updatedAt'
+          ])
+        )
+      );
+
+      // Only Super Admin can remove deprecated/duplicate school records
+      allow delete: if isSuperAdmin();
+
+      // --- Subcollection: Classes (/schools/{schoolId}/classes/{classId}) ---
+      match /classes/{classId} {
+        allow get, list: if isSchoolMember(schoolId) || isSchoolParent(schoolId) || isSchoolStudentInClass(schoolId, classId);
+        allow create: if isSchoolAdmin(schoolId) && isValidId(classId) && isValidClassSection(incoming());
+        allow update: if isValidId(classId) && isValidClassSection(incoming()) && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('isAdmissionIncharge', false) == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalStudents', 'updatedAt'])
+          )
+        );
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Students (/schools/{schoolId}/students/{studentId}) ---
+      // Parents strictly READ-ONLY for their linked childStudentId; Students strictly READ-ONLY for their own studentId!
+      match /students/{studentId} {
+        allow get, list: if isSchoolMember(schoolId) || (
+          isSchoolParent(schoolId) && (
+            studentId == userDoc().get('childStudentId', '') ||
+            existing().get('parentUid', '') == request.auth.uid
+          )
+        ) || (
+          isSchoolStudent(schoolId) && (
+            studentId == userDoc().get('studentId', '') ||
+            existing().get('studentUid', '') == request.auth.uid
+          )
+        );
+        allow create: if isValidId(studentId) && isValidStudent(incoming()) && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('isAdmissionIncharge', false) == true
+          )
+        );
+        allow update: if isValidId(studentId) && isValidStudent(incoming()) && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('isAdmissionIncharge', false) == true
+          ) || (
+            // Verified parent may initialize a missing studentInviteCode for their own child only
+            isSchoolParent(schoolId) &&
+            studentId == userDoc().get('childStudentId', '') &&
+            existing().get('studentInviteCode', '') == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['studentInviteCode', 'updatedAt']) &&
+            incoming().get('studentInviteCode', '') is string &&
+            incoming().get('studentInviteCode', '').size() >= 6
+          )
+        );
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Daily Attendance (/schools/{schoolId}/attendance/{attendanceId}) ---
+      // Parents & Students strictly READ-ONLY (students scoped to their own class).
+      match /attendance/{attendanceId} {
+        allow get, list: if isSchoolMember(schoolId) || isSchoolParent(schoolId) ||
+          isSchoolStudentInClass(schoolId, existing().get('classId', ''));
+        allow create, update: if isValidId(attendanceId) && isValidAttendance(incoming()) && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('role', '') == 'teacher' &&
+            ('assignedClassIds' in userDoc()) &&
+            incoming().classId in userDoc().assignedClassIds
+          )
+        );
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Teachers (/schools/{schoolId}/teachers/{teacherId}) ---
+      // Read-only allowed for Super Admin so Salary & Payroll module can list employees without touching student PII
+      match /teachers/{teacherId} {
+        allow get, list: if isSchoolMember(schoolId) || isSuperAdmin();
+        allow create, update, delete: if isSchoolAdmin(schoolId) && isValidId(teacherId);
+      }
+
+      // --- Subcollection: Join Requests (/schools/{schoolId}/joinRequests/{id}) ---
+      match /joinRequests/{id} {
+        // School Admin & Super Admin can read; user can read own request
+        allow get, list: if isSchoolAdmin(schoolId) || (
+          isSignedIn() && (
+            resource.data.get('uid', '') == request.auth.uid ||
+            resource.data.get('userId', '') == request.auth.uid
+          )
+        );
+
+        // User can create a request only for themself (userId == request.auth.uid, status 'pending')
+        allow create: if isSignedIn() &&
+          isValidId(id) &&
+          (incoming().get('uid', '') == request.auth.uid || incoming().get('userId', '') == request.auth.uid) &&
+          incoming().get('status', '') == 'pending' &&
+          incoming().get('schoolId', '') == schoolId;
+
+        // School Admin and Super Admin can review/update/delete
+        allow update, delete: if isSchoolAdmin(schoolId) && isValidId(id);
+      }
+
+      // --- Subcollection: Fee Structures (/schools/{schoolId}/feeStructures/{classId}) ---
+      match /feeStructures/{classId} {
+        allow get, list: if isSchoolMember(schoolId) || isSchoolParent(schoolId) || isSchoolStudentInClass(schoolId, classId);
+        allow create, update: if isSchoolAdmin(schoolId) && isValidId(classId) && isValidFeeStructure(incoming());
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Fee Payments (/schools/{schoolId}/feePayments/{paymentId}) ---
+      // Parents & Students strictly READ-ONLY for their own studentId payments only.
+      match /feePayments/{paymentId} {
+        allow get, list: if isSchoolMember(schoolId) || (
+          isSchoolParent(schoolId) &&
+          existing().get('studentId', '') == userDoc().get('childStudentId', '')
+        ) || (
+          isSchoolStudent(schoolId) &&
+          existing().get('studentId', '') == userDoc().get('studentId', '')
+        );
+        allow create, update: if isValidId(paymentId) && isValidFeePayment(incoming()) && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('isAdmissionIncharge', false) == true
+          )
+        );
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Fee Concessions (/schools/{schoolId}/feeConcessions/{concessionId}) ---
+      match /feeConcessions/{concessionId} {
+        allow get, list: if isSchoolMember(schoolId) || isSchoolParent(schoolId) || isSchoolStudent(schoolId);
+        allow create, update: if isSchoolAdmin(schoolId) && isValidId(concessionId) && isValidFeeConcession(incoming());
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Exams (/schools/{schoolId}/exams/{examId}) ---
+      // Admin-only creation/edit; active staff can read all; parents & students can ONLY read published exams.
+      match /exams/{examId} {
+        allow get, list: if isSchoolMember(schoolId) || (
+          (isSchoolParent(schoolId) || isSchoolStudent(schoolId)) && existing().get('status', '') == 'published'
+        );
+        allow create, update: if isSchoolAdmin(schoolId) &&
+          isValidId(examId) &&
+          isValidExam(incoming()) &&
+          incoming().schoolId == schoolId;
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Exam Marks (/schools/{schoolId}/marks/{markId}) ---
+      // Active staff can read all; parents & students strictly READ-ONLY for their own studentId only!
+      // Writes strictly restricted to School Admins OR Teachers assigned to incoming().classId.
+      match /marks/{markId} {
+        allow get, list: if isSchoolMember(schoolId) || (
+          isSchoolParent(schoolId) &&
+          existing().get('studentId', '') == userDoc().get('childStudentId', '')
+        ) || (
+          isSchoolStudent(schoolId) &&
+          existing().get('studentId', '') == userDoc().get('studentId', '')
+        );
+        allow create, update: if isValidId(markId) &&
+          isValidExamMarks(incoming()) &&
+          incoming().schoolId == schoolId && (
+            isSchoolAdmin(schoolId) || (
+              isSchoolMember(schoolId) &&
+              userDoc().get('role', '') == 'teacher' &&
+              ('assignedClassIds' in userDoc()) &&
+              incoming().classId in userDoc().assignedClassIds
+            )
+          );
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Timetable (/schools/{schoolId}/timetable/{entryId}) ---
+      // Admin-only writes; school staff & parents read-only; students read-only scoped to own class.
+      match /timetable/{entryId} {
+        allow get, list: if isSchoolMember(schoolId) || isSchoolParent(schoolId) ||
+          isSchoolStudentInClass(schoolId, existing().get('classId', ''));
+        allow create, update: if isSchoolAdmin(schoolId) &&
+          isValidId(entryId) &&
+          request.resource.data.keys().hasAll(['id', 'schoolId', 'classId', 'day', 'periodNumber', 'subject', 'teacherId']) &&
+          request.resource.data.schoolId == schoolId &&
+          (request.resource.data.day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']) &&
+          request.resource.data.periodNumber is number;
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Homework (/schools/{schoolId}/homework/{homeworkId}) ---
+      // Admin or assigned class teacher can create/update; parents read-only; students read-only scoped to own class.
+      match /homework/{homeworkId} {
+        allow get, list: if isSchoolMember(schoolId) || isSchoolParent(schoolId) ||
+          isSchoolStudentInClass(schoolId, existing().get('classId', ''));
+        allow create, update: if isValidId(homeworkId) &&
+          request.resource.data.keys().hasAll(['id', 'schoolId', 'classId', 'subject', 'description', 'dueDate', 'teacherId']) &&
+          request.resource.data.schoolId == schoolId && (
+            isSchoolAdmin(schoolId) || (
+              isSchoolMember(schoolId) &&
+              userDoc().get('role', '') == 'teacher' &&
+              ('assignedClassIds' in userDoc()) &&
+              request.resource.data.classId in userDoc().assignedClassIds
+            )
+          );
+        allow delete: if isSchoolAdmin(schoolId) || (
+          isSchoolMember(schoolId) &&
+          existing().get('teacherId', '') == request.auth.uid
+        );
+      }
+
+      // --- Subcollection: Official Certificates (/schools/{schoolId}/certificates/{certificateId}) ---
+      // Admin-only create/update/delete; staff can read; parents & students read only for their own studentId.
+      match /certificates/{certificateId} {
+        allow get, list: if isSchoolMember(schoolId) || (
+          isSchoolParent(schoolId) &&
+          existing().get('studentId', '') == userDoc().get('childStudentId', '')
+        ) || (
+          isSchoolStudent(schoolId) &&
+          existing().get('studentId', '') == userDoc().get('studentId', '')
+        );
+        allow create, update: if isSchoolAdmin(schoolId) &&
+          isValidId(certificateId) &&
+          request.resource.data.keys().hasAll(['id', 'certificateNumber', 'type', 'schoolId', 'studentId', 'studentName', 'grNumber', 'issueDate']) &&
+          request.resource.data.schoolId == schoolId &&
+          (request.resource.data.type in ['transfer', 'character']);
+        allow delete: if isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Salary Structures (/schools/{schoolId}/salaryStructures/{employeeId}) ---
+      // School Admin & Super Admin can read/write all; active School Members can read ONLY their own salary structure for self-service notifications.
+      match /salaryStructures/{employeeId} {
+        allow get, list: if isSchoolAdmin(schoolId) || isSuperAdmin() || (
+          isSchoolMember(schoolId) && (
+            employeeId == request.auth.uid ||
+            existing().get('employeeUid', '') == request.auth.uid ||
+            existing().get('employeeId', '') == request.auth.uid ||
+            (('email' in request.auth.token) && request.auth.token.email != null && existing().get('employeeEmail', '') == request.auth.token.email.lower())
+          )
+        );
+        allow create, update: if (isSchoolAdmin(schoolId) || isSuperAdmin()) &&
+          isValidId(employeeId) &&
+          isValidSalaryStructure(incoming()) &&
+          incoming().schoolId == schoolId &&
+          incoming().employeeId == employeeId;
+        allow delete: if isSchoolAdmin(schoolId) || isSuperAdmin();
+      }
+
+      // --- Subcollection: Payroll Settings (/schools/{schoolId}/payrollSettings/{settingId}) ---
+      match /payrollSettings/{settingId} {
+        allow get, list: if isSchoolMember(schoolId) || isSuperAdmin();
+        allow create, update: if (isSchoolAdmin(schoolId) || isSuperAdmin()) &&
+          isValidId(settingId) &&
+          incoming().keys().hasAll(['id', 'schoolId', 'teacherPayslipAccessEnabled']) &&
+          incoming().schoolId == schoolId &&
+          incoming().teacherPayslipAccessEnabled is bool;
+        allow delete: if isSchoolAdmin(schoolId) || isSuperAdmin();
+      }
+
+      // --- Subcollection: Monthly Payslips (/schools/{schoolId}/payslips/{payslipId}) ---
+      // School Admin & Super Admin can read/write all; Teachers can read ONLY their own finalized/paid payslips (if enabled).
+      match /payslips/{payslipId} {
+        allow get, list: if isSchoolAdmin(schoolId) || isSuperAdmin() || (
+          isSchoolMember(schoolId) &&
+          isTeacherPayslipPortalEnabled(schoolId) &&
+          existing().get('isFinalized', false) == true && (
+            existing().get('employeeId', '') == request.auth.uid ||
+            existing().get('employeeUid', '') == request.auth.uid ||
+            (('email' in request.auth.token) && request.auth.token.email != null && existing().get('employeeEmail', '') == request.auth.token.email.lower())
+          )
+        );
+        allow create, update: if (isSchoolAdmin(schoolId) || isSuperAdmin()) &&
+          isValidId(payslipId) &&
+          isValidPayslip(incoming()) &&
+          incoming().schoolId == schoolId;
+        allow delete: if isSchoolAdmin(schoolId) || isSuperAdmin();
+      }
+
+      // --- Subcollection: School AI Lesson Plans (/schools/{schoolId}/lessonPlans/{planId}) ---
+      // Strictly isolated from Super Admin:
+      // - Admin / Principal: full read/write/review/delete across schoolId
+      // - Teachers: ONLY create/read/update/delete for their assignedClassIds
+      // - Parents: Read-only ONLY when sharedWithParents == true AND matching child's classId
+      match /lessonPlans/{planId} {
+        allow get, list: if !isSuperAdmin() && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('role', '') == 'teacher' &&
+            ('assignedClassIds' in userDoc()) &&
+            existing().get('classId', '') in userDoc().assignedClassIds
+          ) || (
+            existing().get('sharedWithParents', false) == true &&
+            isSchoolParentInClass(schoolId, existing().get('classId', ''))
+          )
+        );
+        allow create: if !isSuperAdmin() &&
+          isValidId(planId) &&
+          isValidSchoolLessonPlan(incoming()) &&
+          incoming().schoolId == schoolId &&
+          canWriteLessonPlansByPlan(schoolId) && (
+            isSchoolAdmin(schoolId) || (
+              isSchoolMember(schoolId) &&
+              userDoc().get('role', '') == 'teacher' &&
+              ('assignedClassIds' in userDoc()) &&
+              incoming().classId in userDoc().assignedClassIds
+            )
+          );
+        allow update: if !isSuperAdmin() &&
+          isValidId(planId) &&
+          isValidSchoolLessonPlan(incoming()) &&
+          incoming().schoolId == schoolId &&
+          canWriteLessonPlansByPlan(schoolId) && (
+            isSchoolAdmin(schoolId) || (
+              isSchoolMember(schoolId) &&
+              userDoc().get('role', '') == 'teacher' &&
+              ('assignedClassIds' in userDoc()) &&
+              existing().get('classId', '') in userDoc().assignedClassIds &&
+              incoming().classId in userDoc().assignedClassIds
+            )
+          );
+        allow delete: if !isSuperAdmin() && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('role', '') == 'teacher' &&
+            ('assignedClassIds' in userDoc()) &&
+            existing().get('classId', '') in userDoc().assignedClassIds
+          )
+        );
+      }
+
+      // --- Subcollection: School AI Question Papers (/schools/{schoolId}/questionPapers/{paperId}) ---
+      // Strictly isolated from Super Admin, Parents, and Students:
+      // - Admin / Principal: full read/write/attach/delete across schoolId
+      // - Teachers: ONLY create/read/update/delete for their assignedClassIds
+      match /questionPapers/{paperId} {
+        allow get, list: if !isSuperAdmin() && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('role', '') == 'teacher' &&
+            ('assignedClassIds' in userDoc()) &&
+            existing().get('classId', '') in userDoc().assignedClassIds
+          )
+        );
+        allow create: if !isSuperAdmin() &&
+          isValidId(paperId) &&
+          isValidSchoolQuestionPaper(incoming()) &&
+          incoming().schoolId == schoolId &&
+          canWriteQuestionPapersByPlan(schoolId) && (
+            isSchoolAdmin(schoolId) || (
+              isSchoolMember(schoolId) &&
+              userDoc().get('role', '') == 'teacher' &&
+              ('assignedClassIds' in userDoc()) &&
+              incoming().classId in userDoc().assignedClassIds
+            )
+          );
+        allow update: if !isSuperAdmin() &&
+          isValidId(paperId) &&
+          isValidSchoolQuestionPaper(incoming()) &&
+          incoming().schoolId == schoolId &&
+          canWriteQuestionPapersByPlan(schoolId) && (
+            isSchoolAdmin(schoolId) || (
+              isSchoolMember(schoolId) &&
+              userDoc().get('role', '') == 'teacher' &&
+              ('assignedClassIds' in userDoc()) &&
+              existing().get('classId', '') in userDoc().assignedClassIds &&
+              incoming().classId in userDoc().assignedClassIds
+            )
+          );
+        allow delete: if !isSuperAdmin() && (
+          isSchoolAdmin(schoolId) || (
+            isSchoolMember(schoolId) &&
+            userDoc().get('role', '') == 'teacher' &&
+            ('assignedClassIds' in userDoc()) &&
+            existing().get('classId', '') in userDoc().assignedClassIds
+          )
+        );
+      }
+
+      // --- Subcollection: School Subscription (/schools/{schoolId}/subscription/{subId}) ---
+      match /subscription/{subId} {
+        allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
+        allow create: if isValidId(subId) &&
+          isValidSchoolSubscription(incoming(), schoolId) && (
+            isSuperAdmin() || (
+              isSchoolAdmin(schoolId) &&
+              subId == 'current' &&
+              !hasSchoolSubDoc(schoolId) && (
+                (incoming().tier == 'free_trial' && incoming().status == 'trial') ||
+                (incoming().status in ['active', 'trial'] && hasVerifiedBillingPayment(schoolId, incoming()))
+              )
+            )
+          );
+        allow update: if isValidId(subId) &&
+          isValidSchoolSubscription(incoming(), schoolId) && (
+            isSuperAdmin() || (
+              isSchoolAdmin(schoolId) &&
+              subId == 'current' && (
+                (incoming().status in ['active', 'trial'] && hasVerifiedBillingPayment(schoolId, incoming())) ||
+                (
+                  (incoming().status in ['grace_period', 'expired']) &&
+                  existing().planId == incoming().planId &&
+                  existing().tier == incoming().tier
+                )
+              )
+            )
+          );
+        allow delete: if isSuperAdmin();
+      }
+
+      // --- Subcollection: School Billing Payments (/schools/{schoolId}/payments/{paymentId}) ---
+      match /payments/{paymentId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if isValidId(paymentId) &&
+          isValidBillingPayment(incoming(), schoolId) && (
+            isSuperAdmin() || (
+              isSchoolAdmin(schoolId) && (
+                // Manual JazzCash/Easypaisa wallet transfers require Super Admin verification before succeeded
+                !(incoming().gateway in ['jazzcash', 'easypaisa']) ||
+                (incoming().status in ['pending', 'pending_verification', 'failed'])
+              )
+            )
+          );
+        allow delete: if false;
+      }
+
+      // --- Subcollection: Notification Templates (/schools/{schoolId}/notificationTemplates/{templateId}) ---
+      match /notificationTemplates/{templateId} {
+        allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
+        allow create, update: if !isSuperAdmin() &&
+          isSchoolAdmin(schoolId) &&
+          isValidId(templateId) &&
+          isValidNotificationTemplate(incoming(), schoolId);
+        allow delete: if !isSuperAdmin() && isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Notification Settings (/schools/{schoolId}/notificationSettings/{settingId}) ---
+      match /notificationSettings/{settingId} {
+        allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
+        allow create, update: if !isSuperAdmin() &&
+          isSchoolAdmin(schoolId) &&
+          settingId == 'config' &&
+          isValidNotificationSettings(incoming(), schoolId);
+        allow delete: if false;
+      }
+
+      // --- Subcollection: Notification Queue & Logs (/schools/{schoolId}/notificationQueue/{notificationId}) ---
+      match /notificationQueue/{notificationId} {
+        allow get, list: if isSuperAdmin() || isSchoolMember(schoolId);
+        allow create, update: if (isSuperAdmin() || isSchoolMember(schoolId)) &&
+          isValidId(notificationId) &&
+          isValidNotificationQueueItem(incoming(), schoolId);
+        allow delete: if !isSuperAdmin() && isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Parent Notification Preferences (/schools/{schoolId}/parentNotificationPrefs/{studentId}) ---
+      match /parentNotificationPrefs/{studentId} {
+        allow get, list: if isSuperAdmin() ||
+          isSchoolMember(schoolId) ||
+          (isSchoolParent(schoolId) && userDoc().get('childStudentId', '') == studentId);
+        allow create, update: if isValidId(studentId) &&
+          isValidParentNotificationPrefs(incoming(), schoolId, studentId) &&
+          (
+            isSchoolAdmin(schoolId) ||
+            (isSchoolParent(schoolId) && userDoc().get('childStudentId', '') == studentId)
+          );
+        allow delete: if isSuperAdmin() || isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Saved Bulk Import Column Mappings (/schools/{schoolId}/importMappings/{mappingId}) ---
+      match /importMappings/{mappingId} {
+        allow get, list: if !isSuperAdmin() && (
+          isSchoolAdmin(schoolId) ||
+          (isSchoolMember(schoolId) && userDoc().get('isAdmissionIncharge', false) == true)
+        );
+        allow create, update: if !isSuperAdmin() &&
+          isValidId(mappingId) &&
+          (mappingId in ['students', 'teachers']) && (
+            isSchoolAdmin(schoolId) || (
+              mappingId == 'students' &&
+              isSchoolMember(schoolId) &&
+              userDoc().get('isAdmissionIncharge', false) == true
+            )
+          );
+        allow delete: if !isSuperAdmin() && isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Data Export History (/schools/{schoolId}/exportHistory/{exportId}) ---
+      // Strictly restricted to School Admin and Super Admin (support mode)
+      match /exportHistory/{exportId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if isValidId(exportId) &&
+          isValidExportHistoryRecord(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if isSuperAdmin() || isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Scheduled Backup Settings (/schools/{schoolId}/exportSettings/{settingId}) ---
+      match /exportSettings/{settingId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if settingId == 'config' &&
+          isValidBackupScheduleSettings(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if false;
+      }
+
+      // --- Subcollection: Pre-Calculated Analytics Snapshots (/schools/{schoolId}/analytics/{snapshotId}) ---
+      // Strictly non-PII aggregated counters readable by School Admin (own school) and Super Admin (all schools)
+      match /analytics/{snapshotId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if isValidId(snapshotId) &&
+          isValidSchoolAnalyticsSnapshot(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if isSuperAdmin() || isSchoolAdmin(schoolId);
+      }
+
+      // --- Subcollection: Immutable Audit Logs (/schools/{schoolId}/auditLogs/{logId}) ---
+      // Append-only logs: Admins (own school) & Super Admin (all schools) can read; NO updates permitted
+      match /auditLogs/{logId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create: if isValidId(logId) &&
+          isValidAuditLog(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolMember(schoolId));
+        allow update: if false;
+        allow delete: if isSuperAdmin();
+      }
+
+      // --- Subcollection: Audit Log Retention Policy (/schools/{schoolId}/auditSettings/{settingId}) ---
+      match /auditSettings/{settingId} {
+        allow get, list: if isSuperAdmin() || isSchoolAdmin(schoolId);
+        allow create, update: if settingId == 'config' &&
+          isValidAuditRetentionSettings(incoming(), schoolId) &&
+          (isSuperAdmin() || isSchoolAdmin(schoolId));
+        allow delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // 2B. Parent-Student Invite & Linkage Index (/parentLinks/{linkId})
+    // =========================================================================
+    match /parentLinks/{linkId} {
+      // Exact doc lookup by schoolId__GR (signed-in users) so signing-up parents can verify email/phone/code
+      allow get: if isSignedIn() && isValidId(linkId);
+      allow list: if isSuperAdmin() || (
+        isSignedIn() && (
+          (existing().get('schoolId', '') != '' && isSchoolAdmin(existing().get('schoolId', ''))) ||
+          (existing().get('schoolId', '') != '' && isSchoolMember(existing().get('schoolId', '')) && userDoc().get('isAdmissionIncharge', false) == true) ||
+          (existing().get('parentEmail', '') != '' && request.auth.token.email != null && existing().get('parentEmail', '').lower() == request.auth.token.email.lower()) ||
+          existing().get('claimedByUid', '') == request.auth.uid
+        )
+      );
+      allow create: if isValidId(linkId) && (
+        isSuperAdmin() || (
+          incoming().get('schoolId', '') != '' && (
+            isSchoolAdmin(incoming().get('schoolId', '')) || (
+              isSchoolMember(incoming().get('schoolId', '')) &&
+              userDoc().get('isAdmissionIncharge', false) == true
+            )
+          )
+        )
+      );
+      allow delete: if isValidId(linkId) && (
+        isSuperAdmin() || (
+          existing().get('schoolId', '') != '' && (
+            isSchoolAdmin(existing().get('schoolId', '')) || (
+              isSchoolMember(existing().get('schoolId', '')) &&
+              userDoc().get('isAdmissionIncharge', false) == true
+            )
+          )
+        )
+      );
+      allow update: if isValidId(linkId) && (
+        isSuperAdmin() || (
+          existing().get('schoolId', '') != '' && (
+            isSchoolAdmin(existing().get('schoolId', '')) || (
+              isSchoolMember(existing().get('schoolId', '')) &&
+              userDoc().get('isAdmissionIncharge', false) == true
+            )
+          )
+        ) || (
+          // Signed-in parent claiming their verified link
+          isSignedIn() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'claimedAt', 'status', 'updatedAt']) &&
+          incoming().get('claimedByUid', '') == request.auth.uid &&
+          incoming().get('status', '') == 'linked'
+        )
+      );
+    }
+
+    // =========================================================================
+    // 2B-2. Student Self-Login Invite & Linkage Index (/studentLinks/{linkId})
+    // =========================================================================
+    match /studentLinks/{linkId} {
+      // Exact doc lookup by schoolId__GR (signed-in users) so signing-up students can verify email/invite code
+      allow get: if isSignedIn() && isValidId(linkId);
+      allow list: if isSuperAdmin() || (
+        isSignedIn() && (
+          (existing().get('schoolId', '') != '' && isSchoolAdmin(existing().get('schoolId', ''))) ||
+          (existing().get('schoolId', '') != '' && isSchoolMember(existing().get('schoolId', '')) && userDoc().get('isAdmissionIncharge', false) == true) ||
+          (existing().get('studentEmail', '') != '' && request.auth.token.email != null && existing().get('studentEmail', '').lower() == request.auth.token.email.lower()) ||
+          existing().get('claimedByUid', '') == request.auth.uid
+        )
+      );
+      allow create: if isValidId(linkId) && (
+        isSuperAdmin() || (
+          incoming().get('schoolId', '') != '' && (
+            isSchoolAdmin(incoming().get('schoolId', '')) || (
+              isSchoolMember(incoming().get('schoolId', '')) &&
+              userDoc().get('isAdmissionIncharge', false) == true
+            ) || (
+              // Verified parent may initialize a Student Portal invite for their own linked child
+              isSchoolParent(incoming().get('schoolId', '')) &&
+              incoming().get('studentId', '') == userDoc().get('childStudentId', '') &&
+              incoming().get('status', '') == 'available'
+            )
+          )
+        )
+      );
+      allow delete: if isValidId(linkId) && (
+        isSuperAdmin() || (
+          existing().get('schoolId', '') != '' && (
+            isSchoolAdmin(existing().get('schoolId', '')) || (
+              isSchoolMember(existing().get('schoolId', '')) &&
+              userDoc().get('isAdmissionIncharge', false) == true
+            )
+          )
+        )
+      );
+      allow update: if isValidId(linkId) && (
+        isSuperAdmin() || (
+          existing().get('schoolId', '') != '' && (
+            isSchoolAdmin(existing().get('schoolId', '')) || (
+              isSchoolMember(existing().get('schoolId', '')) &&
+              userDoc().get('isAdmissionIncharge', false) == true
+            )
+          )
+        ) || (
+          // Signed-in student claiming their verified link
+          isSignedIn() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'claimedAt', 'status', 'updatedAt']) &&
+          incoming().get('claimedByUid', '') == request.auth.uid &&
+          incoming().get('status', '') == 'linked'
+        )
+      );
+    }
+
+    // =========================================================================
+    // 2C. Global Notice Board / Announcements (/globalNotices/{noticeId})
+    // Super Admin composes/deletes notices for All or Specific schools;
+    // Active School Admins read their targeted notices & mark readBySchools.
+    // =========================================================================
+    match /globalNotices/{noticeId} {
+      allow get, list: if isSuperAdmin() || (
+        hasUserDoc() &&
+        userDoc().get('status', '') == 'active' && (
+          existing().get('targetType', 'all') == 'all' ||
+          (userDoc().get('schoolId', '') != '' && userDoc().get('schoolId', '') in existing().get('targetSchoolIds', []))
+        )
+      );
+      allow create: if isSuperAdmin() &&
+        isValidId(noticeId) &&
+        incoming().keys().hasAll(['id', 'title', 'message', 'priority', 'date', 'targetType']) &&
+        (incoming().priority in ['high', 'medium', 'low']) &&
+        (incoming().targetType in ['all', 'specific']);
+      allow delete: if isSuperAdmin();
+      allow update: if isSuperAdmin() || (
+        hasUserDoc() &&
+        userDoc().get('status', '') == 'active' &&
+        (userDoc().get('role', '') in ['admin', 'principal']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readBySchools', 'updatedAt'])
+      );
+    }
+
+    // =========================================================================
+    // 3. School Registration Requests (/schoolRegistrationRequests/{id})
+    // =========================================================================
+    match /schoolRegistrationRequests/{id} {
+      // Authenticated user can create their own request (status 'pending'), or Super Admin can record one directly
+      allow create: if isSuperAdmin() || (
+        isSignedIn() &&
+        isValidId(id) &&
+        (
+          incoming().get('adminUid', '') == request.auth.uid ||
+          incoming().get('uid', '') == request.auth.uid ||
+          incoming().get('userId', '') == request.auth.uid
+        ) &&
+        incoming().get('status', '') == 'pending'
+      );
+
+      // Super Admin can read all; creator can read their own request
+      allow get, list: if isSuperAdmin() || (
+        isSignedIn() && (
+          resource.data.get('adminUid', '') == request.auth.uid ||
+          resource.data.get('uid', '') == request.auth.uid ||
+          resource.data.get('userId', '') == request.auth.uid
+        )
+      );
+
+      // Only Super Admin can review/update or delete school registration requests
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 4. Syllabus Data Collection (/syllabus_data/{lessonId})
+    // =========================================================================
+    match /syllabus_data/{lessonId} {
+      // Single-document read & list: validate ID and enforce public visibility
+      allow get: if isValidId(lessonId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      // Create: verified user + active teacher/admin role + schema validation + server timestamps
+      allow create: if isVerifiedUser() &&
+        canAuthorSyllabus() &&
+        isValidId(lessonId) &&
+        isValidSyllabusLessonPlan(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Update: verified user + active teacher/admin role + author ownership + immutability
+      allow update: if isVerifiedUser() &&
+        canAuthorSyllabus() &&
+        isValidId(lessonId) &&
+        isValidSyllabusLessonPlan(incoming()) &&
+        existing().authorId == request.auth.uid &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'duration', 'planType', 'slos', 'previousKnowledge', 'teachingAids',
+          'introduction', 'procedure', 'teacherActivities', 'studentActivities',
+          'assessment', 'homework', 'vocabulary', 'lifeSkills', 'teacherReflection',
+          'questions', 'exercise', 'worksheetPrompt', 'bloomAssessment', 'updatedAt'
+        ]);
+
+      // Delete: Super Admin or verified author with active status
+      allow delete: if isSuperAdmin() || (
+        isVerifiedUser() &&
+        canAuthorSyllabus() &&
+        isValidId(lessonId) &&
+        existing().authorId == request.auth.uid
+      );
+    }
+
+    // =========================================================================
+    // 5. CV Studio & Supporting Collections (CVs, Templates, Settings, Payments)
+    // =========================================================================
+    match /cvs/{cvId} {
+      allow read, write: if isSuperAdmin() || (
+        isSignedIn() && isValidId(cvId) && (
+          (resource == null && incoming().userId == request.auth.uid) ||
+          (resource != null && existing().userId == request.auth.uid)
+        )
+      );
+    }
+
+    match /templates/{templateId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    match /payment_requests/{id} {
+      allow create: if isSignedIn() && isValidId(id);
+      allow read: if isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 13. Platform SaaS Subscription Plans (/platform/plans/items/{planId})
+    // =========================================================================
+    match /platform/plans/items/{planId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(planId) &&
+        isValidSubscriptionPlan(incoming());
+      allow delete: if isSuperAdmin();
+    }
+
+    match /payment_proofs/{id} {
+      allow create: if isSignedIn() && isValidId(id);
+      allow read: if isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 14. Internal Direct Messaging (/chats/{chatId}/messages/{messageId})
+    // Strict participant-only & school-scoped isolation (No Super Admin / Student / Cross-School)
+    // =========================================================================
+    match /chats/{chatId} {
+      allow get: if isSignedIn() &&
+        resource != null &&
+        (request.auth.uid in resource.data.participants) &&
+        canParticipateInSchoolChat(resource.data.schoolId);
+
+      allow list: if isSignedIn() &&
+        (request.auth.uid in resource.data.participants) &&
+        canParticipateInSchoolChat(resource.data.schoolId);
+
+      allow create: if isValidId(chatId) &&
+        isValidChatThread(incoming()) &&
+        (request.auth.uid in incoming().participants) &&
+        canParticipateInSchoolChat(incoming().schoolId);
+
+      allow update: if isValidId(chatId) &&
+        isValidChatThread(incoming()) &&
+        (request.auth.uid in existing().participants) &&
+        canParticipateInSchoolChat(existing().schoolId) &&
+        incoming().schoolId == existing().schoolId &&
+        incoming().participants == existing().participants;
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() &&
+          exists(/databases/$(database)/documents/chats/$(chatId)) &&
+          (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants) &&
+          canParticipateInSchoolChat(get(/databases/$(database)/documents/chats/$(chatId)).data.schoolId);
+
+        allow create: if isValidId(messageId) &&
+          exists(/databases/$(database)/documents/chats/$(chatId)) &&
+          (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants) &&
+          canParticipateInSchoolChat(get(/databases/$(database)/documents/chats/$(chatId)).data.schoolId) &&
+          isValidChatMessage(
+            incoming(),
+            chatId,
+            get(/databases/$(database)/documents/chats/$(chatId)).data
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // 15. Support Tickets (/supportTickets/{ticketId})
+    // Restricted to School Admin / Principal (own school) and Super Admin (all schools)
+    // =========================================================================
+    match /supportTickets/{ticketId} {
+      allow get: if isSuperAdmin() || (
+        resource != null &&
+        existing().get('schoolId', '') != '' &&
+        isSchoolAdmin(existing().get('schoolId', ''))
+      );
+
+      allow list: if isSuperAdmin() || (
+        existing().get('schoolId', '') != '' &&
+        isSchoolAdmin(existing().get('schoolId', ''))
+      );
+
+      allow create: if isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        isSchoolAdmin(incoming().schoolId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().status == 'open';
+
+      allow update: if isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) && (
+          isSuperAdmin() || (
+            isSchoolAdmin(existing().schoolId) &&
+            incoming().schoolId == existing().schoolId &&
+            incoming().createdByUid == existing().createdByUid &&
+            incoming().status == existing().status
+          )
+        );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // Public SEO Blog & Resources CMS (Super Admin Writes, Public Reads Published)
+    // =========================================================================
+    match /blogPosts/{postId} {
+      allow get, list: if resource == null ||
+        existing().get('published', false) == true ||
+        isSuperAdmin();
+
+      allow create, update: if isSuperAdmin() &&
+        isValidId(postId) &&
+        isValidBlogPost(incoming());
+
+      allow delete: if isSuperAdmin() && isValidId(postId);
+    }
+
+    // =========================================================================
+    // Public Contact / Onboarding Inquiries Backup (/contactInquiries/{inquiryId})
+    // Private to Super Admin for reading/managing; schema-validated creation allowed
+    // =========================================================================
+    match /contactInquiries/{inquiryId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isValidId(inquiryId) &&
+        incoming().id == inquiryId &&
+        isValidContactInquiry(incoming());
+      allow update, delete: if isSuperAdmin();
+    }
+  }
+}

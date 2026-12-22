@@ -77,7 +77,9 @@ import { SeldLeaveGenerator } from './components/SeldLeaveGenerator';
 import { AtlierCvTool } from './components/AtlierCvTool';
 import { ServiceBookCalculatorTool } from './components/ServiceBookCalculatorTool';
 import { QuestionPaperTool } from './components/QuestionPaperTool';
+import { Sidebar } from './components/Sidebar';
 import { AuthModal } from './components/AuthModal';
+import { DashboardActivationGate } from './components/DashboardActivationGate';
 import { triggerPrintDocument } from './utils/printDocument';
 import {
   PORTAL_VERSION,
@@ -106,6 +108,7 @@ import {
   hasAdminCapabilities,
   getRoutePathForTool,
   navigateBySmartRoute,
+  isRoutePathMatch,
 } from './utils/smartRouting';
 import { ClassesManagement } from './features/sms/components/ClassesManagement';
 import { SmsDashboard } from './features/sms/components/SmsDashboard';
@@ -193,7 +196,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   },
   'sms-classes': {
     title: 'Classes & Sections',
-    subtitle: 'Grade levels (KG–12), instruction mediums, and class teacher allocations',
+    subtitle: 'Grade levels (KGâ€“12), instruction mediums, and class teacher allocations',
     badge: 'Live',
     icon: <GraduationCap className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
@@ -242,7 +245,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-fees': {
     title: 'Fee Management & Accounts',
     subtitle: 'Dynamic class fee structures, monthly fee collection, printable vouchers, and defaulters',
-    badge: 'Accounts · Finance',
+    badge: 'Accounts Â· Finance',
     icon: <Receipt className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -250,7 +253,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-exams': {
     title: 'Exams & Student Results',
     subtitle: 'Exam setup, subject-wise marks entry, class positions, and printable A4 report cards',
-    badge: 'Academics · Exams',
+    badge: 'Academics Â· Exams',
     icon: <Award className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -258,7 +261,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-timetable': {
     title: 'Class Timetable & Schedules',
     subtitle: 'Weekly period-by-period class routine, subject teachers & mobile daily schedule',
-    badge: 'Schedule · Routine',
+    badge: 'Schedule Â· Routine',
     icon: <CalendarDays className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -266,7 +269,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-homework': {
     title: 'Homework & Class Diary',
     subtitle: 'Daily teacher homework assignments, submission due dates & class filters',
-    badge: 'Academics · Diary',
+    badge: 'Academics Â· Diary',
     icon: <BookOpen className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -274,7 +277,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-certificates': {
     title: 'Transfer & Character Certificates',
     subtitle: 'Issue official School Leaving Certificates (TC) and Character Certificates in A4 PDF',
-    badge: 'Admin · Certificates',
+    badge: 'Admin Â· Certificates',
     icon: <FileBadge2 className="w-5 h-5" />,
     iconBg: 'bg-amber-50 dark:bg-amber-950/60',
     iconColor: 'text-amber-600 dark:text-amber-400',
@@ -282,7 +285,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-payroll': {
     title: 'Salary & Payroll Management',
     subtitle: 'Staff salary structures, monthly payroll calculation, printable PDF payslips & salary history',
-    badge: 'Payroll · Finance',
+    badge: 'Payroll Â· Finance',
     icon: <Banknote className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -290,7 +293,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-analytics': {
     title: 'Advanced Analytics & Custom Reports',
     subtitle: 'Attendance trends, fee collection charts, enrollment growth, class defaulters & report builder',
-    badge: 'Analytics · Insights',
+    badge: 'Analytics Â· Insights',
     icon: <BarChart3 className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -298,7 +301,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-audit-logs': {
     title: 'Immutable Audit Logs & Compliance',
     subtitle: 'Chronological append-only trail of student, fee, exam, payroll & security events',
-    badge: 'Audit · Security',
+    badge: 'Audit Â· Security',
     icon: <ScrollText className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -306,7 +309,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-export': {
     title: 'Data Backup & Export Center',
     subtitle: 'Export students, faculty, fees, attendance, exam marks & complete ZIP migration bundles',
-    badge: 'Backup · Export',
+    badge: 'Backup Â· Export',
     icon: <FolderArchive className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -314,7 +317,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-messages': {
     title: 'School Messages & Direct Chat',
     subtitle: 'Real-time direct messaging between School Admins, Teachers & Verified Parents',
-    badge: 'Messaging · Live',
+    badge: 'Messaging Â· Live',
     icon: <MessageSquare className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -322,7 +325,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-support': {
     title: 'Platform Support & Tickets',
     subtitle: 'Create and track billing, technical, and access support tickets with Super Admin',
-    badge: 'Helpdesk · Support',
+    badge: 'Helpdesk Â· Support',
     icon: <LifeBuoy className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -345,7 +348,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   },
   'super-admin': {
     title: 'Portal Super Admin Console',
-    subtitle: 'Centralized Platform Fleet Oversight · Multi-Tenant School Directory & Governance',
+    subtitle: 'Centralized Platform Fleet Oversight Â· Multi-Tenant School Directory & Governance',
     badge: 'Root Super Admin',
     icon: <ShieldAlert className="w-5 h-5" />,
     iconBg: 'bg-rose-50 dark:bg-rose-950/60',
@@ -393,7 +396,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   },
   'question-paper': {
     title: 'AI Question Paper Maker',
-    subtitle: 'Class 1–12 exam paper builder with English, Urdu & Sindhi support and school logo',
+    subtitle: 'Class 1â€“12 exam paper builder with English, Urdu & Sindhi support and school logo',
     badge: 'Exam Builder',
     icon: <FileSpreadsheet className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
@@ -486,19 +489,6 @@ export function getRouteMetaForPathname(pathname: string): { toolId: ActiveToolI
     return { toolId: 'service-book', meta: TOOL_METADATA['service-book'] };
   }
   return { toolId: 'dashboard', meta: TOOL_METADATA.dashboard };
-}
-
-export function isRoutePathMatch(pathname: string, targetPath: string): boolean {
-  if (targetPath === '/sms/students') {
-    return pathname === '/sms/students' || pathname.startsWith('/sms/students/');
-  }
-  if (targetPath === '/sms/exams') {
-    return pathname === '/sms/exams' || pathname.startsWith('/sms/exams/');
-  }
-  if (targetPath === '/sms/salary' || targetPath === '/sms/payroll') {
-    return pathname === '/sms/salary' || pathname === '/sms/payroll';
-  }
-  return pathname === targetPath;
 }
 
 const StudentDirectoryRoute: React.FC<{
@@ -1778,7 +1768,7 @@ function AppContent() {
 
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9]/10 border border-[rgba(255,253,249,0.18)] text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[#FED7AA]">
-              PakEdu · SELD Enterprise ERP
+              PakEdu Â· SELD Enterprise ERP
             </span>
             <h1 className="text-[clamp(1.125rem,4.5vw,1.5rem)] font-extrabold tracking-tight text-[#FAF8F5] leading-snug">
               Launching Your School Workspace
@@ -1794,7 +1784,7 @@ function AppContent() {
           </div>
 
           <p className="text-[10px] font-mono text-[#D6CCC2]">
-            Unified ID · {UNIFIED_FIREBASE_PROJECT_ID}
+            Unified ID Â· {UNIFIED_FIREBASE_PROJECT_ID}
           </p>
         </div>
       </div>
@@ -1898,1280 +1888,16 @@ function AppContent() {
       )}
 
       {/* =================================================================== */}
-      {/* DESKTOP & MOBILE SIDEBAR NAVIGATION (Deep Espresso-Burgundy)        */}
+      {/* SIDEBAR - Using new modular Sidebar component */}
       {/* =================================================================== */}
-      <aside
-        className={`app-sidebar no-print fixed inset-y-0 left-0 z-[65] w-[272px] lg:w-72 h-[100dvh] max-h-[100dvh] overflow-y-auto overscroll-contain bg-[#2C1215] border-r border-[rgba(255,253,249,0.10)] text-[#FAF8F5] flex flex-col justify-between transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:z-30 lg:translate-x-0 shrink-0 shadow-xl ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden">
-          {/* Sidebar Brand Header */}
-          <div className="px-3 py-4 border-b border-[rgba(255,253,249,0.10)] flex items-center justify-between gap-2">
-            <Link
-              to={defaultHomePath}
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-2.5 flex-1 min-w-0 pr-2 cursor-pointer group"
-            >
-              <div className="w-10 h-10 rounded-xl bg-[#C2410C] text-[#FFFDF9] flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
-                <GraduationCap className="w-5 h-5 text-[#FFFDF9]" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="text-lg font-bold tracking-tight text-[#FAF8F5] leading-none block truncate">
-                  PakEdu
-                </span>
-                <span className="text-[11px] text-[#D6CCC2] block mt-1 truncate">
-                  Sindh SELD Portal
-                </span>
-              </div>
-              <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#C2410C]/25 text-[#FED7AA] border border-[#C2410C]/40">
-                ENTERPRISE
-              </span>
-            </Link>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="lg:hidden shrink-0 p-1.5 text-[#D6CCC2] hover:text-[#FAF8F5] rounded-lg cursor-pointer"
-              aria-label="Close sidebar"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+      <Sidebar
+        isOpen={true}
+        onClose={() => {}}
+        mobileMenuOpen={mobileMenuOpen}
+        setMobileMenuOpen={setMobileMenuOpen}
+      />
 
-          {/* Tool Navigation Links */}
-          <div className="px-3 py-3 space-y-1 overflow-x-hidden">
-            {/* Dashboard / Home Link - HIDDEN in APK/EXE, School Admin, Affiliated Staff, Parents, Students & Super Admin */}
-            {!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith('/sms') && (
-              <Link
-                to="/dashboard"
-                onClick={() => setMobileMenuOpen(false)}
-                className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                  isRouteActive('/dashboard')
-                    ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                    : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                  <Home className={`w-4 h-4 shrink-0 ${isRouteActive('/dashboard') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                  <div className="min-w-0 flex-1">
-                    <span className="block truncate">Platform Overview</span>
-                    <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                      ERP Suite Dashboard
-                    </span>
-                  </div>
-                </div>
-              </Link>
-            )}
-
-            {/* Strict Read-Only Parent Portal Section */}
-            {isParentUser && (
-              <>
-                <div className="pt-2 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#FED7AA] flex items-center justify-between gap-2">
-                  <span className="truncate flex-1 min-w-0 pr-2">Parent Portal</span>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                    Read-Only
-                  </span>
-                </div>
-                <Link
-                  to="/parent/dashboard"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/parent/dashboard')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Users className="w-4 h-4 shrink-0 text-[#FED7AA]" />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">Child Progress Portal</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        Attendance, Fees &amp; Results
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-                <Link
-                  to="/sms/messages"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/messages')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <MessageSquare className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/messages') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">Messages Teachers</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        Direct Chat with Faculty
-                      </span>
-                    </div>
-                  </div>
-                  {unreadChatCount > 0 && (
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider bg-[#C2410C] text-white">
-                      {unreadChatCount}
-                    </span>
-                  )}
-                </Link>
-              </>
-            )}
-
-            {/* Strict Read-Only Student Portal Section */}
-            {isStudentUser && (
-              <>
-                <div className="pt-2 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#FED7AA] flex items-center justify-between gap-2">
-                  <span className="truncate flex-1 min-w-0 pr-2">Student Portal</span>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                    Read-Only
-                  </span>
-                </div>
-                <Link
-                  to="/student/dashboard"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/student/dashboard')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <GraduationCap className="w-4 h-4 shrink-0 text-[#FED7AA]" />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">My Student Portal</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        Attendance, Homework &amp; Results
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-              </>
-            )}
-
-            {/* Affiliated School Context Card (Shown for Verified School Users; excluded for Super Admin) */}
-            {isAffiliatedUser && !isSuperAdminActive && (
-              <div className="mb-2 p-3 rounded-xl bg-[#3F1014]/90 border border-[#7F1D1D]/30 text-xs overflow-hidden">
-                <div className="flex items-center justify-between gap-2 text-[10px] text-[#FED7AA] font-bold uppercase tracking-wider mb-1.5">
-                  <span className="flex items-center gap-1.5 flex-1 min-w-0 pr-2 truncate">
-                    <Building className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
-                    <span className="truncate">School Workspace</span>
-                  </span>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider font-mono bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                    {activeSchool?.semisCode || 'SEMIS'}
-                  </span>
-                </div>
-                <div className="font-semibold text-white truncate text-xs" title={activeSchool?.name || currentUserProfile?.schoolName}>
-                  {activeSchool?.name || currentUserProfile?.schoolName || 'Govt. High School'}
-                </div>
-                <div className="mt-2 pt-2 border-t border-[rgba(255,253,249,0.10)] flex items-center justify-between gap-2 text-[11px]">
-                  <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase ${
-                    userRole === 'admin'
-                      ? 'bg-[#7F1D1D]/20 text-[#FED7AA]'
-                      : 'bg-emerald-500/20 text-emerald-300'
-                  }`}>
-                    {userRole === 'admin' ? '👑 School Admin' : '🧑‍🏫 Faculty'}
-                  </span>
-                  <Link
-                    to="/sms/onboarding"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="shrink-0 ml-auto text-[#FED7AA] hover:text-[#FAF8F5] font-semibold hover:underline cursor-pointer"
-                  >
-                    Switch School
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {/* Strict Super Admin Sidebar: ONLY Platform Overview, Super Admin Fleet, Notice Board & Salary/Payroll */}
-            {isSuperAdminActive && !isImpersonating && (
-              <>
-                <div className="pt-1 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-rose-400 flex items-center justify-between gap-2">
-                  <span className="truncate flex-1 min-w-0 pr-2">Platform Governance</span>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase font-mono bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                    Super Admin
-                  </span>
-                </div>
-
-                <Link
-                  to="/super-admin"
-                  onClick={() => {
-                    setSuperAdminTab('analytics');
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/super-admin') && superAdminTab === 'analytics'
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <TrendingUp className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'analytics' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Platform Overview</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Analytics &amp; System KPIs
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                <Link
-                  to="/super-admin"
-                  onClick={() => {
-                    setSuperAdminTab('directory');
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/super-admin') && (superAdminTab === 'directory' || superAdminTab === 'pending_requests')
-                      ? 'bg-[#7F1D1D] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-rose-200/80 hover:text-white hover:bg-rose-950/40 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <ShieldAlert className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && (superAdminTab === 'directory' || superAdminTab === 'pending_requests') ? 'text-rose-400' : 'text-rose-400/80'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-bold text-rose-200">Super Admin Fleet</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Schools Directory &amp; Approvals
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                    Root
-                  </span>
-                </Link>
-
-                <Link
-                  to="/super-admin"
-                  onClick={() => {
-                    setSuperAdminTab('notices');
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/super-admin') && superAdminTab === 'notices'
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Megaphone className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'notices' ? 'text-amber-400' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Notice Board</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Global Announcements
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                <Link
-                  to="/super-admin"
-                  onClick={() => {
-                    setSuperAdminTab('plans');
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/super-admin') && superAdminTab === 'plans'
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Crown className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'plans' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Plans Setup</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Pricing &amp; Quotas
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                <Link
-                  to="/super-admin"
-                  onClick={() => {
-                    setSuperAdminTab('subscriptions');
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/super-admin') && superAdminTab === 'subscriptions'
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <CalendarClock className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'subscriptions' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Subscriptions</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Trials &amp; Renewals
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                <Link
-                  to="/super-admin"
-                  onClick={() => {
-                    setSuperAdminTab('revenue');
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/super-admin') && superAdminTab === 'revenue'
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Wallet className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'revenue' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Revenue &amp; Billing</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        PKR {billingRevenueMetrics.totalRevenuePkr.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                  {pendingBillingPaymentsCount > 0 && (
-                    <span className="shrink-0 ml-auto min-w-[20px] h-5 px-1.5 inline-flex items-center justify-center rounded-full text-[10px] font-mono font-bold bg-amber-400 text-[#1C1917]">
-                      {pendingBillingPaymentsCount}
-                    </span>
-                  )}
-                </Link>
-
-                <Link
-                  to="/super-admin"
-                  onClick={() => {
-                    setSuperAdminTab('blog_cms');
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/super-admin') && superAdminTab === 'blog_cms'
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <BookOpen className={`w-4 h-4 shrink-0 ${isRouteActive('/super-admin') && superAdminTab === 'blog_cms' ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Blog &amp; SEO CMS</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Manage /blog Articles
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                <Link
-                  to="/sms/salary"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/salary')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Banknote className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/salary') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Salary &amp; Payroll</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Structures, Payslips &amp; History
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                    Payroll
-                  </span>
-                </Link>
-
-                <Link
-                  to="/sms/analytics"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/analytics')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <BarChart3 className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/analytics') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Analytics</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Multi-School Charts &amp; Insights
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30">
-                    Live
-                  </span>
-                </Link>
-
-                <Link
-                  to="/sms/audit-logs"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/audit-logs')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <ScrollText className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/audit-logs') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Audit Logs</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        Compliance &amp; Retention
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                    Security
-                  </span>
-                </Link>
-
-                <Link
-                  to="/sms/export"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/export')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <FolderArchive className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/export') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Data Export</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        School Backup &amp; Archives
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    Backup
-                  </span>
-                </Link>
-
-                <Link
-                  to="/sms/support"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/support')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#E7E0D4] hover:text-white hover:bg-[#58181D]/60 pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <LifeBuoy className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/support') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">Support Tickets</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">
-                        School Help Desk Queue
-                      </span>
-                    </div>
-                  </div>
-                  {unreadSupportTicketsCount > 0 ? (
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider bg-amber-400 text-[#1C1917]">
-                      {unreadSupportTicketsCount}
-                    </span>
-                  ) : (
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30">
-                      Support
-                    </span>
-                  )}
-                </Link>
-              </>
-            )}
-
-            {isSuperAdminActive && isImpersonating && (
-              <>
-                <div className="mb-2 p-3 rounded-xl bg-amber-950/60 border border-amber-500/40 text-xs overflow-hidden">
-                  <div className="text-[10px] text-amber-300 font-bold uppercase tracking-wider mb-1">
-                    Read-Only School View
-                  </div>
-                  <div className="font-semibold text-white truncate">{activeSchool?.name}</div>
-                  <div className="text-[11px] text-amber-200/80 mt-0.5 truncate">SEMIS {activeSchool?.semisCode}</div>
-                </div>
-                <Link
-                  to="/sms"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5 cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Eye className="w-4 h-4 shrink-0 text-amber-400" />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">School Admin View</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]">Strict Read-Only Oversight</span>
-                    </div>
-                  </div>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    exitImpersonation();
-                    setSuperAdminTab('directory');
-                    navigate('/super-admin', { replace: true });
-                  }}
-                  className="w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm text-rose-300 hover:text-white hover:bg-rose-950/40 pl-3 transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <ArrowRight className="w-4 h-4 shrink-0 rotate-180" />
-                    <span className="truncate font-semibold">Exit Read-Only View</span>
-                  </div>
-                </button>
-              </>
-            )}
-
-            {/* ======================================================= */}
-            {/* SECTION: SCHOOL MANAGEMENT SYSTEM (SMS)                */}
-            {/* Strictly hidden for Super Admin & Parents              */}
-            {/* ======================================================= */}
-            {(isAffiliatedUser || (demoMode && userRole !== 'super-admin')) && !isSuperAdminActive && (
-              <>
-                <div className="pt-2 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#FED7AA] flex items-center justify-between gap-2">
-                  <span className="truncate flex-1 min-w-0 pr-2">{isAffiliatedUser ? 'School Operations' : 'School Management (SMS)'}</span>
-                  {demoMode ? (
-                    <span className={`shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase font-mono ${
-                      userRole === 'admin'
-                        ? 'bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/40'
-                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                    }`}>
-                      {userRole === 'admin' ? '👑 Admin (Demo)' : '🧑‍🏫 Teacher (Demo)'}
-                    </span>
-                  ) : isAffiliatedUser ? (
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                      Verified
-                    </span>
-                  ) : (
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase font-mono bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                      Super Admin
-                    </span>
-                  )}
-                </div>
-                {/* SMS Command Center / My Dashboard */}
-                <Link
-                  to="/sms"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <SchoolIcon className={`w-4 h-4 shrink-0 ${isRouteActive('/sms') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">
-                        {userRole === 'teacher' ? 'My Dashboard' : 'SMS Command Center'}
-                      </span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        {userRole === 'teacher' ? 'Teaching Overview & Schedule' : 'School Admin & Overview'}
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                {/* Classes & Sections / My Classes */}
-                <Link
-                  to="/sms/classes"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/classes')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <GraduationCap className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/classes') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">
-                        {userRole === 'teacher' ? 'My Classes' : 'Classes & Sections'}
-                      </span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        {userRole === 'admin' ? 'Manage KG–12 & Incharges' : 'Assigned Sections & Subjects'}
-                      </span>
-                    </div>
-                  </div>
-                  <span className={`shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase ${
-                    userRole === 'admin'
-                      ? 'bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30'
-                      : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                  }`}>
-                    {userRole === 'admin' ? 'Admin' : 'Assigned'}
-                  </span>
-                </Link>
-
-                {/* Student Register (SIS) / My Students */}
-                <Link
-                  to="/sms/students"
-                  onClick={() => {
-                    setSmsFilterClassId(undefined);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/students')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Users className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/students') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">
-                        {userRole === 'teacher' ? 'My Students' : 'Student Register (SIS)'}
-                      </span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        {userRole === 'teacher' ? 'Assigned Class Students' : 'GR Admissions & B-Form'}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    {userRole === 'teacher' ? 'Roster' : 'Active'}
-                  </span>
-                </Link>
-
-                {/* Daily Attendance Register / Take Attendance */}
-                <Link
-                  to="/sms/attendance"
-                  onClick={() => {
-                    setSmsAttendanceClassId(undefined);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/attendance')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <CalendarCheck2 className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/attendance') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">
-                        {userRole === 'teacher' ? 'Take Attendance' : 'Daily Attendance'}
-                      </span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        {userRole === 'teacher' ? 'Daily Section Register' : 'Roll Call & A4 Register'}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    {userRole === 'teacher' ? 'Roll Call' : 'Active'}
-                  </span>
-                </Link>
-
-                {/* Exams & Results (Admin Setup + Teacher Assigned-Class Marks) */}
-                <Link
-                  to="/sms/exams"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/exams')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Award className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/exams') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">Exams &amp; Results</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        {userRole === 'teacher' ? 'Marks Entry & Report Cards' : 'Exam Setup, Marks & PDF Cards'}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                    {userRole === 'teacher' ? 'Marks' : 'Results'}
-                  </span>
-                </Link>
-
-                {/* Class Timetable */}
-                <Link
-                  to="/sms/timetable"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/timetable')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <CalendarDays className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/timetable') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">Timetable &amp; Routine</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        {userRole === 'admin' ? 'Build Period Schedule' : 'Class Period Routine'}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30">
-                    Routine
-                  </span>
-                </Link>
-
-                {/* Daily Homework Diary */}
-                <Link
-                  to="/sms/homework"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/homework')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <BookOpen className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/homework') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">Homework &amp; Diary</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        Daily Subject Assignments
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    Diary
-                  </span>
-                </Link>
-
-                {/* Transfer & Character Certificates (Admin Only) */}
-                {userRole === 'admin' && (
-                  <Link
-                    to="/sms/certificates"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/certificates')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <FileBadge2 className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/certificates') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">Certificates (TC / CC)</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          Transfer &amp; Character A4
-                        </span>
-                      </div>
-                    </div>
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                      Admin
-                    </span>
-                  </Link>
-                )}
-
-                {/* Admin Only: Faculty Management & Join Requests */}
-                {userRole === 'admin' && (
-                  <Link
-                    to="/sms/staff"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/staff')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <UserCheck className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/staff') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">Faculty &amp; Requests</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          Incharges &amp; Approvals
-                        </span>
-                      </div>
-                    </div>
-                    {pendingJoinRequests.length > 0 ? (
-                      <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse">
-                        {pendingJoinRequests.length} Pending
-                      </span>
-                    ) : (
-                      <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                        Admin
-                      </span>
-                    )}
-                  </Link>
-                )}
-
-                {/* Fee Management (Admin & Admission Incharge) */}
-                {canCollectFee && (
-                  <Link
-                    to="/sms/fees"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/fees')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <Receipt className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/fees') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">Fee Management</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          Structure, Vouchers &amp; Reports
-                        </span>
-                      </div>
-                    </div>
-                    <span className={`shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase ${
-                      userRole === 'admin'
-                        ? 'bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30'
-                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    }`}>
-                      {userRole === 'admin' ? 'Accounts' : 'Incharge'}
-                    </span>
-                  </Link>
-                )}
-
-                {/* Salary & Payroll (School Admin Only) */}
-                {canAccessSalaryPayroll && (
-                  <Link
-                    to="/sms/salary"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/salary')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <Banknote className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/salary') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">Salary &amp; Payroll</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          Structures, Payslips &amp; History
-                        </span>
-                      </div>
-                    </div>
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                      Admin
-                    </span>
-                  </Link>
-                )}
-
-                {/* Analytics (School Admin & Principal Only) */}
-                {canViewAdminOperations && (
-                  <Link
-                    to="/sms/analytics"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/analytics')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <BarChart3 className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/analytics') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">Analytics</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          Charts &amp; Custom Reports
-                        </span>
-                      </div>
-                    </div>
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                      Admin
-                    </span>
-                  </Link>
-                )}
-
-                {/* Audit Logs (School Admin & Principal Only) */}
-                {canViewAdminOperations && (
-                  <Link
-                    to="/sms/audit-logs"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/audit-logs')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <ScrollText className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/audit-logs') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">Audit Logs</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          Immutable Security Trail
-                        </span>
-                      </div>
-                    </div>
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                      Admin
-                    </span>
-                  </Link>
-                )}
-
-                {/* Data Export & Backup (School Admin & Principal Only) */}
-                {canViewAdminOperations && (
-                  <Link
-                    to="/sms/export"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/export')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <FolderArchive className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/export') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">Data Export</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          CSV, Excel &amp; ZIP Backups
-                        </span>
-                      </div>
-                    </div>
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                      Admin
-                    </span>
-                  </Link>
-                )}
-
-                {/* Internal Direct Messaging (Admin & Teacher) */}
-                <Link
-                  to="/sms/messages"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/messages')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <MessageSquare className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/messages') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">Messages &amp; Chat</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        {userRole === 'teacher' ? 'Admin &amp; Class Parents' : 'Faculty &amp; Parents Inbox'}
-                      </span>
-                    </div>
-                  </div>
-                  {unreadChatCount > 0 ? (
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider bg-[#C2410C] text-white">
-                      {unreadChatCount}
-                    </span>
-                  ) : (
-                    <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      Chat
-                    </span>
-                  )}
-                </Link>
-
-                {/* Support Tickets (School Admin & Principal Only) */}
-                {canViewAdminOperations && (
-                  <Link
-                    to="/sms/support"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 min-h-[44px] rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/support')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <LifeBuoy className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/support') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">Support Tickets</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          Platform Help &amp; Requests
-                        </span>
-                      </div>
-                    </div>
-                    {unreadSupportTicketsCount > 0 ? (
-                      <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider bg-rose-500 text-white">
-                        {unreadSupportTicketsCount}
-                      </span>
-                    ) : (
-                      <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                        Admin
-                      </span>
-                    )}
-                  </Link>
-                )}
-
-                {/* Teacher Profile & Portfolio / My Profile */}
-                <Link
-                  to="/sms/profile"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/profile')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <ShieldCheck className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/profile') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">
-                        {userRole === 'teacher' ? 'My Profile' : 'My School Profile'}
-                      </span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        {userRole === 'teacher' ? 'Institutional Credentials & Roles' : 'Admin Credentials & School Info'}
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                {/* School Onboarding / Switch School (Admin / Demo Only) */}
-                {(userRole === 'admin' || demoMode) && (
-                  <Link
-                    to="/sms/onboarding"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                      isRouteActive('/sms/onboarding')
-                        ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                        : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                      <Building className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/onboarding') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate">{isAffiliatedUser ? 'Switch / Add School' : 'Join / Register School'}</span>
-                        <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                          Affiliation &amp; Verification
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-                )}
-              </>
-            )}
-
-            {/* Unaffiliated Standalone APK/EXE Users: Dedicated School Onboarding Link */}
-            {isStandaloneApp && !isAffiliatedUser && !isParentUser && !isStudentUser && !isSuperAdminActive && !demoMode && (
-              <>
-                <div className="pt-2 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#FED7AA]">
-                  School Onboarding
-                </div>
-                <Link
-                  to="/sms/onboarding"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/sms/onboarding')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Building className={`w-4 h-4 shrink-0 ${isRouteActive('/sms/onboarding') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">Join / Register School</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        Affiliation &amp; Verification
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-              </>
-            )}
-
-            {/* ======================================================= */}
-            {/* SECTION: TEACHER'S AI STUDIO (GENERAL NON-SMS WEB ONLY) */}
-            {/* COMPLETELY REMOVED for School Admin, Principal, SMS &   */}
-            {/* Standalone APK/EXE — accessed from Landing Page instead */}
-            {/* ======================================================= */}
-            {!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith('/sms') && (
-              <>
-                <div className="pt-4 pb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#D6CCC2]/75 flex items-center justify-between gap-2">
-                  <span className="truncate flex-1 min-w-0 pr-2">Teacher's AI Studio</span>
-                </div>
-
-                {/* MODULE 1: AI Lesson Plan */}
-                <Link
-                  to="/teacher/lesson-planner"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/teacher/lesson-planner')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <BookOpen className={`w-4 h-4 shrink-0 ${isRouteActive('/teacher/lesson-planner') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">1. AI Lesson Planner</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        STBB / PTB Plans
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                {/* MODULE 2: Salary Calculator */}
-                <Link
-                  to="/tools/salary-calculator"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/tools/salary-calculator')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Calculator className={`w-4 h-4 shrink-0 ${isRouteActive('/tools/salary-calculator') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">2. Sindh Salary Calculator</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        Budget 2026 · BPS-01 to 22
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                {/* MODULE 3: Leave Application */}
-                <Link
-                  to="/tools/leave-generator"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/tools/leave-generator')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <FileSignature className={`w-4 h-4 shrink-0 ${isRouteActive('/tools/leave-generator') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">3. SELD FRAMES Leave</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        38 Leave Types · A4 Proforma
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                {/* MODULE 4: AtlierCV Studio */}
-                <Link
-                  to="/tools/atlier-cv"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/tools/atlier-cv')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <Briefcase className={`w-4 h-4 shrink-0 ${isRouteActive('/tools/atlier-cv') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">4. AtlierCV Studio</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        AI Resume Studio
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                    ATS
-                  </span>
-                </Link>
-
-                {/* MODULE 5: Service Book Calculator */}
-                <Link
-                  to="/tools/service-book"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/tools/service-book')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <BookCheck className={`w-4 h-4 shrink-0 ${isRouteActive('/tools/service-book') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">5. Service Book &amp; Pension</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        Time Scale &amp; 365d Leave
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-
-                {/* MODULE 6: AI Question Paper Maker */}
-                <Link
-                  to="/teacher/question-paper"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 py-2.5 pr-2.5 rounded-xl text-left text-sm transition-all cursor-pointer ${
-                    isRouteActive('/teacher/question-paper')
-                      ? 'bg-[#C2410C] text-[#FFFDF9] font-semibold shadow-xs border-l-[3px] border-[#FED7AA] pl-2.5'
-                      : 'text-[#D6CCC2] hover:text-[#FAF8F5] hover:bg-[rgba(255,253,249,0.08)] pl-3'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                    <FileSpreadsheet className={`w-4 h-4 shrink-0 ${isRouteActive('/teacher/question-paper') ? 'text-[#FED7AA]' : 'text-[#D6CCC2]/75'}`} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate">6. AI Question Paper</span>
-                      <span className="text-[11px] block truncate text-[#D6CCC2]/75">
-                        Class 1–12 Exam Maker
-                      </span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider uppercase bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30">
-                    AI
-                  </span>
-                </Link>
-              </>
-            )}
-
-            {/* Explore Public Tools Link (Opens Landing Page AI & Teacher Tools in new tab on Web, or browser on APK/EXE) */}
-            {(isStandaloneApp ||
-              ((isAffiliatedUser || canViewAdminOperations || (demoMode && location.pathname.startsWith('/sms'))) &&
-                !isParentUser &&
-                !isStudentUser &&
-                !isSuperAdminActive)) && (
-              <div className="pt-3 mt-2 border-t border-[rgba(255,253,249,0.10)]">
-                <button
-                  type="button"
-                  onClick={handleOpenPublicTools}
-                  className="w-full py-2.5 px-3 rounded-xl bg-[#3F1014] hover:bg-[#58181D] border border-[#FED7AA]/25 hover:border-[#FED7AA]/50 text-[#FAF8F5] text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer shadow-xs"
-                >
-                  <span className="flex items-center gap-2 min-w-0 flex-1">
-                    <Sparkles className="w-4 h-4 text-[#FED7AA] shrink-0" />
-                    <span className="truncate">Explore Public Tools</span>
-                  </span>
-                  <ExternalLink className="w-3.5 h-3.5 text-[#FED7AA] shrink-0" />
-                </button>
-                <p className="px-1 pt-1 text-[10px] text-[#D6CCC2]/75 leading-snug">
-                  {isStandaloneApp
-                    ? 'Opens AI Lesson Planner, SELD Tools & AtlierCV in browser'
-                    : 'Opens public AI & Teacher Tools page in a new tab'}
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Sidebar Footer: Unified Auth Card */}
-        <div className="shrink-0 p-4 border-t border-[rgba(255,253,249,0.10)] bg-black/20 space-y-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center shrink-0">
-              <UserCheck className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div className="text-xs min-w-0">
-              <span className="text-emerald-400 text-[10px] font-semibold uppercase tracking-wider block">
-                Verified Session
-              </span>
-              <span className="font-semibold text-white truncate block">
-                {activeUserDisplay}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => performUnifiedLogout()}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#E7E0D4] hover:text-white bg-[#3F1014] hover:bg-rose-600/80 rounded-xl transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Mobile Sidebar Backdrop */}
-      {mobileMenuOpen && (
-        <div
-          onClick={() => setMobileMenuOpen(false)}
-          className="no-print fixed inset-0 z-[60] bg-[#2C1215]/60 backdrop-blur-xs lg:hidden"
-        />
-      )}
-
-      {/* =================================================================== */}
-      {/* MAIN WORKSPACE VIEWPORT                                             */}
+            {/* MAIN WORKSPACE VIEWPORT                                             */}
       {/* =================================================================== */}
       <div className="app-main-wrapper flex-1 flex flex-col min-w-0 w-full max-w-full overflow-x-clip">
         {/* Impersonation Mode Banner */}
@@ -3180,7 +1906,7 @@ function AppContent() {
             <div className="flex items-center gap-2 truncate">
               <ShieldAlert className="w-4 h-4 text-[#1C1917] shrink-0" />
               <span className="truncate">
-                <strong>You are viewing as School Admin - Read Only</strong> · <strong>{activeSchool.name}</strong> (SEMIS {activeSchool.semisCode})
+                <strong>You are viewing as School Admin - Read Only</strong> Â· <strong>{activeSchool.name}</strong> (SEMIS {activeSchool.semisCode})
               </span>
             </div>
             <button
@@ -3191,7 +1917,7 @@ function AppContent() {
               }}
               className="px-3 py-1 bg-[#2C1215] hover:bg-[#58181D] text-white rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ml-2"
             >
-              Exit Read-Only View →
+              Exit Read-Only View â†’
             </button>
           </div>
         )}
@@ -3201,13 +1927,13 @@ function AppContent() {
           <div className="bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-[#1C1917] px-4 py-2 text-xs font-semibold flex items-center justify-between sticky top-0 z-30 shadow-md">
             <div className="flex items-center gap-2">
               <span className="bg-[#2C1215] text-amber-300 px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider">
-                🧪 Demo Sandbox Mode
+                ðŸ§ª Demo Sandbox Mode
               </span>
               <span className="hidden sm:inline">
                 You are currently exploring in Demo Sandbox Mode. Sample school data is loaded and changes are not saved to the cloud.
               </span>
               <span className="sm:hidden">
-                Demo Mode — Data is not saved.
+                Demo Mode â€” Data is not saved.
               </span>
             </div>
             <button
@@ -3215,7 +1941,7 @@ function AppContent() {
               onClick={() => setDemoMode(false)}
               className="bg-[#2C1215] hover:bg-[#58181D] text-white font-bold text-xs px-3 py-1 rounded-lg transition-colors cursor-pointer shrink-0 ml-3"
             >
-              Exit Demo Mode ✕
+              Exit Demo Mode âœ•
             </button>
           </div>
         )}
@@ -3809,7 +2535,7 @@ function AppContent() {
                   className="px-1.5 sm:px-2 py-0.5 rounded-lg text-[9px] sm:text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition cursor-pointer"
                   title="Click to exit Demo Mode and return to Real Mode"
                 >
-                  🧪 Demo ON
+                  ðŸ§ª Demo ON
                 </button>
                 <div className="w-[1px] h-3 bg-amber-200 dark:bg-amber-800" />
                 <button
@@ -3827,7 +2553,7 @@ function AppContent() {
                   }`}
                   title="Switch to School Administrator View"
                 >
-                  <span>👑 Admin</span>
+                  <span>ðŸ‘‘ Admin</span>
                 </button>
                 <button
                   type="button"
@@ -3844,7 +2570,7 @@ function AppContent() {
                   }`}
                   title="Switch to Class Teacher View"
                 >
-                  <span>🧑‍🏫 Teacher</span>
+                  <span>ðŸ§‘â€ðŸ« Teacher</span>
                 </button>
                 <div className="hidden sm:block w-[1px] h-3 bg-amber-200 dark:bg-amber-800" />
                 <button
@@ -3860,7 +2586,7 @@ function AppContent() {
                   }`}
                   title="Switch to Portal Super Admin View"
                 >
-                  <span>🛡️ Super Admin</span>
+                  <span>ðŸ›¡ï¸ Super Admin</span>
                 </button>
               </div>
             )}
@@ -3877,8 +2603,8 @@ function AppContent() {
               }`}
               title={
                 isOnline
-                  ? 'Online · Connected to Firestore cloud sync'
-                  : 'Offline · Data saved locally and will sync automatically when online.'
+                  ? 'Online Â· Connected to Firestore cloud sync'
+                  : 'Offline Â· Data saved locally and will sync automatically when online.'
               }
             >
               <span
@@ -3938,7 +2664,7 @@ function AppContent() {
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 rounded-full transition-colors cursor-pointer"
                   title="Try Demo Sandbox Mode"
                 >
-                  <span>🧪 Try Demo</span>
+                  <span>ðŸ§ª Try Demo</span>
                 </button>
               </div>
             ) : null}
@@ -4000,7 +2726,7 @@ function AppContent() {
             </div>
           )}
 
-          {/* Animated Updates Ticker (General Web Only — hidden in Standalone APK/EXE & SMS Admin Workspaces) */}
+          {/* Animated Updates Ticker (General Web Only â€” hidden in Standalone APK/EXE & SMS Admin Workspaces) */}
           {!isStandaloneApp && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith('/sms') && (
           <div className="no-print flex items-center bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4]/80 dark:border-[rgba(255,253,249,0.14)] rounded-xl shadow-xs overflow-hidden">
             <div className="bg-[#2C1215] dark:bg-[#2C1215] text-white px-3.5 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-2 shrink-0 z-10">
@@ -4029,7 +2755,7 @@ function AppContent() {
                   to="/teacher/question-paper"
                   className="inline-flex items-center gap-2 px-4 cursor-pointer hover:text-[#651414]"
                 >
-                  <span>Question Paper Maker: Class 1–12 bilingual exam builder with school logo.</span>
+                  <span>Question Paper Maker: Class 1â€“12 bilingual exam builder with school logo.</span>
                 </Link>
               </div>
             </div>
@@ -4105,18 +2831,19 @@ function AppContent() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
           >
-            <RouteErrorBoundary
-              resetKey={location.pathname}
-              onResetToHome={() =>
-                navigate(
-                  isStandaloneApp || isAffiliatedUser || canViewAdminOperations
-                    ? defaultHomePath
-                    : '/dashboard',
-                  { replace: true }
-                )
-              }
-            >
-            <Routes>
+            <DashboardActivationGate>
+              <RouteErrorBoundary
+                resetKey={location.pathname}
+                onResetToHome={() =>
+                  navigate(
+                    isStandaloneApp || isAffiliatedUser || canViewAdminOperations
+                      ? defaultHomePath
+                      : '/dashboard',
+                    { replace: true }
+                  )
+                }
+              >
+              <Routes>
               <Route path="/" element={<Navigate to={defaultHomePath} replace />} />
 
               <Route
@@ -4186,7 +2913,7 @@ function AppContent() {
                               onClick={() => navigate('/teacher/lesson-planner')}
                               className="allforu-btn-demo px-6 py-2.5 text-xs sm:text-sm cursor-pointer"
                             >
-                              Open Lesson Planner →
+                              Open Lesson Planner â†’
                             </button>
                             <button
                               type="button"
@@ -4205,7 +2932,7 @@ function AppContent() {
                                 }}
                                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold bg-[#B45309] hover:bg-[#92400E] text-[#FFFDF9] shadow-md transition-all cursor-pointer"
                               >
-                                <span>🧪 Try Demo Mode (Sandbox)</span>
+                                <span>ðŸ§ª Try Demo Mode (Sandbox)</span>
                               </button>
                             )}
                           </div>
@@ -4236,7 +2963,7 @@ function AppContent() {
                               </span>
                             </div>
                             <p className="text-xs text-[#E7E0D4] mt-0.5">
-                              Role-Based Access Control, Grade sections (KG–Class 12), instruction mediums, and faculty allocations.
+                              Role-Based Access Control, Grade sections (KGâ€“Class 12), instruction mediums, and faculty allocations.
                             </p>
                           </div>
                         </div>
@@ -4381,7 +3108,7 @@ function AppContent() {
                               AI Question Paper Maker
                             </h3>
                             <p className="text-xs text-[#57534E] dark:text-[#D6CCC2] mt-1 leading-relaxed">
-                              Class 1–12 Exam Builder in English, Urdu &amp; Sindhi with School Logo.
+                              Class 1â€“12 Exam Builder in English, Urdu &amp; Sindhi with School Logo.
                             </p>
                           </div>
                           <div className="mt-4 pt-3 border-t border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] flex items-center justify-between text-xs font-semibold text-[#C2410C] dark:text-[#FDBA74]">
@@ -4926,6 +3653,7 @@ function AppContent() {
               <Route path="*" element={<Navigate to={defaultHomePath} replace />} />
             </Routes>
             </RouteErrorBoundary>
+          </DashboardActivationGate>
           </motion.div>
         </main>
 
@@ -4938,9 +3666,9 @@ function AppContent() {
             <span className="font-mono text-[11px] bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E] dark:text-[#E7E0D4] px-2 py-0.5 rounded">
               v{portalVersion}
             </span>
-            <span className="hidden sm:inline">·</span>
+            <span className="hidden sm:inline">Â·</span>
             <span className="hidden sm:inline">
-              School Education &amp; Literacy Department (SELD) · STBB &amp; PTB Aligned
+              School Education &amp; Literacy Department (SELD) Â· STBB &amp; PTB Aligned
             </span>
           </div>
           <div className="flex items-center gap-4">
@@ -5237,3 +3965,5 @@ export default function App() {
     </BrowserRouter>
   );
 }
+
+

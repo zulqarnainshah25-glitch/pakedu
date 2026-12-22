@@ -111,6 +111,8 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
   const [status, setStatus] = useState<'active' | 'struck_off' | 'transferred' | 'graduated'>('active');
   const [guardianPhone, setGuardianPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [parentId, setParentId] = useState('');
+  const [studentId, setStudentId] = useState('');
   const [parentEmail, setParentEmail] = useState('');
   const [studentEmail, setStudentEmail] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
@@ -350,6 +352,21 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
     }
   };
 
+  // Suggest next sequential ID
+  const suggestNextSequentialId = (type: 'P' | 'S'): string => {
+    const schoolCode = activeSchool?.semisCode || 'PAK';
+    const pattern = new RegExp(`PAK-${schoolCode}-${type}-(\\d+)`);
+    const numbers = students
+      .map((s) => {
+        const val = type === 'P' ? s.parentId : s.studentId;
+        const match = val?.match(pattern);
+        return match ? parseInt(match[1], 10) : 0;
+      })
+      .filter((n) => n > 0);
+    const max = numbers.length > 0 ? Math.max(...numbers) : 1000;
+    return `PAK-${schoolCode}-${type}-${max + 1}`;
+  };
+
   const openAddModal = () => {
     if (!ensureFeatureAllowed('add_student', 'Student Admission Capacity')) return;
     if (activeSchool?.id) {
@@ -367,6 +384,8 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
     setStatus('active');
     setGuardianPhone('');
     setAddress('');
+    setParentId(suggestNextSequentialId('P'));
+    setStudentId(suggestNextSequentialId('S'));
     setParentEmail('');
     setStudentEmail('');
     setPhotoUrl('');
@@ -392,6 +411,8 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
     setStatus(student.status);
     setGuardianPhone(student.guardianPhone || '');
     setAddress(student.address || '');
+    setParentId(student.parentId || '');
+    setStudentId(student.studentId || '');
     setParentEmail(student.parentEmail || '');
     setStudentEmail(student.studentEmail || '');
     setPhotoUrl(student.photoUrl || '');
@@ -472,6 +493,8 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
       status,
       guardianPhone: guardianPhone.trim(),
       address: address.trim() || undefined,
+      parentId: parentId.trim().toUpperCase(),
+      studentId: studentId.trim().toUpperCase(),
       parentEmail: editingStudent ? cleanParentEmail : cleanParentEmail || undefined,
       studentEmail: editingStudent ? cleanStudentEmail : cleanStudentEmail || undefined,
       photoUrl: editingStudent ? cleanPhotoUrl : cleanPhotoUrl || undefined,
@@ -1894,39 +1917,39 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-[#FAF8F5] dark:bg-[#2C1215]/50 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl">
                 <div>
                   <label className="block text-[11px] font-semibold text-[#44403C] dark:text-[#E7E0D4] mb-1">
-                    Parent Email (for Parent Portal Login)
+                    Parent ID (Auto-Generated Portal Identifier)
                   </label>
                   <div className="relative">
-                    <Mail className="w-3.5 h-3.5 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <KeyRound className="w-3.5 h-3.5 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
-                      type="email"
-                      value={parentEmail}
-                      onChange={(e) => setParentEmail(e.target.value)}
-                      placeholder="e.g., parent@gmail.com"
-                      className="w-full pl-8 pr-3 py-2 bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl text-xs text-[#1C1917] dark:text-[#FAF8F5] focus:outline-hidden focus:ring-2 focus:ring-[#7F1D1D]"
+                      type="text"
+                      value={parentId}
+                      readOnly
+                      placeholder="PAK-SCHOOL-P-1001"
+                      className="w-full pl-8 pr-3 py-2 bg-gray-100 dark:bg-gray-800 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl text-xs font-mono font-bold text-[#1C1917] dark:text-[#FAF8F5] focus:outline-hidden"
                     />
                   </div>
                   <span className="text-[10px] text-[#78716C] mt-1 block">
-                    Matches automatically when the parent creates a Parent Portal account.
+                    Unique ID shared with parent for secure portal login.
                   </span>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-[#44403C] dark:text-[#E7E0D4] mb-1">
-                    Student Email (for Student Portal Login)
+                    Student ID (Auto-Generated Portal Identifier)
                   </label>
                   <div className="relative">
-                    <Mail className="w-3.5 h-3.5 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <KeyRound className="w-3.5 h-3.5 text-[#78716C] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
-                      type="email"
-                      value={studentEmail}
-                      onChange={(e) => setStudentEmail(e.target.value)}
-                      placeholder="e.g., student@gmail.com"
-                      className="w-full pl-8 pr-3 py-2 bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl text-xs text-[#1C1917] dark:text-[#FAF8F5] focus:outline-hidden focus:ring-2 focus:ring-[#C2410C]"
+                      type="text"
+                      value={studentId}
+                      readOnly
+                      placeholder="PAK-SCHOOL-S-1001"
+                      className="w-full pl-8 pr-3 py-2 bg-gray-100 dark:bg-gray-800 border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-xl text-xs font-mono font-bold text-[#1C1917] dark:text-[#FAF8F5] focus:outline-hidden"
                     />
                   </div>
                   <span className="text-[10px] text-[#78716C] mt-1 block">
-                    Optional pre-verified login email for the Student Portal.
+                    Unique ID shared with student for secure portal login.
                   </span>
                 </div>
 

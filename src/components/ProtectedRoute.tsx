@@ -225,8 +225,20 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     }
   }, [shouldSavePostLoginRedirect, requestedFullPath]);
 
+  // Show a more robust loading experience during activation/initialization
   if (access.isInitializing) {
-    return null;
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#FFFDF9] dark:bg-[#211415]">
+        <div className="relative mb-6">
+          <div className="w-16 h-16 rounded-full border-4 border-dashed border-[#C2410C] animate-spin"></div>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-full bg-[#7F1D1D] animate-pulse"></div>
+          </div>
+        </div>
+        <h3 className="text-lg font-bold text-[#1C1917] dark:text-[#FAF8F5] mb-2">Syncing Dashboard...</h3>
+        <p className="text-sm text-[#57534E] dark:text-[#D6CCC2]">Activating your role-based access.</p>
+      </div>
+    );
   }
 
   if (!decision.allowed) {

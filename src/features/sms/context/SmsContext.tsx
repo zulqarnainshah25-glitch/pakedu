@@ -172,6 +172,7 @@ import {
   verifyAndClaimParentLink,
   generateStudentInviteCode,
   saveStudentPortalLinkToFirestore,
+  savePortalLookupToFirestore,
   fetchStudentPortalLinksForSchoolFromFirestore,
   verifyAndClaimStudentLink,
   fetchSingleClassFromFirestore,
@@ -488,6 +489,8 @@ interface SmsContextType {
   refreshActiveSchoolClasses: (schoolId?: string) => Promise<ClassSection[]>;
   teachers: TeacherInfo[];
   students: Student[];
+  studentPortalLinks: Record<string, StudentPortalLink>;
+  parentStudentLinks: Record<string, StudentPortalLink>;
   addClass: (newClass: Omit<ClassSection, 'id' | 'createdAt'>) => void;
   updateClass: (id: string, updated: Partial<ClassSection>) => void;
   deleteClass: (id: string) => void;
@@ -1249,6 +1252,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     'rejectSchoolRegistration',
     'registerNewSchool',
     'submitSchoolRegistration',
+    'sendDirectChatMessage',
     'publishGlobalNotice',
     'deleteGlobalNotice',
     'markNoticeAsRead',
@@ -7030,6 +7034,10 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setStudents((prev) => [newStudent, ...prev]);
 
+    // DEBUG: Log newStudent keys and payload for Firestore rules validation
+    console.log('[DEBUG newStudent keys]', Object.keys(newStudent));
+    console.log('[DEBUG newStudent payload]', JSON.stringify(newStudent, null, 2));
+
     // Increment class student count
     setClasses((prev) =>
       prev.map((c) =>
@@ -7040,6 +7048,21 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     if (!demoMode && activeSchool.id) {
+      // Register portals with portal IDs that users will type during login
+      // Portal IDs: PAK-{semisCode}-S-{grNumber} for students, PAK-{semisCode}-P-{grNumber} for parents
+      // Also register GR-{grNumber} format for backward compatibility
+      const semisCode = activeSchool.semisCode || '';
+      const grNumber = newStudent.grNumber.trim().toUpperCase();
+      
+      const studentPortalId = semisCode ? `PAK-${semisCode}-S-${grNumber}` : `GR-${grNumber}`;
+      const parentPortalId = semisCode ? `PAK-${semisCode}-P-${grNumber}` : `GR-${grNumber}`;
+      
+      savePortalLookupToFirestore(studentPortalId, { schoolId: activeSchool.id, role: 'student', recordId: grNumber });
+      savePortalLookupToFirestore(parentPortalId, { schoolId: activeSchool.id, role: 'parent', recordId: grNumber });
+      
+      // Also register GR format for users who type just GR-...
+      savePortalLookupToFirestore(`GR-${grNumber}`, { schoolId: activeSchool.id, role: 'student', recordId: grNumber });
+      
       const builtLinks = buildStudentLinkPayloads(newStudent);
       syncStudentLinkForStudent(newStudent);
 
@@ -7924,6 +7947,18 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!demoMode && activeSchool.id) {
       const builtLinks = buildStudentLinkPayloads(updatedStudent);
       syncStudentLinkForStudent(updatedStudent);
+
+      // Create/update portalLookup entries for auto-school selection during login
+      const semisCode = activeSchool.semisCode || '';
+      const grNumber = updatedStudent.grNumber.trim().toUpperCase();
+      if (semisCode && grNumber) {
+        const studentPortalId = `PAK-${semisCode}-S-${grNumber}`;
+        const parentPortalId = `PAK-${semisCode}-P-${grNumber}`;
+        savePortalLookupToFirestore(studentPortalId, { schoolId: activeSchool.id, role: 'student', recordId: grNumber });
+        savePortalLookupToFirestore(parentPortalId, { schoolId: activeSchool.id, role: 'parent', recordId: grNumber });
+        // Also register GR format for backward compatibility
+        savePortalLookupToFirestore(`GR-${grNumber}`, { schoolId: activeSchool.id, role: 'student', recordId: grNumber });
+      }
 
       const queueEntries: EnqueueOfflineMutationInput[] = [
         {
