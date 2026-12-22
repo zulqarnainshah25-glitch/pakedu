@@ -1,8 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { getAdminAuthAsync, getAdminFirestoreAsync } from './_firebaseAdmin.js';
-import { createLogger } from './src/utils/logger.js';
-
-const logger = createLogger(true); // Force production mode for serverless
+import { logger } from './_logger.js';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Set CORS headers

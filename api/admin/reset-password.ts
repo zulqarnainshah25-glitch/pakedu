@@ -4,7 +4,7 @@ import type { DocumentData, QueryDocumentSnapshot } from 'firebase-admin/firesto
 import { getAdminAuthAsync, getAdminFirestoreAsync } from '../_firebaseAdmin.js';
 import { verifyFirebaseToken } from '../_security.js';
 import { getAllowedSuperAdminEmails } from '../_firebaseAdmin.js';
-import { logger } from '../src/utils/logger.js';
+import { logger } from '../_logger.js';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Set CORS headers
