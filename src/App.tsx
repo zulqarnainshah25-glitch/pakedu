@@ -675,6 +675,17 @@ function AppContent() {
     }
   }, [location.pathname]);
 
+  // Sync superAdminTab from URL query parameter when on /super-admin route
+  useEffect(() => {
+    if (location.pathname === '/super-admin') {
+      const params = new URLSearchParams(location.search);
+      const tab = params.get('tab');
+      if (tab && ['analytics', 'directory', 'pending_requests', 'notices', 'plans', 'subscriptions', 'revenue', 'audit_logs', 'support', 'blog_cms', 'password-resets'].includes(tab)) {
+        setSuperAdminTab(tab as SuperAdminTab);
+      }
+    }
+  }, [location.search, location.pathname]);
+
   // Prevent background page scroll when mobile drawer is open on Android / mobile viewports
   useEffect(() => {
     if (typeof document === 'undefined') return;

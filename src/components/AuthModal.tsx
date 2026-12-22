@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { logger } from '../utils/logger';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -494,10 +495,56 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
     try {
       if (mode === 'reset') {
-        await sendPasswordResetEmail(auth, validation.sanitizedEmail);
-        setSuccessMessage(
-          `Password reset link sent to ${validation.sanitizedEmail}. Check your inbox or spam folder.`
-        );
+        const rawIdentifier = email.trim();
+        if (!rawIdentifier) {
+          setErrorMessage('Please enter your Email, Parent ID, or Student ID.');
+          setLoading(false);
+          return;
+        }
+
+        try {
+          // Resolve identifier using API
+          const resolveRes = await fetch('/api/resolve-identifier', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              identifier: rawIdentifier,
+              schoolId: loginSchoolId !== 'manual' ? loginSchoolId : undefined
+            })
+          });
+
+          const resolveData = await resolveRes.json();
+          if (!resolveRes.ok || !resolveData.success) {
+            setErrorMessage(resolveData.error || 'Account not found. Please verify your ID or Email.');
+            setLoading(false);
+            return;
+          }
+
+          // Create password reset request doc in Firestore
+          const requestId = `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+          const resetRequestDoc = {
+            id: requestId,
+            identifier: rawIdentifier,
+            identifierType: resolveData.identifierType,
+            resolvedUid: resolveData.resolvedUid,
+            resolvedEmail: resolveData.resolvedEmail,
+            requestedAt: new Date().toISOString(),
+            status: 'pending',
+            schoolId: resolveData.schoolId || 'unknown',
+            role: resolveData.role || 'unknown'
+          };
+
+          const { db } = await import('../firebase');
+          const { doc, setDoc } = await import('firebase/firestore');
+          await setDoc(doc(db, 'passwordResetRequests', requestId), resetRequestDoc);
+
+          setSuccessMessage(
+            'Your request has been sent to Super Admin. They will set a new password and share it with you.'
+          );
+        } catch (err: any) {
+          logger.error('Failed to submit reset request:', err);
+          setErrorMessage('Failed to send request: ' + (err.message || String(err)));
+        }
         setLoading(false);
         return;
       }

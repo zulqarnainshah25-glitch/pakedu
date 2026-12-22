@@ -664,7 +664,6 @@ interface SmsContextType {
     inviteCode?: string;
     phone?: string;
   }) => Promise<UserProfile | null>;
-  studentPortalLinks: Record<string, StudentPortalLink>;
   generateStudentInviteForStudent: (
     studentId: string,
     studentEmail?: string
@@ -2436,6 +2435,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [studentPortalLinks, setStudentPortalLinks] = useState<Record<string, StudentPortalLink>>({});
+  const [parentStudentLinks, setParentStudentLinks] = useState<Record<string, StudentPortalLink>>({});
 
   const [globalNotices, setGlobalNotices] = useState<GlobalNotice[]>(() => {
     try {
@@ -5540,6 +5540,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setHomeworkItems([]);
         setCertificates([]);
         setStudentPortalLinks({});
+        setParentStudentLinks({});
         setSchoolLessonPlans([]);
         setSchoolQuestionPapers([]);
         setLoadingClasses(false);
@@ -5682,6 +5683,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTeachers([]);
       setJoinRequests([]);
       setStudentPortalLinks({});
+      setParentStudentLinks({});
       setSalaryStructures([]);
       setPayslips([]);
       setSchoolLessonPlans([]);
@@ -11165,6 +11167,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         generateParentInviteForStudent,
         linkParentToStudent,
         studentPortalLinks,
+        parentStudentLinks,
         generateStudentInviteForStudent,
         generateMissingStudentInvites,
         ensureChildStudentInviteForParent,

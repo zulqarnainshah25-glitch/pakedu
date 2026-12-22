@@ -34,6 +34,7 @@ import {
   ExternalLink,
   GraduationCap as StudentIcon,
   BookOpen as HomeworkIcon,
+  KeyRound,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSms } from '../features/sms/context/SmsContext';
@@ -87,7 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     pendingBillingPaymentsCount,
   } = useSms();
 
-  const { currentUserProfile, effectiveRole } = useAuth();
+  const { currentUserProfile } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -288,6 +289,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badgeClassName: unreadSupportTicketsCount > 0
             ? 'bg-amber-400 text-[#1C1917]'
             : 'bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30',
+        },
+        {
+          label: 'Password Resets',
+          path: '/super-admin?tab=password-resets',
+          icon: <KeyRound className="w-4 h-4" />,
+          description: 'Manual Portal Access Recovery',
+          badge: 'Auth',
+          badgeClassName: 'bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30',
         },
         {
           label: 'Notifications',
@@ -516,6 +525,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ? 'bg-amber-400 text-[#1C1917]'
             : 'bg-[#C2410C]/20 text-[#FED7AA] border border-[#C2410C]/30',
         },
+        {
+          label: 'Password Resets',
+          path: '/super-admin?tab=password-resets',
+          icon: <KeyRound className="w-4 h-4" />,
+          description: 'Manual Portal Access Recovery',
+          badge: 'Auth',
+          badgeClassName: 'bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30',
+        },
       ],
     },
   ], [
@@ -550,14 +567,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return isSuperAdmin && !isImpersonating;
     }
     if (section.roles.includes('parent')) {
-      return userRole === 'parent';
+      return userRole === 'parent' || currentUserProfile?.role === 'parent';
     }
     if (section.roles.includes('student')) {
-      return userRole === 'student';
+      return userRole === 'student' || currentUserProfile?.role === 'student';
     }
     if (section.roles.includes('admin') || section.roles.includes('principal') || section.roles.includes('teacher')) {
       return userRole === 'admin' || userRole === 'principal' || userRole === 'teacher' ||
-        effectiveRole === 'admin' || effectiveRole === 'principal';
+        currentUserProfile?.role === 'admin' || currentUserProfile?.role === 'principal' || currentUserProfile?.role === 'teacher';
     }
     return false;
   };

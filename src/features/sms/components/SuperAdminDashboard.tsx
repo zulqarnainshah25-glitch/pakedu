@@ -41,6 +41,7 @@ import { AnalyticsDashboardPanel } from './AnalyticsDashboardPanel';
 import { AuditLogViewerPanel } from './AuditLogViewerPanel';
 import { SupportTicketsPanel } from './SupportTicketsPanel';
 import { SuperAdminBlogCmsPanel } from './SuperAdminBlogCmsPanel';
+import { PasswordResetRequestsPanel } from './PasswordResetRequestsPanel';
 import { evaluateSubscriptionStatus } from '../utils/billingHelpers';
 import { useSms } from '../context/SmsContext';
 import {
@@ -60,7 +61,8 @@ export type SuperAdminTab =
   | 'revenue'
   | 'audit_logs'
   | 'support'
-  | 'blog_cms';
+  | 'blog_cms'
+  | 'password-resets';
 
 interface SuperAdminDashboardProps {
   onNavigateToSchool: (schoolId: string) => void;
@@ -782,6 +784,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       {activeTab === 'audit_logs' && <AuditLogViewerPanel mode="super_admin" />}
       {activeTab === 'support' && <SupportTicketsPanel />}
       {activeTab === 'blog_cms' && <SuperAdminBlogCmsPanel />}
+      {activeTab === 'password-resets' && <PasswordResetRequestsPanel />}
 
       {/* VIEW 0: PLATFORM ANALYTICS OVERVIEW */}
       {activeTab === 'analytics' && (

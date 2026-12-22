@@ -1903,5 +1903,13 @@ service cloud.firestore {
         existing().get('schoolId', '') != '' && isSchoolAdmin(existing().get('schoolId', ''))
       );
     }
+
+    // =========================================================================
+    // 2B-4. Password Reset Requests (/passwordResetRequests/{requestId})
+    // =========================================================================
+    match /passwordResetRequests/{requestId} {
+      allow create: if isValidId(requestId);
+      allow read, update, list, delete: if isSuperAdmin();
+    }
   }
 }
