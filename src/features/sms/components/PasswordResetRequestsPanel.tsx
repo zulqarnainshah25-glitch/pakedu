@@ -4,6 +4,7 @@ import { db, auth } from '../../../firebase';
 import { collection, getDocs, doc, updateDoc, query, orderBy, Timestamp } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { logger } from '../../../utils/logger';
+import { isStandaloneSmsApp } from '../../../utils/platform';
 
 interface ResetRequest {
   id: string;
@@ -27,12 +28,10 @@ export const PasswordResetRequestsPanel: React.FC = () => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [authReady, setAuthReady] = useState(false);
 
   // Wait for Firebase Auth to be ready before fetching
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setAuthReady(true);
       if (user) {
         fetchRequests();
       } else {
@@ -44,8 +43,6 @@ export const PasswordResetRequestsPanel: React.FC = () => {
   }, []);
 
   const fetchRequests = async () => {
-    if (!authReady) return;
-    
     setLoading(true);
     setMessage(null);
     try {
@@ -102,7 +99,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
       }
       const token = await currentUser.getIdToken();
 
-      const res = await fetch('/api/admin/reset-password', {
+      const res = await fetch(isStandaloneSmsApp() ? 'https://pakedu.vercel.app/api/admin/reset-password' : '/api/admin/reset-password', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
