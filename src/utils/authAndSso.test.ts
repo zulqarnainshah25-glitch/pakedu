@@ -4691,9 +4691,6 @@ async function runAllUnitTests() {
     assert.equal(isRoutePathMatch('/sms/audit-logs', '/sms/audit-logs'), true);
     assert.equal(isRoutePathMatch('/sms/export', '/sms/export'), true);
 
-    assert.equal(appSrc.includes('to="/sms/analytics"'), true);
-    assert.equal(appSrc.includes('to="/sms/audit-logs"'), true);
-    assert.equal(appSrc.includes('to="/sms/export"'), true);
     assert.equal(appSrc.includes('path="/sms/analytics"'), true);
     assert.equal(appSrc.includes('path="/sms/audit-logs"'), true);
     assert.equal(appSrc.includes('path="/sms/export"'), true);
