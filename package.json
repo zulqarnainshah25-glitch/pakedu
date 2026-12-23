@@ -40,6 +40,7 @@
     "firebase-admin": "^14.5.1",
     "fuse.js": "^7.5.0",
     "html2canvas-pro": "^2.6.0",
+    "ico-endec": "^0.1.6",
     "idb": "^8.0.4",
     "jose": "^6.2.18",
     "jspdf": "^4.2.1",
@@ -55,6 +56,7 @@
     "react-is": "^19.3.1",
     "react-router-dom": "^7.18.7",
     "recharts": "^3.11.3",
+    "sharp": "^0.35.6",
     "vite": "^8.3.0",
     "xlsx": "^0.18.5"
   },
@@ -84,6 +86,30 @@
     },
     "firebase-admin": {
       "jwks-rsa": "3.2.2"
+    }
+  },
+  "build": {
+    "appId": "pk.pakedu.portal",
+    "productName": "Pak Education Portal",
+    "icon": "app-icon.ico",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "app-icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     }
   }
 }
