@@ -6280,7 +6280,7 @@ async function runAllUnitTests() {
     assert.equal(appSrc.includes('openPublicToolsInBrowser()'), true);
     assert.equal(appSrc.includes('to={isSignedIn ? defaultHomePath : \'/login\'}'), true);
     assert.equal(appSrc.includes('path="/tools/lesson-planner"'), true);
-    assert.equal(appSrc.includes('!isStandaloneApp && !isParentUser && !isStudentUser && !isSuperAdminActive && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith(\'/sms\')'), true);
+    assert.equal(appSrc.includes('!isStandaloneApp && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith(\'/sms\')'), true);
     assert.equal(appSrc.includes('showPublicTools'), false);
 
     console.log('✅ PASS: Mobile APK & Windows EXE Standalone SMS Separation Tests');
