@@ -76,7 +76,7 @@ export default async function handler(req: any, res: any) {
 
     const validation = validateContactInquiryPayload(parsedBody);
     if (!validation.ok) {
-      return res.status(400).json({ ok: false, error: validation.error });
+      return res.status(400).json({ ok: false, error: (validation as { error: string }).error });
     }
 
     const gmailUser = cleanCredential(process.env.GMAIL_USER);

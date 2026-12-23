@@ -515,7 +515,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
       const created = addStudent(payload);
       setSuccessToast(
         isOnline
-          ? created?.studentInviteCode
+          ? (created && 'studentInviteCode' in created)
             ? `Student ${fullName} (${payload.grNumber}) admitted! Student Invite Code: ${created.studentInviteCode}`
             : `Student ${fullName} (${payload.grNumber}) admitted successfully.`
           : `Offline mode: Student ${fullName} (${payload.grNumber}) admitted locally and queued to sync when online.`

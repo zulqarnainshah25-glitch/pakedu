@@ -11,6 +11,7 @@ import {
   onSnapshot,
   serverTimestamp,
   writeBatch,
+  QuerySnapshot,
 } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { sanitizeFirestoreData } from '../../../utils/firestoreSanitizer';
@@ -2026,7 +2027,7 @@ export function subscribeTeacherOwnPayrollFromFirestore(
   structQueries.forEach((q) => {
     const unsub = onSnapshot(
       q,
-      (snap) => {
+      (snap: QuerySnapshot) => {
         snap.docs.forEach((d) => {
           if (d.exists()) {
             const data = d.data() as SalaryStructure;
@@ -2048,7 +2049,7 @@ export function subscribeTeacherOwnPayrollFromFirestore(
   slipQueries.forEach((q) => {
     const unsub = onSnapshot(
       q,
-      (snap) => {
+      (snap: QuerySnapshot) => {
         snap.docs.forEach((d) => {
           if (d.exists()) {
             const data = d.data() as EmployeePayslip;
