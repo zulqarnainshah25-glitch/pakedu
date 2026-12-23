@@ -45,6 +45,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
   const fetchRequests = async () => {
     setLoading(true);
     setMessage(null);
+    let debugAuthInfo = '';
     try {
       const currentUser = auth.currentUser;
       if (!currentUser) {
@@ -54,7 +55,9 @@ export const PasswordResetRequestsPanel: React.FC = () => {
       }
       
       // Force token refresh to ensure custom claims (superAdmin) are up to date
-      await currentUser.getIdToken(true);
+      const tokenResult = await currentUser.getIdTokenResult(true);
+      debugAuthInfo = `email=${currentUser.email ?? 'null'} | uid=${currentUser.uid} | claims=${JSON.stringify(tokenResult.claims)}`;
+      logger.error('PasswordResetRequestsPanel auth debug:', debugAuthInfo);
       
       const q = query(collection(db, 'passwordResetRequests'), orderBy('requestedAt', 'desc'));
       const snap = await getDocs(q);
@@ -66,8 +69,11 @@ export const PasswordResetRequestsPanel: React.FC = () => {
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       const errorCode = err instanceof Error && 'code' in err ? (err as any).code : 'unknown';
-      logger.error('Failed to load password reset requests:', err);
-      setMessage({ type: 'error', text: `Failed to load requests from Firestore: [${errorCode}] ${errorMessage}` });
+      logger.error('Failed to load password reset requests:', err, debugAuthInfo);
+      setMessage({
+        type: 'error',
+        text: `Failed to load requests from Firestore: [${errorCode}] ${errorMessage}${debugAuthInfo ? ` | ${debugAuthInfo}` : ''}`
+      });
     } finally {
       setLoading(false);
     }
