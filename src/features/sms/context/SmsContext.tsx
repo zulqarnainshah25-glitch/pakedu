@@ -7036,9 +7036,7 @@ export const SmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setStudents((prev) => [newStudent, ...prev]);
 
-    // DEBUG: Log newStudent keys and payload for Firestore rules validation
-    console.log('[DEBUG newStudent keys]', Object.keys(newStudent));
-    console.log('[DEBUG newStudent payload]', JSON.stringify(newStudent, null, 2));
+
 
     // Increment class student count
     setClasses((prev) =>
