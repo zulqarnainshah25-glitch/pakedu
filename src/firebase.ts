@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, setPersistence, browserLocalPersistence, indexedDBLocalPersistence } from 'firebase/auth';
 import {
   initializeFirestore,
   getFirestore,
@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import firebaseAppletConfig from '../firebase-applet-config.json';
 import { logger } from './utils/logger';
+import { isCapacitorNativeApp } from './utils/platform';
 
 // Support Vite environment variables for full 12-factor runtime security
 const firebaseApiKey =
@@ -79,7 +80,20 @@ function initAuthSafely(): ReturnType<typeof getAuth> {
     return { currentUser: null } as unknown as ReturnType<typeof getAuth>;
   }
   try {
-    return getAuth(app);
+    const authInstance = getAuth(app);
+    
+    // Set auth persistence for reliable session across reloads in Capacitor WebView
+    // Use indexedDBLocalPersistence for Capacitor (native WebView) and browserLocalPersistence for web
+    const persistence = isCapacitorNativeApp() 
+      ? indexedDBLocalPersistence 
+      : browserLocalPersistence;
+    
+    // Apply persistence asynchronously (non-blocking)
+    void setPersistence(authInstance, persistence).catch((err) => {
+      logger.warn('[Firebase] Failed to set auth persistence:', err);
+    });
+    
+    return authInstance;
   } catch (err) {
     logger.warn('[Firebase] Unable to initialize Firebase Auth:', err);
     return { currentUser: null } as unknown as ReturnType<typeof getAuth>;

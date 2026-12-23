@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { KeyRound, CheckCircle2, Clock, Copy, Check, ShieldAlert, AlertCircle, RefreshCw } from 'lucide-react';
 import { db, auth } from '../../../firebase';
 import { collection, getDocs, doc, updateDoc, query, orderBy, Timestamp } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { logger } from '../../../utils/logger';
 
 interface ResetRequest {
@@ -26,10 +27,38 @@ export const PasswordResetRequestsPanel: React.FC = () => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  // Wait for Firebase Auth to be ready before fetching
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthReady(true);
+      if (user) {
+        fetchRequests();
+      } else {
+        setMessage({ type: 'error', text: 'Please sign in again to access password reset requests.' });
+        setLoading(false);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
 
   const fetchRequests = async () => {
+    if (!authReady) return;
+    
     setLoading(true);
+    setMessage(null);
     try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        setMessage({ type: 'error', text: 'Authentication required. Please sign in again.' });
+        setLoading(false);
+        return;
+      }
+      
+      // Force token refresh to ensure custom claims (superAdmin) are up to date
+      await currentUser.getIdToken(true);
+      
       const q = query(collection(db, 'passwordResetRequests'), orderBy('requestedAt', 'desc'));
       const snap = await getDocs(q);
       const list: ResetRequest[] = [];
@@ -46,10 +75,6 @@ export const PasswordResetRequestsPanel: React.FC = () => {
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    fetchRequests();
-  }, []);
 
   const generateRandomPassword = (reqId: string) => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#$!';
