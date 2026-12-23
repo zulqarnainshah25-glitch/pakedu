@@ -38,8 +38,10 @@ export const PasswordResetRequestsPanel: React.FC = () => {
       });
       setRequests(list);
     } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      const errorCode = err instanceof Error && 'code' in err ? (err as any).code : 'unknown';
       logger.error('Failed to load password reset requests:', err);
-      setMessage({ type: 'error', text: 'Failed to load requests from Firestore.' });
+      setMessage({ type: 'error', text: `Failed to load requests from Firestore: [${errorCode}] ${errorMessage}` });
     } finally {
       setLoading(false);
     }
