@@ -4678,7 +4678,8 @@ async function runAllUnitTests() {
     }
 
     const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
-    const { getRouteMetaForPathname, isRoutePathMatch } = await import('../App');
+    const { getRouteMetaForPathname } = await import('../App');
+    const { isRoutePathMatch } = await import('../utils/smartRouting');
     assert.equal(getRouteMetaForPathname('/sms/analytics').toolId, 'sms-analytics');
     assert.equal(getRouteMetaForPathname('/sms/audit-logs').toolId, 'sms-audit-logs');
     assert.equal(getRouteMetaForPathname('/sms/export').toolId, 'sms-export');
