@@ -44,14 +44,14 @@ export function isPlaceholderApiKey(rawKey: unknown): boolean {
   return false;
 }
 
-export function getEffectiveGeminiApiKey(candidateKey?: unknown): string {
+export function getEffectiveGeminiApiKey(candidateKey?: unknown, env: Record<string, string | undefined> = process.env): string {
   if (typeof candidateKey === 'string' && !isPlaceholderApiKey(candidateKey)) {
     return candidateKey.trim();
   }
   // Server-side environment variables only (Node.js & Vercel Functions)
   const nodeKey =
-    typeof process !== 'undefined' && process.env
-      ? process.env.GEMINI_API_KEY || ''
+    env && typeof env === 'object'
+      ? env.GEMINI_API_KEY || ''
       : '';
   if (!isPlaceholderApiKey(nodeKey)) {
     return nodeKey.trim();
@@ -83,7 +83,7 @@ export function parseServerEnv(
   env: Record<string, string | undefined>
 ): ParsedServerEnv {
   const rawApiKey = (env.GEMINI_API_KEY || '').trim();
-  const effectiveApiKey = getEffectiveGeminiApiKey(rawApiKey);
+  const effectiveApiKey = getEffectiveGeminiApiKey(rawApiKey, env);
   const hasValidGeminiApiKey = !isPlaceholderApiKey(effectiveApiKey);
 
   const port = parseBoundedInt(env.PORT, 3000, 1024, 65535);

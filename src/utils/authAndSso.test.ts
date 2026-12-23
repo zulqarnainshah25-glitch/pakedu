@@ -1759,7 +1759,7 @@ async function runAllUnitTests() {
     assert.equal(winWorkflowSrc.includes('npm install --legacy-peer-deps'), true);
     assert.equal(winWorkflowSrc.includes('npm run build'), true);
     assert.equal(winWorkflowSrc.includes('npx electron-builder --win --x64 --publish never'), true);
-    assert.equal(winWorkflowSrc.includes('release/*.exe'), true);
+    assert.equal(winWorkflowSrc.includes('dist-electron/*.exe'), true);
 
     // 7. Runtime mock test for saveFileUniversal & triggerPrintDocument via window.electronAPI
     const g = globalThis as unknown as {
@@ -1914,18 +1914,19 @@ async function runAllUnitTests() {
     const path = await import('path');
     const root = process.cwd();
     const appSrc = fs.readFileSync(path.resolve(root, 'src/App.tsx'), 'utf-8');
+    const sidebarSrc = fs.readFileSync(path.resolve(root, 'src/components/Sidebar.tsx'), 'utf-8');
     const authCtxSrc = fs.readFileSync(path.resolve(root, 'src/context/AuthContext.tsx'), 'utf-8');
     const smsCtxSrc = fs.readFileSync(path.resolve(root, 'src/features/sms/context/SmsContext.tsx'), 'utf-8');
 
     // 1. Sidebar width, inner horizontal padding, flex-1 min-w-0 pr-2 wrapper, and flush shrink-0 ml-auto badges
-    assert.equal(appSrc.includes('w-[272px] lg:w-72'), true);
-    assert.equal(appSrc.includes('px-3 py-3 space-y-1 overflow-x-hidden'), true);
-    assert.equal(appSrc.includes('flex items-center gap-2.5 flex-1 min-w-0 pr-2'), true);
+    assert.equal(sidebarSrc.includes('w-[272px] lg:w-72'), true);
+    assert.equal(sidebarSrc.includes('px-3 py-3 space-y-1 overflow-x-hidden'), true);
+    assert.equal(sidebarSrc.includes('flex items-center gap-2.5 flex-1 min-w-0 pr-2'), true);
     assert.equal(
-      appSrc.includes('shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider'),
+      sidebarSrc.includes('shrink-0 ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wider'),
       true
     );
-    assert.equal(appSrc.includes('ENTERPRISE'), true);
+    assert.equal(sidebarSrc.includes('ENTERPRISE'), true);
 
     // 2. Logout & role-switch state reset across AuthContext, SmsContext, and App shell
     assert.equal(authCtxSrc.includes("'pakedu_active_tool'"), true);
@@ -2175,6 +2176,7 @@ async function runAllUnitTests() {
       path.resolve(root, 'src/features/sms/components/StudentDirectory.tsx'),
       'utf-8'
     );
+    const sidebarSrc = fs.readFileSync(path.resolve(root, 'src/components/Sidebar.tsx'), 'utf-8');
 
     // 1. Viewport safe-area cover & mobile sidebar scroll rules
     assert.equal(indexHtmlSrc.includes('viewport-fit=cover'), true);
@@ -2184,9 +2186,9 @@ async function runAllUnitTests() {
     assert.equal(indexCssSrc.includes('.app-bottom-nav'), true);
     assert.equal(indexCssSrc.includes('body.printing-mode .app-bottom-nav'), true);
 
-    // 2. Sidebar drawer & inner scroll container fixes in App.tsx
-    assert.equal(appSrc.includes('h-[100dvh] max-h-[100dvh] overflow-y-auto overscroll-contain'), true);
-    assert.equal(appSrc.includes('flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden'), true);
+    // 2. Sidebar drawer & inner scroll container fixes in Sidebar.tsx
+    assert.equal(sidebarSrc.includes('h-[100dvh] max-h-[100dvh] overflow-y-auto overscroll-contain'), true);
+    assert.equal(sidebarSrc.includes('flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden'), true);
     assert.equal(appSrc.includes('pb-24 lg:py-6'), true);
 
     // 3. Mobile-only Bottom Navigation Bar with 5 core items (Home, Profile, Sync, Notices, More)
@@ -2908,6 +2910,7 @@ async function runAllUnitTests() {
       path.resolve(root, 'src/features/sms/components/StudentDirectory.tsx'),
       'utf-8'
     );
+    const sidebarSrc = fs.readFileSync(path.resolve(root, 'src/components/Sidebar.tsx'), 'utf-8');
     const examsSrc = fs.readFileSync(
       path.resolve(root, 'src/features/sms/components/ExamsResults.tsx'),
       'utf-8'
@@ -3826,6 +3829,7 @@ async function runAllUnitTests() {
       path.resolve(root, 'src/features/sms/components/StudentDirectory.tsx'),
       'utf-8'
     );
+    const sidebarSrc = fs.readFileSync(path.resolve(root, 'src/components/Sidebar.tsx'), 'utf-8');
     const teacherMgmtSrc = fs.readFileSync(
       path.resolve(root, 'src/features/sms/components/TeacherManagement.tsx'),
       'utf-8'
