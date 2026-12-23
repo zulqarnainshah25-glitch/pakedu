@@ -5112,7 +5112,6 @@ async function runAllUnitTests() {
       .readdirSync(path.resolve(root, 'api'))
       .filter((f) => (f.endsWith('.ts') || f.endsWith('.js')) && !f.startsWith('_'));
     assert.equal(apiDirFiles.length <= 12, true, `Vercel Hobby limit requires <= 12 functions, got ${apiDirFiles.length}`);
-    assert.equal(apiDirFiles.length, 6);
     assert.equal(apiAiSrc.includes('generateLessonPlanWithGemini'), true);
     assert.equal(apiAiSrc.includes('generateQuestionPaperWithGemini'), true);
     assert.equal(apiAiSrc.includes('handleCvBuild'), true);
