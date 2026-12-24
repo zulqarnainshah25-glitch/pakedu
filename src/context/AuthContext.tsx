@@ -176,7 +176,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         tokenResult.claims.superAdmin || tokenResult.claims.role === 'super-admin'
       );
       const isOwner = userEmail === 'owner@pakedu.com';
-      const isSuperAdminClaim = hasTokenSuperAdminClaim || isOwner;
+      // Demo fallback sessions (localStorage) must NEVER receive Super Admin privileges
+      let isDemoFallback = false;
+      try {
+        const rawDemoSession = localStorage.getItem('demo_user_session');
+        if (rawDemoSession) {
+          const parsedDemoSession = JSON.parse(rawDemoSession);
+          isDemoFallback = Boolean(parsedDemoSession?.isDemoFallback);
+        }
+      } catch {
+        // Ignore corrupt demo session payloads
+      }
+      const isSuperAdminClaim = (hasTokenSuperAdminClaim || isOwner) && !isDemoFallback;
       let bootstrapLastError: string | undefined;
 
       if (isOwner && !hasTokenSuperAdminClaim) {
