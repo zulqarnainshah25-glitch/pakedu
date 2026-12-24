@@ -807,14 +807,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setAuthSignupTransactionInFlight(false);
         }
       } else {
-        // Sign-in mode: Try createUserWithEmailAndPassword first in case account doesn't exist yet,
-        // then fallback to signInWithEmailAndPassword if email is already in use.
+        // Sign-in mode: Use signInWithEmailAndPassword directly (no auto-signup)
         try {
           console.log('[LOGIN PATH] identifier:', email);
           console.log('[LOGIN PATH] isStudentPortalIdInput:', isStudentPortalIdInput(email));
           console.log('[LOGIN PATH] isParentPortalIdInput:', isParentPortalIdInput(email));
-          console.log('[ID LOGIN] Trying createUserWithEmailAndPassword for', validation.sanitizedEmail);
-          const cred = await createUserWithEmailAndPassword(auth, validation.sanitizedEmail, password);
+          console.log('[ID LOGIN] Trying signInWithEmailAndPassword for', validation.sanitizedEmail);
+          const cred = await signInWithEmailAndPassword(auth, validation.sanitizedEmail, password);
           if (resolvedStudentSchoolId) {
             try {
               localStorage.setItem(LAST_STUDENT_SCHOOL_STORAGE_KEY, resolvedStudentSchoolId);

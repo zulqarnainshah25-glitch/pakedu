@@ -196,6 +196,14 @@ export default async function handler(req: any, res: any) {
       if (!user) {
         return;
       }
+      // Only owner@pakedu.com can bootstrap Super Admin privileges
+      if ((user.email || '').trim().toLowerCase() !== 'owner@pakedu.com') {
+        return res.status(403).json({
+          bootstrapped: false,
+          stage: 'caller_verification',
+          error: 'Only owner@pakedu.com can bootstrap Super Admin privileges.',
+        });
+      }
       const withinLimit = await enforceRateLimits(req, res, user.uid);
       if (!withinLimit) {
         return;
