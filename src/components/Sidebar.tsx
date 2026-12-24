@@ -35,6 +35,7 @@ import {
   GraduationCap as StudentIcon,
   BookOpen as HomeworkIcon,
   KeyRound,
+  X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSms } from '../features/sms/context/SmsContext';
@@ -599,10 +600,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`app-sidebar no-print fixed inset-y-0 left-0 z-[65] w-[272px] lg:w-72 h-[100dvh] max-h-[100dvh] overflow-y-auto overscroll-contain bg-[#2C1215] border-r border-[rgba(255,253,249,0.10)] text-[#FAF8F5] flex flex-col justify-between transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:z-30 lg:translate-x-0 shrink-0 shadow-xl ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+      className={`app-sidebar no-print fixed inset-y-0 left-0 z-[65] w-[82vw] max-w-[320px] h-[100dvh] max-h-[100dvh] overflow-y-auto overflow-x-hidden bg-[#2C1215] border-r border-[rgba(255,253,249,0.10)] text-[#FAF8F5] flex flex-col justify-between transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:z-30 lg:translate-x-0 lg:w-72 shrink-0 shadow-xl ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
     >
-      <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden">
+      <div className="flex-1 min-h-0 min-w-0 pt-[env(safe-area-inset-top)] overflow-y-auto overflow-x-hidden">
         {/* Sidebar Brand Header */}
         <div className="px-3 py-4 border-b border-[rgba(255,253,249,0.10)] flex items-center justify-between gap-2">
           <Link
@@ -631,7 +632,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="lg:hidden p-2 rounded-lg text-[#D6CCC2] hover:text-white hover:bg-[rgba(255,253,249,0.08)] cursor-pointer"
             aria-label="Close sidebar"
           >
-            <ChevronRight className="w-5 h-5" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
