@@ -292,10 +292,10 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
       setViewingStudent((prev) =>
         prev
           ? {
-              ...prev,
-              parentEmail: cleanEmail || prev.parentEmail,
-              parentInviteCode: result.inviteCode,
-            }
+            ...prev,
+            parentEmail: cleanEmail || prev.parentEmail,
+            parentInviteCode: result.inviteCode,
+          }
           : null
       );
       setInviteMessage('Parent invite code & link generated and synced.');
@@ -325,10 +325,10 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
       setViewingStudent((prev) =>
         prev
           ? {
-              ...prev,
-              studentEmail: cleanEmail || prev.studentEmail,
-              studentInviteCode: result.inviteCode,
-            }
+            ...prev,
+            studentEmail: cleanEmail || prev.studentEmail,
+            studentInviteCode: result.inviteCode,
+          }
           : null
       );
       setStudentInviteMessage('Student invite code & link generated and synced.');
@@ -341,7 +341,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
 
   const handleCopyParentInviteUrl = (urlText: string, type: 'parent' | 'student' = 'parent') => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(urlText).catch(() => {});
+      navigator.clipboard.writeText(urlText).catch(() => { });
     }
     if (type === 'student') {
       setCopiedStudentInvite(true);
@@ -906,11 +906,10 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                             />
                           ) : (
                             <div
-                              className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 ${
-                                student.gender === 'Female'
+                              className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 ${student.gender === 'Female'
                                   ? 'bg-pink-100 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300'
                                   : 'bg-[#FEE2E2] dark:bg-[#3F1014]/60 text-[#7F1D1D] dark:text-[#FCA5A5]'
-                              }`}
+                                }`}
                             >
                               {((student.fullName || '?').trim().charAt(0) || '?')}
                             </div>
@@ -970,11 +969,10 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                       {/* Gender */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                            student.gender === 'Female'
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${student.gender === 'Female'
                               ? 'bg-pink-50 dark:bg-pink-950/50 text-pink-700 dark:text-pink-300 border border-pink-200 dark:border-pink-800'
                               : 'bg-[#FFF7ED] dark:bg-[#7C2D12]/50 text-[#C2410C] dark:text-[#FDBA74] border border-[#FED7AA] dark:border-[#C2410C]/50'
-                          }`}
+                            }`}
                         >
                           {student.gender}
                         </span>
@@ -1026,7 +1024,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                               setViewingStudent(student);
                               onOpenStudentProfile?.(student.id);
                             }}
-                            className="p-1.5 text-[#78716C] hover:text-[#651414] dark:hover:text-[#FED7AA] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014] rounded-lg transition cursor-pointer"
+                            className="p-1.5 rounded-lg border bg-[#FAF0EE] dark:bg-[#2C1215] text-[#4A1C20] dark:text-[#FAF8F5] border-[#E8D5D0] dark:border-[#7F1D1D]/60 hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014] transition cursor-pointer"
                             title="View Full Profile"
                           >
                             <Eye className="w-3.5 h-3.5" />
@@ -1036,7 +1034,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                             <button
                               type="button"
                               onClick={() => openEditModal(student)}
-                              className="p-1.5 text-[#78716C] hover:text-[#651414] dark:hover:text-[#FED7AA] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014] rounded-lg transition cursor-pointer"
+                              className="p-1.5 rounded-lg border bg-[#FFF7ED] dark:bg-[#2C1215] text-[#9A3412] dark:text-[#FED7AA] border-[#FED7AA] dark:border-[#C2410C]/60 hover:bg-[#FFF7ED] dark:hover:bg-[#3F1014] transition cursor-pointer"
                               title="Edit Bio-data"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
@@ -1047,7 +1045,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                             <button
                               type="button"
                               onClick={() => setDeleteConfirmId(student.id)}
-                              className="p-1.5 text-[#78716C] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition cursor-pointer"
+                              className="p-1.5 rounded-lg border bg-[#FEF2F2] dark:bg-[#2C1215] text-[#B91C1C] dark:text-[#FCA5A5] border-[#FECACA] dark:border-[#7F1D1D]/60 hover:bg-[#FEF2F2] dark:hover:bg-[#3F1014] transition cursor-pointer"
                               title="Delete / Withdraw"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1066,8 +1064,8 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
 
       {/* Delete Confirmation Modal */}
       {deleteConfirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#2C1215]/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 sm:p-6 max-w-sm w-full max-h-[90dvh] overflow-y-auto shadow-xl space-y-4">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-[#2C1215]/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 sm:p-6 max-w-sm w-full max-h-[90dvh] overflow-y-auto shadow-xl space-y-4 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>
@@ -1106,8 +1104,8 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
 
       {/* Student Profile Card Modal (View Details + Fee Ledger) */}
       {viewingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2C1215]/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-6 max-w-2xl w-full shadow-2xl space-y-5 animate-in fade-in my-8 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-[#2C1215]/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-6 max-w-2xl w-full shadow-2xl space-y-5 animate-in fade-in my-8 max-h-[92vh] overflow-y-auto pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
                 {viewingStudent.photoUrl ? (
@@ -1118,11 +1116,10 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                   />
                 ) : (
                   <div
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-lg shrink-0 ${
-                      viewingStudent.gender === 'Female'
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-lg shrink-0 ${viewingStudent.gender === 'Female'
                         ? 'bg-pink-100 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300'
                         : 'bg-[#FEE2E2] dark:bg-[#3F1014]/60 text-[#7F1D1D] dark:text-[#FCA5A5]'
-                    }`}
+                      }`}
                   >
                     {((viewingStudent.fullName || '?').trim().charAt(0) || '?')}
                   </div>
@@ -1240,12 +1237,12 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                           setViewingStudent((prev) =>
                             prev
                               ? {
-                                  ...prev,
-                                  concessionId: rule ? rule.id : '',
-                                  concessionTitle: rule ? rule.title : '',
-                                  concessionType: rule ? rule.discountType : 'percentage',
-                                  concessionValue: rule ? rule.value : 0,
-                                }
+                                ...prev,
+                                concessionId: rule ? rule.id : '',
+                                concessionTitle: rule ? rule.title : '',
+                                concessionType: rule ? rule.discountType : 'percentage',
+                                concessionValue: rule ? rule.value : 0,
+                              }
                               : null
                           );
                         }}
@@ -1467,11 +1464,11 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                           onClick={() =>
                             handleCopyParentInviteUrl(
                               generatedInvite?.url ||
-                                `${typeof window !== 'undefined' ? window.location.origin : ''}/?parent_invite=${encodeURIComponent(
-                                  activeViewingStudent.parentInviteCode || ''
-                                )}&school=${encodeURIComponent(activeSchool.id)}&gr=${encodeURIComponent(
-                                  activeViewingStudent.grNumber
-                                )}`
+                              `${typeof window !== 'undefined' ? window.location.origin : ''}/?parent_invite=${encodeURIComponent(
+                                activeViewingStudent.parentInviteCode || ''
+                              )}&school=${encodeURIComponent(activeSchool.id)}&gr=${encodeURIComponent(
+                                activeViewingStudent.grNumber
+                              )}`
                             )
                           }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#F3EFEA] dark:bg-[#2C1215] hover:bg-[#E7E0D4] dark:hover:bg-[#4A1C20] text-[#44403C] dark:text-[#FAF8F5] text-[11px] font-semibold rounded-lg transition cursor-pointer shrink-0"
@@ -1678,8 +1675,8 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
 
       {/* Add / Edit Student Modal */}
       {isFormModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#2C1215]/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 sm:p-6 max-w-xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl space-y-4 my-4">
+        <div className="fixed inset-0 z-80 flex items-center justify-center p-3 sm:p-4 bg-[#2C1215]/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] rounded-2xl p-4 sm:p-6 max-w-xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl space-y-4 my-4 pt-[env(safe-area-inset-top)]">
             <div className="flex items-center justify-between pb-3 border-b border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)]">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-[#FEF2F2] dark:bg-[#3F1014]/60 text-[#7F1D1D] dark:text-[#FCA5A5] flex items-center justify-center">
@@ -1790,8 +1787,8 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                       {loadingClasses
                         ? 'Loading classes from school...'
                         : classes.length === 0
-                        ? '-- No Classes Configured --'
-                        : '-- Select Class & Section --'}
+                          ? '-- No Classes Configured --'
+                          : '-- Select Class & Section --'}
                     </option>
                     {classes.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1815,22 +1812,20 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                     <button
                       type="button"
                       onClick={() => setGender('Male')}
-                      className={`py-2 text-xs font-semibold rounded-xl border transition cursor-pointer ${
-                        gender === 'Male'
+                      className={`py-2 text-xs font-semibold rounded-xl border transition cursor-pointer ${gender === 'Male'
                           ? 'bg-[#FEF2F2] dark:bg-[#3F1014]/60 border-[#7F1D1D] text-[#7F1D1D] dark:text-[#FCA5A5]'
                           : 'bg-[#FAF8F5] dark:bg-[#2C1215] border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-[#57534E] dark:text-[#D6CCC2]'
-                      }`}
+                        }`}
                     >
                       👦 Male (Boy)
                     </button>
                     <button
                       type="button"
                       onClick={() => setGender('Female')}
-                      className={`py-2 text-xs font-semibold rounded-xl border transition cursor-pointer ${
-                        gender === 'Female'
+                      className={`py-2 text-xs font-semibold rounded-xl border transition cursor-pointer ${gender === 'Female'
                           ? 'bg-pink-50 dark:bg-pink-950/60 border-pink-500 text-pink-700 dark:text-pink-300'
                           : 'bg-[#FAF8F5] dark:bg-[#2C1215] border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] text-[#57534E] dark:text-[#D6CCC2]'
-                      }`}
+                        }`}
                     >
                       👧 Female (Girl)
                     </button>
@@ -2028,7 +2023,7 @@ export const StudentDirectory: React.FC<StudentDirectoryProps> = ({
               )}
 
               {/* Buttons */}
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)]">
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-6">
                 <button
                   type="button"
                   onClick={() => setIsFormModalOpen(false)}

@@ -21,7 +21,7 @@ export const StudentsPreview: React.FC<{ onBack: () => void }> = ({ onBack }) =>
             <button
               type="button"
               onClick={onBack}
-              className="p-1 text-[#78716C] hover:text-[#57534E] dark:hover:text-[#FAF8F5] rounded-lg cursor-pointer"
+              className="p-1 text-[#78716C] hover:text-[#57534E] dark:hover:text-[#FAF8F5] hover:bg-[#F3EFEA] dark:hover:bg-[#3F1014] rounded-lg transition cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
