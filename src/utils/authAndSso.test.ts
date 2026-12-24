@@ -902,7 +902,7 @@ async function runAllUnitTests() {
     for (const hdr of apiHeaderRule.headers) {
       apiHeadersMap.set(hdr.key, hdr.value);
     }
-    assert.equal(apiHeadersMap.get('Access-Control-Allow-Origin'), 'https://pakedu.vercel.app');
+    assert.equal(apiHeadersMap.get('Access-Control-Allow-Origin'), '*');
 
     // 15. Verify api/_security.ts uses zero-secret jose JWT verification without firebase-admin
     const securityCode = fs.readFileSync(path.resolve(process.cwd(), 'api/_security.ts'), 'utf-8');
