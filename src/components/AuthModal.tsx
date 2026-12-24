@@ -45,6 +45,7 @@ import {
   buildSyntheticPortalEmail,
 } from '../utils/authAndSso';
 import { useSms } from '../features/sms/context/SmsContext';
+import { isStandaloneSmsApp } from '../utils/platform';
 import { useAuth, setAuthSignupTransactionInFlight } from '../context/AuthContext';
 import {
   saveSchoolToFirestore,
@@ -493,6 +494,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     setLoading(true);
+    // Determine API base URL for API calls (standalone app needs absolute URL)
+    const apiBase = isStandaloneSmsApp() ? 'https://pakedu.vercel.app' : '';
     try {
       if (mode === 'reset') {
         const rawIdentifier = email.trim();
@@ -504,7 +507,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         try {
           // Resolve identifier using API
-          const resolveRes = await fetch('/api/resolve-identifier', {
+          const resolveRes = await fetch(`${apiBase}/api/resolve-identifier`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
