@@ -304,17 +304,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (profile.status as string) === 'disabled' ||
         profile.isActive === false;
       if (isAccountSuspended) {
-        logger.warn('[AuthContext] Account is suspended/deactivated - blocking access:', {
+        logger.warn('[AuthContext] Account is suspended/deactivated - signing out immediately:', {
           uid: user.uid,
           role: profile.role,
           status: profile.status,
           isActive: profile.isActive,
         });
-        setCurrentUser(user);
-        setCurrentUserProfile(profile);
+        // Preserve the authError message so AuthModal / login screen can display it.
+        setAuthError('Your account is currently deactivated. Please contact your school admin or support.');
+        // Immediately sign out the Firebase Auth user so the session is cleared
+        // and the app redirects to /login with the error message shown.
+        try {
+          await signOut(auth);
+        } catch (signOutErr) {
+          logger.warn('[AuthContext] signOut during suspend guard failed:', signOutErr);
+        }
+        // Clear all local user/school profile state
+        setCurrentUser(null);
+        setCurrentUserProfile(null);
         setSmartRoute(null);
         setPostLoginRedirectPath(null);
-        setAuthError('Your account is currently deactivated. Please contact your school admin or support.');
         setSuperAdminSyncStatus({
           hasCustomClaim: false,
           hasFirestoreRole: false,
@@ -325,12 +334,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           localStorage.removeItem('sms_current_user_profile');
           localStorage.removeItem('sms_user_role');
+          localStorage.removeItem('demo_user_session');
+          localStorage.removeItem('pakedu_seld_demo_session_v1');
           sessionStorage.removeItem('pakedu_active_tool');
+          sessionStorage.removeItem('pakedu_signup_sms_role');
         } catch {
           // Ignore storage errors
         }
         setAuthLoading(false);
-        return profile;
+        return null;
       }
 
       const effectiveFirestoreRole = Boolean(
