@@ -127,16 +127,30 @@ export const PasswordResetRequestsPanel: React.FC = () => {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        // Handle AUTH_USER_NOT_FOUND ghost account diagnostic
-        // Instead of throwing, update the request status to 'ghost_account' so the
-        // amber diagnostic card appears in the UI with the "Restore & Re-link" button
-        if (data.code === 'AUTH_USER_NOT_FOUND' || data.error === 'AUTH_USER_NOT_FOUND') {
-          const { updateDoc } = await import('firebase/firestore');
-          await updateDoc(doc(db, 'passwordResetRequests', req.id), {
-            status: 'ghost_account',
-            ghostAccountError: data.error || data.code || 'AUTH_USER_NOT_FOUND',
-          });
-          setMessage({ type: 'error', text: data.error || 'Failed to update password via admin API.' });
+        // AUTH_USER_NOT_FOUND: ghost account (Firestore users/{uid} exists but the
+        // Firebase Auth record is missing). Never show the red error banner for this
+        // code — immediately flip the row to 'ghost_account' so the amber diagnostic
+        // card with the "Restore & Re-link Auth Account" button renders right away.
+        const isGhostAccountResponse =
+          data.code === 'AUTH_USER_NOT_FOUND' || data.error === 'AUTH_USER_NOT_FOUND';
+        if (isGhostAccountResponse) {
+          // 1. Update local UI state instantly (no red banner, no refetch needed)
+          setRequests((prev) =>
+            prev.map((r) =>
+              r.id === req.id ? { ...r, status: 'ghost_account' as const } : r
+            )
+          );
+          // 2. Persist the ghost_account status to Firestore (best-effort)
+          try {
+            const { updateDoc: persistUpdateDoc } = await import('firebase/firestore');
+            await persistUpdateDoc(doc(db, 'passwordResetRequests', req.id), {
+              status: 'ghost_account',
+              ghostAccountError:
+                data.message || data.error || data.code || 'AUTH_USER_NOT_FOUND',
+            });
+          } catch (persistErr) {
+            logger.warn('Failed to persist ghost_account status to Firestore:', persistErr);
+          }
           return;
         }
         throw new Error(data.error || 'Failed to update password via admin API.');
@@ -155,6 +169,25 @@ export const PasswordResetRequestsPanel: React.FC = () => {
       fetchRequests();
     } catch (err: any) {
       logger.error('Error applying password reset:', err);
+      // Thrown error message carrying the structured AUTH_USER_NOT_FOUND code:
+      // flip this row to 'ghost_account' (amber card) instead of the red error banner.
+      if (err?.message && String(err.message).includes('AUTH_USER_NOT_FOUND')) {
+        setRequests((prev) =>
+          prev.map((r) =>
+            r.id === req.id ? { ...r, status: 'ghost_account' as const } : r
+          )
+        );
+        try {
+          const { updateDoc: persistUpdateDoc } = await import('firebase/firestore');
+          await persistUpdateDoc(doc(db, 'passwordResetRequests', req.id), {
+            status: 'ghost_account',
+            ghostAccountError: 'AUTH_USER_NOT_FOUND',
+          });
+        } catch {
+          // Best-effort persistence only
+        }
+        return;
+      }
       setMessage({ type: 'error', text: err.message || String(err) });
     } finally {
       setProcessingId(null);
