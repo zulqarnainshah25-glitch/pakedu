@@ -551,12 +551,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 } catch {
                   // Firestore lookup is best-effort; defaults are used
                 }
+                // Ensure uid is populated before saving
+                let ghostUid = resolveData.uid || '';
+                let ghostEmail = resolveData.email || rawIdentifier;
+                if (!ghostUid && ghostEmail) {
+                  // Fallback: query Firestore users collection by email
+                  try {
+                    const { db: fbDb2 } = await import('../firebase');
+                    const { collection: fbCollection, query: fbQuery, where: fbWhere, limit: fbLimit, getDocs: fbGetDocs } = await import('firebase/firestore');
+                    const usersCol = fbCollection(fbDb2, 'users');
+                    const q = fbQuery(usersCol, fbWhere('email', '==', ghostEmail), fbLimit(1));
+                    const snap = await fbGetDocs(q);
+                    if (!snap.empty) {
+                      ghostUid = snap.docs[0].id;
+                    }
+                  } catch { /* noop */ }
+                }
                 const ghostRequestDoc = {
                   id: requestId,
                   identifier: rawIdentifier,
                   identifierType: resolveData.identifierType || 'email',
-                  resolvedUid: resolveData.uid || '',
-                  resolvedEmail: resolveData.email || rawIdentifier,
+                  resolvedUid: ghostUid,
+                  resolvedEmail: ghostEmail,
                   requestedAt: new Date().toISOString(),
                   status: 'pending',
                   schoolId: resolvedSchoolId,

@@ -41,7 +41,28 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { action, uid, newPassword, requesterIdToken, identifier, schoolId } = body;
+    const { action, newPassword, requesterIdToken, identifier, schoolId, email: bodyEmail } = body;
+    let uid: string = body.uid || '';
+    const email: string | undefined = bodyEmail;
+
+    // If uid is missing but email is provided, look up Firestore users doc by email to resolve uid
+    if (!uid && bodyEmail) {
+      try {
+        const adminDb = await getAdminFirestoreAsync();
+        if (adminDb) {
+          const userSnap = await adminDb.collection('users')
+            .where('email', '==', bodyEmail)
+            .limit(1)
+            .get();
+          if (!userSnap.empty) {
+            uid = userSnap.docs[0].id;
+            console.log('[admin/reset-password] Resolved uid from email:', uid, 'for', bodyEmail);
+          }
+        }
+      } catch (resolveErr) {
+        console.error('[admin/reset-password] Error resolving uid from email:', resolveErr);
+      }
+    }
 
     // Validate Super Admin requester token
     let requesterPayload: any;
@@ -272,6 +293,23 @@ export async function POST(req: Request) {
     } catch (resetErr: any) {
       // auth/user-not-found: structured ghost-account diagnostic
       if (resetErr.code === 'auth/user-not-found') {
+        // If uid is empty, try to look up the Firestore user doc by email
+        if (!uid && email) {
+          try {
+            const adminDb = await getAdminFirestoreAsync();
+            if (adminDb) {
+              const userSnap = await adminDb.collection('users')
+                .where('email', '==', email)
+                .limit(1)
+                .get();
+              if (!userSnap.empty) {
+                uid = userSnap.docs[0].id;
+              }
+            }
+          } catch (ferr) {
+            console.error('[admin/reset-password] Firestore uid lookup failed:', ferr);
+          }
+        }
         return new Response(JSON.stringify({
           ok: false,
           code: 'AUTH_USER_NOT_FOUND',

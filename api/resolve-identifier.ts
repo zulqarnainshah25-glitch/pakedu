@@ -93,15 +93,33 @@ export async function POST(req: Request) {
       }), { status: 200, headers });
     } catch (authErr: any) {
       if (authErr.code === 'auth/user-not-found') {
-        // Structured ghost-account diagnostic: Firestore users/{uid} may exist but the
-        // Firebase Auth record is missing. Super Admin can use Restore & Re-link to fix it.
-        return new Response(JSON.stringify({
-          ok: false,
-          code: 'AUTH_USER_NOT_FOUND',
-          email: resolvedEmail,
-          uid: resolvedUid || '',
-          message: 'Firebase Auth record is missing for this user. Use Restore & Re-link to recreate it.'
-        }), { status: 404, headers });
+      // If we don't have a uid yet, try to look it up from Firestore users collection by email
+      if (!resolvedUid && resolvedEmail) {
+        try {
+          const adminDb = await getAdminFirestoreAsync();
+          if (adminDb) {
+            // Search for user document with matching email in Firestore
+            const userSnap = await adminDb.collection('users')
+              .where('email', '==', resolvedEmail)
+              .limit(1)
+              .get();
+            if (!userSnap.empty) {
+              const userDoc = userSnap.docs[0];
+              resolvedUid = userDoc.id;
+            }
+          }
+        } catch (ferr) {
+          logger.error('[api/resolve-identifier] Firestore lookup error:', ferr);
+        }
+      }
+      // Structured ghost-account diagnostic
+      return new Response(JSON.stringify({
+        ok: false,
+        code: 'AUTH_USER_NOT_FOUND',
+        email: resolvedEmail,
+        uid: resolvedUid || '',
+        message: 'Firebase Auth record is missing for this user. Use Restore & Re-link to recreate it.'
+      }), { status: 404, headers });
       }
       throw authErr;
     }
