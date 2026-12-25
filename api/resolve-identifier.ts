@@ -93,7 +93,15 @@ export async function POST(req: Request) {
       }), { status: 200, headers });
     } catch (authErr: any) {
       if (authErr.code === 'auth/user-not-found') {
-        return new Response(JSON.stringify({ error: 'No user account found for this ID/Email.' }), { status: 404, headers });
+        // Structured ghost-account diagnostic: Firestore users/{uid} may exist but the
+        // Firebase Auth record is missing. Super Admin can use Restore & Re-link to fix it.
+        return new Response(JSON.stringify({
+          ok: false,
+          code: 'AUTH_USER_NOT_FOUND',
+          email: resolvedEmail,
+          uid: resolvedUid || '',
+          message: 'Firebase Auth record is missing for this user. Use Restore & Re-link to recreate it.'
+        }), { status: 404, headers });
       }
       throw authErr;
     }

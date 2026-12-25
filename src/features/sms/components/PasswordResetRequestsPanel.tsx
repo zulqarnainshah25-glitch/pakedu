@@ -13,12 +13,13 @@ interface ResetRequest {
   resolvedUid: string;
   resolvedEmail: string;
   requestedAt: string;
-  status: 'pending' | 'resolved';
+  status: 'pending' | 'resolved' | 'ghost_account';
   resolvedAt?: string;
   resolvedBy?: string;
   newPassword?: string;
   schoolId?: string;
   role?: string;
+  restoreMessage?: string;
 }
 
 export const PasswordResetRequestsPanel: React.FC = () => {
@@ -28,6 +29,8 @@ export const PasswordResetRequestsPanel: React.FC = () => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [ghostAccountModals, setGhostAccountModals] = useState<Record<string, { email: string; uid: string }>>({});
+  const [restoreInProgress, setRestoreInProgress] = useState<Record<string, boolean>>({});
 
   // Wait for Firebase Auth to be ready before fetching
   useEffect(() => {
@@ -45,6 +48,8 @@ export const PasswordResetRequestsPanel: React.FC = () => {
   const fetchRequests = async () => {
     setLoading(true);
     setMessage(null);
+    setGhostAccountModals({});
+    setRestoreInProgress({});
     let debugAuthInfo = '';
     try {
       const currentUser = auth.currentUser;
@@ -114,7 +119,8 @@ export const PasswordResetRequestsPanel: React.FC = () => {
         body: JSON.stringify({
           uid: req.resolvedUid,
           newPassword: newPwd,
-          requesterIdToken: token
+          requesterIdToken: token,
+          action: req.restoreMessage ? 'recreate_and_relink' : undefined
         })
       });
 
@@ -146,6 +152,55 @@ export const PasswordResetRequestsPanel: React.FC = () => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleRestoreAccount = async (reqId: string, uid: string, email: string) => {
+    setRestoreInProgress(prev => ({ ...prev, [reqId]: true }));
+    
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Not authenticated.');
+      }
+      const token = await currentUser.getIdToken();
+
+      const res = await fetch(isStandaloneSmsApp() ? 'https://pakedu.vercel.app/api/admin/reset-password' : '/api/admin/reset-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          action: 'recreate_and_relink',
+          uid,  // original UID to preserve/relink  // recipient UID if creating new  // original UID to preserve  email,  // Firestore user email  requesterIdToken: token  // Super Admin's token (for permission check in API)  // requester token for permission check  // to verify caller is Super Admin  //  // to verify caller has super admin claim
+        })
+      });
+
+      const data = await res.json();
+      setRestoreInProgress(prev => ({ ...prev, [reqId]: false }));
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to restore account via admin API.');
+      }
+
+      // Update request status in Firestore - mark as resolved (ghost account recovered)
+      const { updateDoc } = await import('firebase/firestore');
+      await updateDoc(doc(db, 'passwordResetRequests', reqId), {
+        status: 'resolved',
+        resolvedAt: new Date().toISOString(),
+        resolvedBy: currentUser.uid,
+        newPassword: data.tempPassword || 'Pakedu@2026-TEMP',
+        restoreMessage: `Restored: ${email} (${data.resolvedUid || 'new UID'})`
+      });
+
+      setMessage({ type: 'success', text: `Account restored and resolved for ${email}` });
+      fetchRequests();
+    } catch (err: any) {
+      logger.error('Error restoring ghost account:', err);
+      setMessage({ type: 'error', text: err.message || String(err) });
+    } finally {
+      setRestoreInProgress(prev => ({ ...prev, [reqId]: false }));
+    }
   };
 
   return (
@@ -190,16 +245,13 @@ export const PasswordResetRequestsPanel: React.FC = () => {
         <div className="space-y-3">
           {requests.map((req) => {
             const isResolved = req.status === 'resolved';
+            const isGhost = req.status === 'ghost_account';
             const currentPwd = passwords[req.id] || req.newPassword || '';
 
             return (
               <div
                 key={req.id}
-                className={`p-4 rounded-xl border transition-all ${
-                  isResolved
-                    ? 'bg-[#FAF8F5]/50 dark:bg-[#211415]/40 border-[#E7E0D4] dark:border-[rgba(255,253,249,0.08)] opacity-75'
-                    : 'bg-[#FFFDF9] dark:bg-[#211415] border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] shadow-xs'
-                }`}
+                className={`p-4 rounded-xl border transition-all ${isGhost ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200/30' : isResolved ? 'bg-[#FAF8F5]/50 dark:bg-[#211415]/40 border-[#E7E0D4] dark:border-[rgba(255,253,249,0.08)] opacity-75' : 'bg-[#FFFDF9] dark:bg-[#211415] border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] shadow-xs'}`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1">
@@ -207,11 +259,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
                       <span className="font-mono text-sm font-bold text-[#1C1917] dark:text-[#FAF8F5]">
                         {req.identifier}
                       </span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                        isResolved 
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' 
-                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse'
-                      }`}>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${isGhost ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : isResolved ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse'}`}>
                         {req.status}
                       </span>
                       <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#7F1D1D]/20 text-[#FED7AA] border border-[#7F1D1D]/30 uppercase">
@@ -252,6 +300,16 @@ export const PasswordResetRequestsPanel: React.FC = () => {
                       >
                         {processingId === req.id ? 'Applying...' : 'Apply Reset'}
                       </button>
+                      {isGhost && (
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreAccount(req.id, req.resolvedUid || '', req.resolvedEmail || '')}
+                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/20 text-amber-300 border border-amber-300 hover:bg-amber-600 cursor-pointer whitespace-nowrap mr-2"
+                          title="Restore & Re-link Auth Account"
+                        >
+                          Restore & Relink
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="flex items-center gap-3">

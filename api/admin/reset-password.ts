@@ -41,11 +41,9 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    let { uid, newPassword, requesterIdToken } = body;
-    if (!uid || !newPassword) {
-      return new Response(JSON.stringify({ error: 'Missing required fields: uid and newPassword.' }), { status: 400, headers });
-    }
+    const { action, uid, newPassword, requesterIdToken, identifier, schoolId } = body;
 
+    // Validate Super Admin requester token
     let requesterPayload: any;
     if (requesterIdToken) {
       try {
@@ -62,11 +60,227 @@ export async function POST(req: Request) {
     }
 
     const adminAuth = await getAdminAuthAsync();
+    const adminDb = await getAdminFirestoreAsync();
     if (!adminAuth) {
       return new Response(JSON.stringify({ error: 'Firebase Admin Auth not configured.' }), { status: 500, headers });
     }
 
-    await adminAuth.updateUser(uid, { password: newPassword });
+    // ===== Action: recreate_and_relink (Restore ghost accounts) =====
+    if (action === 'recreate_and_relink') {
+      if (!identifier) {
+        return new Response(JSON.stringify({ error: 'Missing identifier for recreate_and_relink.' }), { status: 400, headers });
+      }
+
+      // Resolve the identifier to find the Firestore user document
+      const cleanIdentifier = identifier.trim();
+      let resolvedEmail = '';
+      let resolvedUid = '';
+
+      if (cleanIdentifier.includes('@')) {
+        resolvedEmail = cleanIdentifier;
+      }
+
+      // If we have a uid, use it directly; otherwise search Firestore
+      let targetUid = uid || resolvedUid;
+      let userEmail = resolvedEmail || '';
+
+      if (!targetUid && adminDb) {
+        // Search Firestore users collection for this email
+        const usersQuery = await adminDb.collection('users')
+          .where('email', '==', userEmail)
+          .limit(1)
+          .get();
+        if (!usersQuery.empty) {
+          const userDoc = usersQuery.docs[0];
+          targetUid = userDoc.id;
+          const userData = userDoc.data();
+          userEmail = userData?.email || userEmail;
+        }
+      }
+
+      if (!targetUid) {
+        return new Response(JSON.stringify({
+          ok: false,
+          code: 'FIRESTORE_USER_NOT_FOUND',
+          error: 'No Firestore user document found for this identifier.',
+        }), { status: 404, headers });
+      }
+
+      // Generate a temporary password
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#$!';
+      let tempPassword = 'Pakedu@2026-';
+      for (let i = 0; i < 6; i++) {
+        tempPassword += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+
+      try {
+        // Try to recreate the Firebase Auth user with the EXACT original UID
+        const createdUser = await adminAuth.createUser({
+          uid: targetUid,
+          email: userEmail,
+          password: tempPassword,
+          displayName: `Restored: ${userEmail}`,
+          emailVerified: false,
+        });
+
+        // Update Firestore user document
+        if (adminDb) {
+          const nowIso = new Date().toISOString();
+          await adminDb.doc(`users/${targetUid}`).set({
+            restoredAt: nowIso,
+            restoredBy: requesterPayload.uid || 'super-admin',
+            updatedAt: nowIso,
+            status: 'active',
+            isActive: true,
+          }, { merge: true });
+
+          // Log the recovery action in auditLogs (never log plaintext passwords)
+          await adminDb.collection('auditLogs').add({
+            action: 'restore_and_relink_auth',
+            targetUid,
+            targetEmail: userEmail,
+            performedBy: requesterPayload.uid || 'super-admin',
+            reason: 'Ghost account recovery — Firebase Auth record was missing',
+            schoolId: schoolId || undefined,
+            timestamp: nowIso,
+          });
+
+          // Also log in passwordResetLogs (never log the plaintext password)
+          await adminDb.collection('passwordResetLogs').add({
+            uid: targetUid,
+            targetEmail: userEmail,
+            resetBy: requesterPayload.uid || 'super-admin',
+            resetAt: nowIso,
+            status: 'restored',
+            method: 'restore_and_relink',
+            newPasswordSet: true,
+          });
+        }
+
+        return new Response(JSON.stringify({
+          success: true,
+          message: `Restored Firebase Auth account for ${userEmail} (UID: ${targetUid})`,
+          resolvedUid: createdUser.uid,
+          resolvedEmail: createdUser.email,
+          tempPassword,
+        }), { status: 200, headers });
+
+      } catch (createErr: any) {
+        // UID already exists in Auth — fall back to creating new user + relinking Firestore
+        if (createErr.code === 'auth/uid-already-exists') {
+          const existingUser = await adminAuth.getUser(targetUid);
+          return new Response(JSON.stringify({
+            success: true,
+            message: `Firebase Auth record already exists for UID ${targetUid}. Password reset only.`,
+            resolvedUid: existingUser.uid,
+            resolvedEmail: existingUser.email,
+            note: 'Auth record found. Use normal password reset.',
+          }), { status: 200, headers });
+        }
+
+        // Email already exists with a different UID — create new Auth user and relink Firestore
+        if (createErr.code === 'auth/email-already-exists') {
+          const conflictUser = await adminAuth.getUserByEmail(userEmail);
+          const newUid = conflictUser.uid;
+
+          // Check if the conflict UID matches our target
+          if (newUid === targetUid) {
+            return new Response(JSON.stringify({
+              success: true,
+              message: `Firebase Auth record found for ${userEmail}. Password reset only.`,
+              resolvedUid: newUid,
+              resolvedEmail: userEmail,
+              note: 'Auth record found. Use normal password reset.',
+            }), { status: 200, headers });
+          }
+
+          // Different UID owns this email — set password on existing auth user
+          await adminAuth.updateUser(newUid, { password: tempPassword });
+
+          if (adminDb) {
+            const nowIso = new Date().toISOString();
+            // Update Firestore user to point to new auth UID
+            await adminDb.doc(`users/${targetUid}`).set({
+              relinkedFromUid: targetUid,
+              uid: newUid,
+              restoredAt: nowIso,
+              restoredBy: requesterPayload.uid || 'super-admin',
+              updatedAt: nowIso,
+              status: 'active',
+              isActive: true,
+            }, { merge: true });
+
+            // Update school adminUid/ownerUid references if they matched the old UID
+            if (schoolId) {
+              const schoolDoc = await adminDb.doc(`schools/${schoolId}`).get();
+              if (schoolDoc.exists) {
+                const schoolData = schoolDoc.data();
+                const schoolUpdate: any = { updatedAt: nowIso };
+                if (schoolData?.adminUid === targetUid) schoolUpdate.adminUid = newUid;
+                if (schoolData?.ownerUid === targetUid) schoolUpdate.ownerUid = newUid;
+                if (Object.keys(schoolUpdate).length > 1) {
+                  await adminDb.doc(`schools/${schoolId}`).set(schoolUpdate, { merge: true });
+                }
+              }
+            }
+
+            // Audit log
+            await adminDb.collection('auditLogs').add({
+              action: 'restore_and_relink_auth_uid_mismatch',
+              targetUid,
+              newUid,
+              targetEmail: userEmail,
+              performedBy: requesterPayload.uid || 'super-admin',
+              reason: 'Email conflict — relinked Firestore user to existing Auth UID',
+              schoolId,
+              timestamp: nowIso,
+            });
+
+            await adminDb.collection('passwordResetLogs').add({
+              uid: newUid,
+              originalUid: targetUid,
+              targetEmail: userEmail,
+              resetBy: requesterPayload.uid || 'super-admin',
+              resetAt: nowIso,
+              status: 'relinked',
+              method: 'restore_and_relink',
+              newPasswordSet: true,
+            });
+          }
+
+          return new Response(JSON.stringify({
+            success: true,
+            message: `Relinked ${userEmail} to existing Auth UID ${newUid}`,
+            resolvedUid: newUid,
+            resolvedEmail: userEmail,
+            tempPassword,
+            relinkedFromUid: targetUid,
+          }), { status: 200, headers });
+        }
+
+        throw createErr;
+      }
+    }
+
+    // ===== Default action: Normal password reset =====
+    if (!uid || !newPassword) {
+      return new Response(JSON.stringify({ error: 'Missing required fields: uid and newPassword.' }), { status: 400, headers });
+    }
+
+    try {
+      await adminAuth.updateUser(uid, { password: newPassword });
+    } catch (resetErr: any) {
+      // auth/user-not-found: structured ghost-account diagnostic
+      if (resetErr.code === 'auth/user-not-found') {
+        return new Response(JSON.stringify({
+          ok: false,
+          code: 'AUTH_USER_NOT_FOUND',
+          uid,
+          message: 'Firebase Auth record is missing for this user. Use Restore & Re-link to recreate it.',
+        }), { status: 404, headers });
+      }
+      throw resetErr;
+    }
 
     const db = await getAdminFirestoreAsync();
     if (db) {
