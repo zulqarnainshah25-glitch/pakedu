@@ -525,7 +525,58 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           const resolveData = await resolveRes.json();
           if (!resolveRes.ok || !resolveData.success) {
-            setErrorMessage(resolveData.error || 'Account not found. Please verify your ID or Email.');
+            // Ghost account: Firestore users/{uid} exists but the Firebase Auth record is
+            // missing. Still create the passwordResetRequests doc (with uid + email from the
+            // structured AUTH_USER_NOT_FOUND response) so the Super Admin console receives it
+            // and shows the amber "Restore & Re-link Auth Account" card.
+            const isGhostAuthAccount =
+              resolveData &&
+              resolveData.code === 'AUTH_USER_NOT_FOUND' &&
+              (resolveData.uid || resolveData.email);
+            if (isGhostAuthAccount) {
+              try {
+                const requestId = `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+                // Best-effort Firestore profile lookup to fill role/schoolId
+                let resolvedRole = 'user';
+                let resolvedSchoolId = 'unknown';
+                try {
+                  const { db: lookupDb } = await import('../firebase');
+                  const { doc: uDoc, getDoc: uGetDoc } = await import('firebase/firestore');
+                  const userSnap = await uGetDoc(uDoc(lookupDb, 'users', resolveData.uid));
+                  if (userSnap.exists()) {
+                    const userData = userSnap.data() as Record<string, any> | undefined;
+                    resolvedRole = userData?.role || 'user';
+                    resolvedSchoolId = userData?.schoolId || 'unknown';
+                  }
+                } catch {
+                  // Firestore lookup is best-effort; defaults are used
+                }
+                const ghostRequestDoc = {
+                  id: requestId,
+                  identifier: rawIdentifier,
+                  identifierType: resolveData.identifierType || 'email',
+                  resolvedUid: resolveData.uid || '',
+                  resolvedEmail: resolveData.email || rawIdentifier,
+                  requestedAt: new Date().toISOString(),
+                  status: 'pending',
+                  schoolId: resolvedSchoolId,
+                  role: resolvedRole
+                };
+
+                const { db: gDb } = await import('../firebase');
+                const { doc: gDoc, setDoc: gSetDoc } = await import('firebase/firestore');
+                await gSetDoc(gDoc(gDb, 'passwordResetRequests', requestId), ghostRequestDoc);
+
+                setSuccessMessage(
+                  'Your request has been sent to Super Admin. They will set a new password and share it with you.'
+                );
+              } catch (err: any) {
+                logger.error('Failed to submit reset request for ghost account:', err);
+                setErrorMessage('Failed to send request: ' + (err.message || String(err)));
+              }
+            } else {
+              setErrorMessage(resolveData.error || 'Account not found. Please verify your ID or Email.');
+            }
             setLoading(false);
             return;
           }

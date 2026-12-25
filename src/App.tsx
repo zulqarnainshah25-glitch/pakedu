@@ -653,6 +653,7 @@ function AppContent() {
     currentUserProfile,
     authLoading,
     smartRoute,
+    authError,
     consumePostLoginRedirect,
     signOutUser,
   } = useAuth();
@@ -1234,6 +1235,20 @@ function AppContent() {
         navigate(savedRedirect, { replace: true });
       } else if (isAtLandingEntry || previousSignature !== null) {
         navigateBySmartRoute(navigate, resolvedRoute, { replace: true });
+      }
+    } else if (!currentUser && authError) {
+      // Check if authError indicates suspended/deactivated account
+      const isSuspendedError =
+        typeof authError === 'string' &&
+        (authError.includes('deactivated') || authError.includes('suspended'));
+
+      if (isSuspendedError) {
+        // Always redirect to /login so the user sees the deactivation warning card
+        // (not the public landing page /) on both Web and standalone builds
+        navigate('/login', { replace: true });
+      } else {
+        // Normal redirect: standalone apps go to /login, web goes to /
+        navigate(isStandaloneApp ? '/login' : '/', { replace: true });
       }
     } else if (!currentUser) {
       hasInitialRoutedRef.current = null;
