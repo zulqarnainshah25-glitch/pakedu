@@ -957,7 +957,11 @@ service cloud.firestore {
     match /schools/{schoolId} {
       // Directory read allowed for active schools (required for teacher signup school selector and unauthenticated student/parent portal login school resolution),
       // pending school creators, members of that school, and super-admin.
-      allow get, list: if existing().get('status', '') == 'active' || isSuperAdmin() || (isSignedIn() && (request.auth.uid in existing().get('adminUids', [])));
+      // FIX: Changed from uid in adminUids to schoolId-based check via user profile
+      allow get, list: if existing().get('status', '') == 'active' || isSuperAdmin() || (isSignedIn() && 
+        hasUserDoc() && 
+        userDoc().get('schoolId', '') == schoolId && 
+        userDoc().get('role', '') in ['admin', 'principal', 'teacher']);
 
       // Super Admin can create any school; authenticated user registering a new school
       // can create a pending_approval school listing themselves in adminUids.

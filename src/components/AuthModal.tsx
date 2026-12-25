@@ -90,7 +90,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onSignupSuccess,
 }) => {
   const { submitSchoolRegistration, submitJoinRequest, registeredSchools, activeSchool } = useSms();
-  const { refreshUserProfile } = useAuth();
+  const { refreshUserProfile, authError } = useAuth();
 
   const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>(initialMode);
   const [accountIntent, setAccountIntent] = useState<'general' | 'sms' | 'parent' | 'student'>('general');
@@ -294,6 +294,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Sync authError from AuthContext if present
+  useEffect(() => {
+    if (authError) {
+      setErrorMessage(authError);
+    }
+  }, [authError]);
   const [diagnosis, setDiagnosis] = useState<FirebaseAuthDiagnosis | null>(null);
   const [copiedHostname, setCopiedHostname] = useState(false);
 

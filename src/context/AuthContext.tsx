@@ -41,6 +41,7 @@ export interface AuthContextType {
   smartRoute: SmartRouteResult | null;
   postLoginRedirectPath: string | null;
   superAdminSyncStatus: SuperAdminSyncStatus;
+  authError?: string;
   retrySuperAdminSync: () => Promise<boolean>;
   consumePostLoginRedirect: () => string | null;
   determineSmartRoute: typeof determineSmartRoute;
@@ -76,6 +77,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     hasFirestoreRole: false,
     syncState: 'not_applicable',
   });
+  const [authError, setAuthError] = useState<string | undefined>();
   const [isProfileLoading, setIsProfileLoading] = useState(false);
 
   const requestSuperAdminBootstrap = useCallback(
@@ -289,6 +291,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             logger.warn('[AuthContext] Repair Super Admin profile failed:', repairErr);
           }
         }
+      }
+
+      // Soft-delete / Account Status Guard: if the user is suspended/deactivated,
+      // do NOT grant any app access. Never delete Auth or Firestore records.
+      // MembershipStatus type: 'none' | 'pending' | 'active' | 'rejected'
+      // Firestore docs may also carry 'suspended' / 'disabled' / isActive=false
+      const isAccountSuspended =
+        (profile.status === 'rejected' && false) || // rejected is normal signup flow, not suspension
+        (profile.status as string) === 'suspended' ||
+        (profile.status as string) === 'deactivated' ||
+        (profile.status as string) === 'disabled' ||
+        profile.isActive === false;
+      if (isAccountSuspended) {
+        logger.warn('[AuthContext] Account is suspended/deactivated - blocking access:', {
+          uid: user.uid,
+          role: profile.role,
+          status: profile.status,
+          isActive: profile.isActive,
+        });
+        setCurrentUser(user);
+        setCurrentUserProfile(profile);
+        setSmartRoute(null);
+        setPostLoginRedirectPath(null);
+        setAuthError('Your account is currently deactivated. Please contact your school admin or support.');
+        setSuperAdminSyncStatus({
+          hasCustomClaim: false,
+          hasFirestoreRole: false,
+          syncState: 'not_applicable',
+          diagnosticMessage: 'Account suspended. Contact your school admin or support.',
+        });
+        // Clear cached profile so no stale data is shown
+        try {
+          localStorage.removeItem('sms_current_user_profile');
+          localStorage.removeItem('sms_user_role');
+          sessionStorage.removeItem('pakedu_active_tool');
+        } catch {
+          // Ignore storage errors
+        }
+        setAuthLoading(false);
+        return profile;
       }
 
       const effectiveFirestoreRole = Boolean(
@@ -536,6 +578,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         smartRoute,
         postLoginRedirectPath,
         superAdminSyncStatus,
+        authError,
         retrySuperAdminSync,
         consumePostLoginRedirect,
         determineSmartRoute,

@@ -15,6 +15,7 @@ export interface UserProfile {
   schoolName?: string;
   semisCode?: string;
   status: MembershipStatus;
+  isActive?: boolean;
   designation?: string;
   cnic?: string;
   phone?: string;
