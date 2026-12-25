@@ -15,6 +15,7 @@ import {
 import { useSms } from '../context/SmsContext';
 import { slugifyBlogTitle } from '../utils/blogSeoHelpers';
 import type { BlogPost } from '../types';
+import { AdminPasswordConfirmModal } from '../../../components/AdminPasswordConfirmModal';
 
 export const SuperAdminBlogCmsPanel: React.FC = () => {
   const {
@@ -40,6 +41,7 @@ export const SuperAdminBlogCmsPanel: React.FC = () => {
   const [published, setPublished] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BlogPost | null>(null);
 
   const resetForm = () => {
     setEditingId(null);
@@ -131,14 +133,8 @@ export const SuperAdminBlogCmsPanel: React.FC = () => {
   };
 
   const handleDelete = async (post: BlogPost) => {
-    const ok = await deleteBlogPost(post.id);
-    if (ok) {
-      setFeedback({ type: 'ok', text: `Deleted article "${post.title}".` });
-      if (editingId === post.id) {
-        setShowEditor(false);
-        resetForm();
-      }
-    }
+    // Open the Super Admin password re-verification modal instead of deleting instantly.
+    setDeleteTarget(post);
   };
 
   const stats = useMemo(() => {
@@ -508,6 +504,33 @@ export const SuperAdminBlogCmsPanel: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {deleteTarget && (
+        <AdminPasswordConfirmModal
+          isOpen={true}
+          title="Delete Blog Article"
+          description="This action cannot be undone. The blog article will be permanently removed from Firestore and the public /blog pages."
+          itemSummary={`Title: "${deleteTarget.title}" | Slug: ${deleteTarget.slug}`}
+          confirmLabel="Verify & Delete"
+          onConfirm={async () => {
+            const target = deleteTarget;
+            if (!target) return;
+            try {
+              const ok = await deleteBlogPost(target.id);
+              if (ok) {
+                setFeedback({ type: 'ok', text: `Deleted article "${target.title}".` });
+                if (editingId === target.id) {
+                  setShowEditor(false);
+                  resetForm();
+                }
+              }
+            } catch (err) {
+              setFeedback({ type: 'err', text: 'Failed to delete the blog article. Please try again.' });
+            }
+          }}
+          onClose={() => setDeleteTarget(null)}
+        />
+      )}
     </div>
   );
 };

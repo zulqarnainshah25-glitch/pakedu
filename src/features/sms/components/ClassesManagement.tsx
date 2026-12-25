@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useSms } from '../context/SmsContext';
 import { ClassSection } from '../types';
+import { AdminPasswordConfirmModal } from '../../../components/AdminPasswordConfirmModal';
 
 const GRADE_OPTIONS = [
   'KG',
@@ -76,6 +77,7 @@ export const ClassesManagement: React.FC<ClassesManagementProps> = ({
   const [totalStudents, setTotalStudents] = useState<number>(35);
   const [formError, setFormError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   const isAdmin = userRole === 'admin' || userRole === 'principal';
 
@@ -163,12 +165,8 @@ export const ClassesManagement: React.FC<ClassesManagementProps> = ({
   };
 
   const handleDeleteClass = (id: string, name: string) => {
-    if (window.confirm(`Are you sure you want to remove ${name}? This action cannot be undone.`)) {
-      deleteClass(id);
-      setSuccessNotice(`Class ${name} removed.`);
-      setTimeout(() => setSuccessNotice(null), 4000);
-    }
-  };
+  setDeleteTarget({ id, name });
+};
 
   return (
     <div className="space-y-6">
@@ -656,6 +654,31 @@ export const ClassesManagement: React.FC<ClassesManagementProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {deleteTarget && (
+        <AdminPasswordConfirmModal
+          isOpen={true}
+          title="Delete Class / Section"
+          description="This action cannot be undone. Deleting the class will remove it from attendance rosters and student assignments."
+          itemSummary={`Grade: ${deleteTarget.name}`}
+          confirmLabel="Verify & Delete"
+          onConfirm={async () => {
+            const target = deleteTarget;
+            if (target) {
+              try {
+                await deleteClass(target.id);
+                setSuccessNotice(`Class ${target.name} removed.`);
+                setTimeout(() => setSuccessNotice(null), 4000);
+              } catch (err) {
+                setSuccessNotice(`Failed to delete class ${target.name}. Please try again.`);
+                setTimeout(() => setSuccessNotice(null), 4000);
+              }
+            }
+            setDeleteTarget(null);
+          }}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
     </div>
   );

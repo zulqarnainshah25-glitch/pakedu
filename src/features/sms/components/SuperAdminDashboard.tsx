@@ -50,6 +50,7 @@ import {
   NoticePriority,
   NoticeAudience,
 } from '../types';
+import { AdminPasswordConfirmModal } from '../../../components/AdminPasswordConfirmModal';
 
 export type SuperAdminTab =
   | 'analytics'
@@ -123,6 +124,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [copiedSemis, setCopiedSemis] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [deleteNoticeTarget, setDeleteNoticeTarget] = useState<{ id: string; title: string; message: string } | null>(null);
 
   // Notice Board Composer State
   const [noticeTitle, setNoticeTitle] = useState('');
@@ -1102,7 +1104,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => deleteGlobalNotice(notice.id)}
+                          onClick={() => setDeleteNoticeTarget({ id: notice.id, title: notice.title, message: notice.message })}
                           className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer shrink-0"
                           title="Delete notice"
                         >
@@ -1493,6 +1495,29 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {deleteNoticeTarget && (
+        <AdminPasswordConfirmModal
+          isOpen={true}
+          title="Delete Global Notice"
+          description="This action cannot be undone. Are you sure you want to permanently delete this global notice?"
+          itemSummary={`Title: "${deleteNoticeTarget.title}"`}
+          confirmLabel="Verify & Delete"
+          onConfirm={async () => {
+            const target = deleteNoticeTarget;
+            if (target && deleteGlobalNotice) {
+              try {
+                await deleteGlobalNotice(target.id);
+                setStatusNotice(`Deleted global notice "${target.title}".`);
+                setDeleteNoticeTarget(null);
+              } catch (err) {
+                setStatusNotice(`Failed to delete global notice. Please try again.`);
+              }
+            }
+          }}
+          onClose={() => setDeleteNoticeTarget(null)}
+        />
       )}
     </div>
   );

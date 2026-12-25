@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { KeyRound, CheckCircle2, Clock, Copy, Check, ShieldAlert, AlertCircle, RefreshCw } from 'lucide-react';
+import { KeyRound, CheckCircle2, Clock, Copy, Check, ShieldAlert, AlertCircle, RefreshCw, Trash2 } from 'lucide-react';
 import { db, auth } from '../../../firebase';
-import { collection, getDocs, doc, updateDoc, query, orderBy, Timestamp } from 'firebase/firestore';
+import { collection, getDocs, doc, deleteDoc, updateDoc, query, orderBy, Timestamp } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { logger } from '../../../utils/logger';
 import { isStandaloneSmsApp } from '../../../utils/platform';
+import { AdminPasswordConfirmModal } from '../../../components/AdminPasswordConfirmModal';
 
 interface ResetRequest {
   id: string;
@@ -31,6 +32,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [ghostAccountModals, setGhostAccountModals] = useState<Record<string, { email: string; uid: string }>>({});
   const [restoreInProgress, setRestoreInProgress] = useState<Record<string, boolean>>({});
+  const [confirmModal, setConfirmModal] = useState<{ isOpen: boolean; req?: ResetRequest } | null>(null);
 
   // Wait for Firebase Auth to be ready before fetching
   useEffect(() => {
@@ -131,8 +133,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
         // Firebase Auth record is missing). Never show the red error banner for this
         // code — immediately flip the row to 'ghost_account' so the amber diagnostic
         // card with the "Restore & Re-link Auth Account" button renders right away.
-        const isGhostAccountResponse =
-          data.code === 'AUTH_USER_NOT_FOUND' || data.error === 'AUTH_USER_NOT_FOUND';
+        const isGhostAccountResponse = data.code === 'AUTH_USER_NOT_FOUND' || data.error === 'AUTH_USER_NOT_FOUND';
         if (isGhostAccountResponse) {
           // 1. Update local UI state instantly (no red banner, no refetch needed)
           setRequests((prev) =>
@@ -145,8 +146,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
             const { updateDoc: persistUpdateDoc } = await import('firebase/firestore');
             await persistUpdateDoc(doc(db, 'passwordResetRequests', req.id), {
               status: 'ghost_account',
-              ghostAccountError:
-                data.message || data.error || data.code || 'AUTH_USER_NOT_FOUND',
+              ghostAccountError: data.message || data.error || data.code || 'AUTH_USER_NOT_FOUND',
             });
           } catch (persistErr) {
             logger.warn('Failed to persist ghost_account status to Firestore:', persistErr);
@@ -255,6 +255,10 @@ export const PasswordResetRequestsPanel: React.FC = () => {
     }
   };
 
+  const handleDeleteRequest = (req: ResetRequest) => {
+    setConfirmModal({ isOpen: true, req });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -277,11 +281,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
       </div>
 
       {message && (
-        <div className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
-          message.type === 'success' 
-            ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 text-emerald-800 dark:text-emerald-200' 
-            : 'bg-rose-50 dark:bg-rose-950/50 border border-rose-200 text-rose-800 dark:text-rose-200'
-        }`}>
+        <div className={`p-3 rounded-xl text-xs flex items-center gap-2 ${message.type === 'success' ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 text-emerald-800 dark:text-emerald-200' : 'bg-rose-50 dark:bg-rose-950/50 border border-rose-200 text-rose-800 dark:text-rose-200'}`}>
           {message.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
           <span>{message.text}</span>
         </div>
@@ -326,62 +326,98 @@ export const PasswordResetRequestsPanel: React.FC = () => {
                     </div>
                   </div>
 
-                  {!isResolved ? (
-                    <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                      <div className="relative flex-1 sm:w-48">
-                        <input
-                          type="text"
-                          value={currentPwd}
-                          onChange={(e) => setPasswords({ ...passwords, [req.id]: e.target.value })}
-                          placeholder="New Password"
-                          className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-[#D6CCC2] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[#1C1917] dark:text-[#FAF8F5]"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => generateRandomPassword(req.id)}
-                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#D6CCC2] text-[#1C1917] dark:text-[#FAF8F5] hover:bg-[#F3EFEA] cursor-pointer whitespace-nowrap"
-                      >
-                        Generate
-                      </button>
-                      <button
-                        type="button"
-                        disabled={processingId === req.id || !currentPwd}
-                        onClick={() => handleApplyReset(req)}
-                        className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[#C2410C] text-white hover:bg-[#9A3412] shadow-sm disabled:opacity-50 cursor-pointer whitespace-nowrap"
-                      >
-                        {processingId === req.id ? 'Applying...' : 'Apply Reset'}
-                      </button>
-                      {isGhost && (
+                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                    {!isResolved ? (
+                      <>
+                        <div className="relative flex-1 sm:w-48">
+                          <input
+                            type="text"
+                            value={currentPwd}
+                            onChange={(e) => setPasswords({ ...passwords, [req.id]: e.target.value })}
+                            placeholder="New Password"
+                            className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-[#D6CCC2] dark:border-[rgba(255,253,249,0.14)] bg-[#FAF8F5] dark:bg-[#2C1215] text-[#1C1917] dark:text-[#FAF8F5]"
+                          />
+                        </div>
                         <button
                           type="button"
-                          onClick={() => handleRestoreAccount(req)}
-                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/20 text-amber-300 border border-amber-300 hover:bg-amber-600 cursor-pointer whitespace-nowrap mr-2"
-                          title="Restore & Re-link Auth Account"
+                          onClick={() => generateRandomPassword(req.id)}
+                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#FAF8F5] dark:bg-[#2C1215] border border-[#D6CCC2] text-[#1C1917] dark:text-[#FAF8F5] hover:bg-[#F3EFEA] cursor-pointer whitespace-nowrap"
                         >
-                          Restore & Relink
+                          Generate
                         </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-3">
-                      <div className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs font-mono text-emerald-300 flex items-center gap-2">
-                        <span>Password: <strong>{req.newPassword}</strong></span>
                         <button
-                          onClick={() => copyToClipboard(req.newPassword || '', req.id)}
-                          className="p-1 hover:bg-emerald-500/20 rounded cursor-pointer"
-                          title="Copy Password"
+                          type="button"
+                          disabled={processingId === req.id || !currentPwd}
+                          onClick={() => handleApplyReset(req)}
+                          className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[#C2410C] text-white hover:bg-[#9A3412] shadow-sm disabled:opacity-50 cursor-pointer whitespace-nowrap"
                         >
-                          {copiedId === req.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                          {processingId === req.id ? 'Applying...' : 'Apply Reset'}
                         </button>
+                        {isGhost && (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreAccount(req)}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/20 text-amber-300 border border-amber-300 hover:bg-amber-600 cursor-pointer whitespace-nowrap mr-2"
+                            title="Restore & Re-link Auth Account"
+                          >
+                            Restore & Relink
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex items-center gap-3">
+                        <div className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs font-mono text-emerald-300 flex items-center gap-2">
+                          <span>Password: <strong>{req.newPassword}</strong></span>
+                          <button
+                            onClick={() => copyToClipboard(req.newPassword || '', req.id)}
+                            className="p-1 hover:bg-emerald-500/20 rounded cursor-pointer"
+                            title="Copy Password"
+                          >
+                            {copiedId === req.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+
+                    {/* Delete button shows on every row (PENDING, GHOST_ACCOUNT, RESOLVED) */}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRequest(req)}
+                      className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer shrink-0"
+                      title="Delete this request (requires password verification)"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+
+      {confirmModal?.isOpen && (
+        <AdminPasswordConfirmModal
+          isOpen={true}
+          title="Delete Password Reset Request"
+          description="This action cannot be undone. The reset request document will be permanently removed from Firestore."
+          itemSummary={`ID: ${confirmModal.req?.id} | Identifier: ${confirmModal.req?.identifier} | Status: ${confirmModal.req?.status} | UID: ${confirmModal.req?.resolvedUid}`}
+          confirmLabel="Verify & Delete"
+          onConfirm={async () => {
+            const target = confirmModal.req;
+            if (!target) return;
+            try {
+              await deleteDoc(doc(db, 'passwordResetRequests', target.id));
+              setRequests((prev) => prev.filter((r) => r.id !== target.id));
+              setMessage({ type: 'success', text: `Deleted reset request for ${target.identifier}.` });
+            } catch (err) {
+              logger.error('Failed to delete password reset request:', err);
+              setMessage({ type: 'error', text: 'Failed to delete the reset request. Please try again.' });
+              throw err;
+            }
+          }}
+          onClose={() => setConfirmModal(null)}
+        />
       )}
     </div>
   );
