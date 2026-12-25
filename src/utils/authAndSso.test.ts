@@ -504,8 +504,8 @@ async function runAllUnitTests() {
     assert.equal(goodPaper.valid, true);
     assert.equal(goodPaper.sanitized?.subject.includes('<'), false);
     assert.equal(goodPaper.sanitized?.language, 'Sindhi');
-    assert.equal(PORTAL_VERSION, '1.0.6');
-    console.log('✅ PASS: Question Paper Marks Balancing, Logo XSS/Size Validation & v1.0.6 Tests');
+    assert.equal(PORTAL_VERSION, '1.0.7');
+    console.log('✅ PASS: Question Paper Marks Balancing, Logo XSS/Size Validation & v1.0.7 Tests');
   }
 
   // 11. Safe JSON/HTML Response Guard, Markdown JSON Parsing & Gemini Error Resilience Tests
@@ -6451,7 +6451,7 @@ async function runAllUnitTests() {
       'utf-8'
     );
 
-    assert.equal(pkg.version, '1.0.6');
+    assert.equal(pkg.version, '1.0.7');
     assert.equal(Boolean(pkg.dependencies?.['@capacitor/app']), true);
     assert.equal(viteSrc.includes("'process.env.APP_VERSION'"), true);
     assert.equal(appUpdatesSrc.includes("from '@capacitor/app'"), true);
@@ -6472,7 +6472,8 @@ async function runAllUnitTests() {
     assert.equal(builderCfg.nsis?.deleteAppDataOnUninstall, false);
     assert.equal(buildGradleSrc.includes('signingConfigs'), true);
     assert.equal(buildGradleSrc.includes('ANDROID_KEYSTORE_PATH'), true);
-    assert.equal(buildGradleSrc.includes('versionName "1.0.6"'), true);
+    assert.equal(buildGradleSrc.includes('versionName "1.0.7"'), true);
+    assert.equal(buildGradleSrc.includes('versionCode 7'), true);
     assert.equal(androidWorkflowSrc.includes('ANDROID_KEYSTORE_BASE64'), true);
     assert.equal(androidWorkflowSrc.includes('ANDROID_KEYSTORE_PASSWORD'), true);
     assert.equal(androidWorkflowSrc.includes('ANDROID_KEY_ALIAS'), true);
