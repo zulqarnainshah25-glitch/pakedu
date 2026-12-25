@@ -94,6 +94,8 @@ export async function POST(req: Request) {
     } catch (authErr: any) {
       if (authErr.code === 'auth/user-not-found') {
       // If we don't have a uid yet, try to look it up from Firestore users collection by email
+      let ghostRole = 'unknown';
+      let ghostSchoolId = schoolId || 'unknown';
       if (!resolvedUid && resolvedEmail) {
         try {
           const adminDb = await getAdminFirestoreAsync();
@@ -106,19 +108,25 @@ export async function POST(req: Request) {
             if (!userSnap.empty) {
               const userDoc = userSnap.docs[0];
               resolvedUid = userDoc.id;
+              const userData = userDoc.data();
+              ghostRole = userData?.role || 'unknown';
+              ghostSchoolId = userData?.schoolId || schoolId || 'unknown';
             }
           }
         } catch (ferr) {
           logger.error('[api/resolve-identifier] Firestore lookup error:', ferr);
         }
       }
-      // Structured ghost-account diagnostic
+      // Structured ghost-account diagnostic (uid, role and schoolId are included so the
+      // client can create the passwordResetRequests doc with a correct uid)
       return new Response(JSON.stringify({
         ok: false,
         code: 'AUTH_USER_NOT_FOUND',
         email: resolvedEmail,
         uid: resolvedUid || '',
-        message: 'Firebase Auth record is missing for this user. Use Restore & Re-link to recreate it.'
+        message: 'Firebase Auth record is missing for this user. Use Restore & Re-link to recreate it.',
+        role: ghostRole,
+        schoolId: ghostSchoolId
       }), { status: 404, headers });
       }
       throw authErr;

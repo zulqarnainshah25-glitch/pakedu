@@ -291,30 +291,16 @@ export async function POST(req: Request) {
     try {
       await adminAuth.updateUser(uid, { password: newPassword });
     } catch (resetErr: any) {
-      // auth/user-not-found: structured ghost-account diagnostic
+      // auth/user-not-found: structured ghost-account diagnostic (HTTP 404) so the Super Admin
+      // console can show the amber "Restore & Re-link Auth Account" card instead of a generic 500.
       if (resetErr.code === 'auth/user-not-found') {
-        // If uid is empty, try to look up the Firestore user doc by email
-        if (!uid && email) {
-          try {
-            const adminDb = await getAdminFirestoreAsync();
-            if (adminDb) {
-              const userSnap = await adminDb.collection('users')
-                .where('email', '==', email)
-                .limit(1)
-                .get();
-              if (!userSnap.empty) {
-                uid = userSnap.docs[0].id;
-              }
-            }
-          } catch (ferr) {
-            console.error('[admin/reset-password] Firestore uid lookup failed:', ferr);
-          }
-        }
         return new Response(JSON.stringify({
           ok: false,
+          error: 'AUTH_USER_NOT_FOUND',
           code: 'AUTH_USER_NOT_FOUND',
           uid,
-          message: 'Firebase Auth record is missing for this user. Use Restore & Re-link to recreate it.',
+          email,
+          message: 'Firebase Auth account is missing for this UID.',
         }), { status: 404, headers });
       }
       throw resetErr;

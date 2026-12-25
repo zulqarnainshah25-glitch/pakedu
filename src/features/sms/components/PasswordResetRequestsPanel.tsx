@@ -120,12 +120,25 @@ export const PasswordResetRequestsPanel: React.FC = () => {
           uid: req.resolvedUid,
           newPassword: newPwd,
           requesterIdToken: token,
-          action: req.restoreMessage ? 'recreate_and_relink' : undefined
+          action: req.restoreMessage ? 'recreate_and_relink' : undefined,
+          identifier: req.identifier || req.resolvedUid || ''
         })
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        // Handle AUTH_USER_NOT_FOUND ghost account diagnostic
+        // Instead of throwing, update the request status to 'ghost_account' so the
+        // amber diagnostic card appears in the UI with the "Restore & Re-link" button
+        if (data.code === 'AUTH_USER_NOT_FOUND' || data.error === 'AUTH_USER_NOT_FOUND') {
+          const { updateDoc } = await import('firebase/firestore');
+          await updateDoc(doc(db, 'passwordResetRequests', req.id), {
+            status: 'ghost_account',
+            ghostAccountError: data.error || data.code || 'AUTH_USER_NOT_FOUND',
+          });
+          setMessage({ type: 'error', text: data.error || 'Failed to update password via admin API.' });
+          return;
+        }
         throw new Error(data.error || 'Failed to update password via admin API.');
       }
 
@@ -172,7 +185,10 @@ export const PasswordResetRequestsPanel: React.FC = () => {
         },
         body: JSON.stringify({
           action: 'recreate_and_relink',
-          uid,  // original UID to preserve/relink  // recipient UID if creating new  // original UID to preserve  email,  // Firestore user email  requesterIdToken: token  // Super Admin's token (for permission check in API)  // requester token for permission check  // to verify caller is Super Admin  //  // to verify caller has super admin claim
+          uid,
+          email,
+          identifier: reqId,
+          requesterIdToken: token
         })
       });
 
