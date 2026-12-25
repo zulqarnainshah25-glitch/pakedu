@@ -200,8 +200,8 @@ export const PasswordResetRequestsPanel: React.FC = () => {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleRestoreAccount = async (reqId: string, uid: string, email: string) => {
-    setRestoreInProgress(prev => ({ ...prev, [reqId]: true }));
+  const handleRestoreAccount = async (req: ResetRequest) => {
+    setRestoreInProgress(prev => ({ ...prev, [req.id]: true }));
     
     try {
       const currentUser = auth.currentUser;
@@ -209,6 +209,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
         throw new Error('Not authenticated.');
       }
       const token = await currentUser.getIdToken();
+      const cleanEmail = (req.resolvedEmail || '').trim().toLowerCase();
 
       const res = await fetch(isStandaloneSmsApp() ? 'https://pakedu.vercel.app/api/admin/reset-password' : '/api/admin/reset-password', {
         method: 'POST',
@@ -218,15 +219,17 @@ export const PasswordResetRequestsPanel: React.FC = () => {
         },
         body: JSON.stringify({
           action: 'recreate_and_relink',
-          uid,
-          email,
-          identifier: reqId,
+          uid: req.resolvedUid,
+          email: cleanEmail,
+          identifier: req.id,
+          newPassword: req.newPassword || '',
+          schoolId: req.schoolId || 'unknown',
           requesterIdToken: token
         })
       });
 
       const data = await res.json();
-      setRestoreInProgress(prev => ({ ...prev, [reqId]: false }));
+      setRestoreInProgress(prev => ({ ...prev, [req.id]: false }));
 
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to restore account via admin API.');
@@ -234,21 +237,21 @@ export const PasswordResetRequestsPanel: React.FC = () => {
 
       // Update request status in Firestore - mark as resolved (ghost account recovered)
       const { updateDoc } = await import('firebase/firestore');
-      await updateDoc(doc(db, 'passwordResetRequests', reqId), {
+      await updateDoc(doc(db, 'passwordResetRequests', req.id), {
         status: 'resolved',
         resolvedAt: new Date().toISOString(),
         resolvedBy: currentUser.uid,
         newPassword: data.tempPassword || 'Pakedu@2026-TEMP',
-        restoreMessage: `Restored: ${email} (${data.resolvedUid || 'new UID'})`
+        restoreMessage: `Restored: ${cleanEmail} (${data.resolvedUid || 'new UID'})`
       });
 
-      setMessage({ type: 'success', text: `Account restored and resolved for ${email}` });
+      setMessage({ type: 'success', text: `Account restored and resolved for ${cleanEmail}` });
       fetchRequests();
     } catch (err: any) {
       logger.error('Error restoring ghost account:', err);
       setMessage({ type: 'error', text: err.message || String(err) });
     } finally {
-      setRestoreInProgress(prev => ({ ...prev, [reqId]: false }));
+      setRestoreInProgress(prev => ({ ...prev, [req.id]: false }));
     }
   };
 
@@ -352,7 +355,7 @@ export const PasswordResetRequestsPanel: React.FC = () => {
                       {isGhost && (
                         <button
                           type="button"
-                          onClick={() => handleRestoreAccount(req.id, req.resolvedUid || '', req.resolvedEmail || '')}
+                          onClick={() => handleRestoreAccount(req)}
                           className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/20 text-amber-300 border border-amber-300 hover:bg-amber-600 cursor-pointer whitespace-nowrap mr-2"
                           title="Restore & Re-link Auth Account"
                         >

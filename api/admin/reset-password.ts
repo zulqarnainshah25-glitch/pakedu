@@ -127,6 +127,31 @@ export async function POST(req: Request) {
         }), { status: 404, headers });
       }
 
+      // Resolve the email to use for the recreated Auth user.
+      // Prefer bodyEmail (clean, trimmed, lowercased). If empty or does not
+      // contain '@', fetch the Firestore users/{uid} document and use its
+      // email field (trimmed & lowercased).
+      userEmail = (bodyEmail || '').trim().toLowerCase();
+      if (!userEmail || !userEmail.includes('@')) {
+        if (adminDb) {
+          try {
+            const userDocSnap = await adminDb.doc(`users/${targetUid}`).get();
+            if (userDocSnap.exists) {
+              userEmail = ((userDocSnap.data()?.email || '') as string).trim().toLowerCase();
+            }
+          } catch {
+            // best-effort lookup
+          }
+        }
+      }
+      if (!userEmail || !userEmail.includes('@')) {
+        return new Response(JSON.stringify({
+          ok: false,
+          code: 'EMAIL_NOT_FOUND',
+          error: 'Could not resolve a valid email address for this user.',
+        }), { status: 404, headers });
+      }
+
       // Generate a temporary password
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#$!';
       let tempPassword = 'Pakedu@2026-';
