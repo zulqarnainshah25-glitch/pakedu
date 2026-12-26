@@ -41,6 +41,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useSms } from '../features/sms/context/SmsContext';
 import { useAuth } from '../context/AuthContext';
 import { isRoutePathMatch } from '../utils/smartRouting';
+import { PORTAL_VERSION } from '../utils/appVersion';
 
 interface NavItem {
   label: string;
@@ -794,7 +795,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Sidebar Footer - Version & Links */}
       <div className="p-3 border-t border-[rgba(255,253,249,0.10)]">
         <div className="flex items-center justify-between gap-2 text-[11px] text-[#D6CCC2]/75">
-          <span>v1.0.6</span>
+          <span>v{PORTAL_VERSION}</span>
           <Link to="/changelog" className="hover:text-white" onClick={() => setMobileMenuOpen(false)}>Changelog</Link>
         </div>
       </div>
