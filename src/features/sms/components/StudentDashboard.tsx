@@ -63,6 +63,45 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = () => {
 
   const [activeTab, setActiveTab] = useState<StudentTab>('overview');
 
+  // Sync active tab with URL query param (?tab=attendance) so sidebar tab clicks work
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('tab');
+    const validTabs: StudentTab[] = ['overview', 'attendance', 'homework', 'timetable', 'results', 'fees'];
+    if (tab && validTabs.includes(tab as StudentTab)) {
+      setActiveTab(tab as StudentTab);
+    } else if (!tab) {
+      setActiveTab('overview');
+    }
+  }, []);
+
+  // Keep active tab in sync when URL changes (e.g., sidebar navigation)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      const validTabs: StudentTab[] = ['overview', 'attendance', 'homework', 'timetable', 'results', 'fees'];
+      setActiveTab(tab && validTabs.includes(tab as StudentTab) ? (tab as StudentTab) : 'overview');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateToTab = (tab: StudentTab) => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (tab === 'overview') {
+        url.searchParams.delete('tab');
+      } else {
+        url.searchParams.set('tab', tab);
+      }
+      window.history.replaceState({}, '', url.toString());
+    }
+    setActiveTab(tab);
+  };
+
   // Strictly scoped student profile (only their own studentId record)
   const studentProfile = useMemo(() => {
     if (!currentUserProfile?.studentId) return students[0] || null;

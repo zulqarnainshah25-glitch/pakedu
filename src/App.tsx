@@ -197,7 +197,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   },
   'sms-classes': {
     title: 'Classes & Sections',
-    subtitle: 'Grade levels (KGâ€“12), instruction mediums, and class teacher allocations',
+    subtitle: 'Grade levels (KG–12), instruction mediums, and class teacher allocations',
     badge: 'Live',
     icon: <GraduationCap className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
@@ -246,7 +246,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-fees': {
     title: 'Fee Management & Accounts',
     subtitle: 'Dynamic class fee structures, monthly fee collection, printable vouchers, and defaulters',
-    badge: 'Accounts Â· Finance',
+    badge: 'Accounts · Finance',
     icon: <Receipt className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -254,7 +254,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-exams': {
     title: 'Exams & Student Results',
     subtitle: 'Exam setup, subject-wise marks entry, class positions, and printable A4 report cards',
-    badge: 'Academics Â· Exams',
+    badge: 'Academics · Exams',
     icon: <Award className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -262,7 +262,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-timetable': {
     title: 'Class Timetable & Schedules',
     subtitle: 'Weekly period-by-period class routine, subject teachers & mobile daily schedule',
-    badge: 'Schedule Â· Routine',
+    badge: 'Schedule · Routine',
     icon: <CalendarDays className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -270,7 +270,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-homework': {
     title: 'Homework & Class Diary',
     subtitle: 'Daily teacher homework assignments, submission due dates & class filters',
-    badge: 'Academics Â· Diary',
+    badge: 'Academics · Diary',
     icon: <BookOpen className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -278,7 +278,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-certificates': {
     title: 'Transfer & Character Certificates',
     subtitle: 'Issue official School Leaving Certificates (TC) and Character Certificates in A4 PDF',
-    badge: 'Admin Â· Certificates',
+    badge: 'Admin · Certificates',
     icon: <FileBadge2 className="w-5 h-5" />,
     iconBg: 'bg-amber-50 dark:bg-amber-950/60',
     iconColor: 'text-amber-600 dark:text-amber-400',
@@ -286,7 +286,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-payroll': {
     title: 'Salary & Payroll Management',
     subtitle: 'Staff salary structures, monthly payroll calculation, printable PDF payslips & salary history',
-    badge: 'Payroll Â· Finance',
+    badge: 'Payroll · Finance',
     icon: <Banknote className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -294,7 +294,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-analytics': {
     title: 'Advanced Analytics & Custom Reports',
     subtitle: 'Attendance trends, fee collection charts, enrollment growth, class defaulters & report builder',
-    badge: 'Analytics Â· Insights',
+    badge: 'Analytics · Insights',
     icon: <BarChart3 className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -302,7 +302,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-audit-logs': {
     title: 'Immutable Audit Logs & Compliance',
     subtitle: 'Chronological append-only trail of student, fee, exam, payroll & security events',
-    badge: 'Audit Â· Security',
+    badge: 'Audit · Security',
     icon: <ScrollText className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -310,7 +310,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-export': {
     title: 'Data Backup & Export Center',
     subtitle: 'Export students, faculty, fees, attendance, exam marks & complete ZIP migration bundles',
-    badge: 'Backup Â· Export',
+    badge: 'Backup · Export',
     icon: <FolderArchive className="w-5 h-5" />,
     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
@@ -318,7 +318,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-messages': {
     title: 'School Messages & Direct Chat',
     subtitle: 'Real-time direct messaging between School Admins, Teachers & Verified Parents',
-    badge: 'Messaging Â· Live',
+    badge: 'Messaging · Live',
     icon: <MessageSquare className="w-5 h-5" />,
     iconBg: 'bg-[#FEF2F2] dark:bg-[#3F1014]/60',
     iconColor: 'text-[#7F1D1D] dark:text-[#FCA5A5]',
@@ -326,7 +326,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   'sms-support': {
     title: 'Platform Support & Tickets',
     subtitle: 'Create and track billing, technical, and access support tickets with Super Admin',
-    badge: 'Helpdesk Â· Support',
+    badge: 'Helpdesk · Support',
     icon: <LifeBuoy className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
     iconColor: 'text-[#C2410C] dark:text-[#FDBA74]',
@@ -349,7 +349,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   },
   'super-admin': {
     title: 'Portal Super Admin Console',
-    subtitle: 'Centralized Platform Fleet Oversight Â· Multi-Tenant School Directory & Governance',
+    subtitle: 'Centralized Platform Fleet Oversight · Multi-Tenant School Directory & Governance',
     badge: 'Root Super Admin',
     icon: <ShieldAlert className="w-5 h-5" />,
     iconBg: 'bg-rose-50 dark:bg-rose-950/60',
@@ -397,7 +397,7 @@ const TOOL_METADATA: Record<ActiveToolId, ToolMeta> = {
   },
   'question-paper': {
     title: 'AI Question Paper Maker',
-    subtitle: 'Class 1â€“12 exam paper builder with English, Urdu & Sindhi support and school logo',
+    subtitle: 'Class 1–12 exam paper builder with English, Urdu & Sindhi support and school logo',
     badge: 'Exam Builder',
     icon: <FileSpreadsheet className="w-5 h-5" />,
     iconBg: 'bg-[#FFF7ED] dark:bg-[#7C2D12]/60',
@@ -1171,6 +1171,14 @@ function AppContent() {
     if (!authLoading && currentUser && currentUserProfile && currentUserProfile.uid === currentUser.uid && smartRoute) {
       setLogoutNotice(null);
 
+      // Clear any stale Access‑Denied banner from a previous failed route attempt
+      const clearRouteError = () => {
+        if (routeLocationState?.routeError) {
+          navigate(location.pathname, { replace: true, state: { ...routeLocationState, routeError: null } });
+        }
+      };
+      clearRouteError();
+
       const resolvedSuperAdmin =
         smartRoute.targetTool === 'super-admin' ||
         smartRoute.role === 'super-admin' ||
@@ -1279,6 +1287,14 @@ function AppContent() {
     if (!import.meta.env.DEV) return;
     setDemoSession(session);
     setLogoutNotice(null);
+
+      // Clear any stale Access‑Denied banner from a previous failed route attempt
+      const clearRouteError = () => {
+        if (routeLocationState?.routeError) {
+          navigate(location.pathname, { replace: true, state: { ...routeLocationState, routeError: null } });
+        }
+      };
+      clearRouteError();
     try {
       localStorage.setItem(DEMO_SESSION_STORAGE_KEY, JSON.stringify(session));
       sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, JSON.stringify(session));
@@ -1798,7 +1814,7 @@ function AppContent() {
 
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9]/10 border border-[rgba(255,253,249,0.18)] text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[#FED7AA]">
-              PakEdu Â· SELD Enterprise ERP
+              PakEdu · SELD Enterprise ERP
             </span>
             <h1 className="text-[clamp(1.125rem,4.5vw,1.5rem)] font-extrabold tracking-tight text-[#FAF8F5] leading-snug">
               Launching Your School Workspace
@@ -1814,7 +1830,7 @@ function AppContent() {
           </div>
 
           <p className="text-[10px] font-mono text-[#D6CCC2]">
-            Unified ID Â· {UNIFIED_FIREBASE_PROJECT_ID}
+            Unified ID · {UNIFIED_FIREBASE_PROJECT_ID}
           </p>
         </div>
       </div>
@@ -1936,7 +1952,7 @@ function AppContent() {
             <div className="flex items-center gap-2 truncate">
               <ShieldAlert className="w-4 h-4 text-[#1C1917] shrink-0" />
               <span className="truncate">
-                <strong>You are viewing as School Admin - Read Only</strong> Â· <strong>{activeSchool.name}</strong> (SEMIS {activeSchool.semisCode})
+                <strong>You are viewing as School Admin - Read Only</strong> · <strong>{activeSchool.name}</strong> (SEMIS {activeSchool.semisCode})
               </span>
             </div>
             <button
@@ -1947,7 +1963,7 @@ function AppContent() {
               }}
               className="px-3 py-1 bg-[#2C1215] hover:bg-[#58181D] text-white rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ml-2"
             >
-              Exit Read-Only View â†’
+              Exit Read-Only View →
             </button>
           </div>
         )}
@@ -1957,13 +1973,13 @@ function AppContent() {
           <div className="bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-[#1C1917] px-4 py-2 text-xs font-semibold flex items-center justify-between sticky top-0 z-30 shadow-md">
             <div className="flex items-center gap-2">
               <span className="bg-[#2C1215] text-amber-300 px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider">
-                ðŸ§ª Demo Sandbox Mode
+                🎯 Demo Sandbox Mode
               </span>
               <span className="hidden sm:inline">
                 You are currently exploring in Demo Sandbox Mode. Sample school data is loaded and changes are not saved to the cloud.
               </span>
               <span className="sm:hidden">
-                Demo Mode â€” Data is not saved.
+                Demo Mode — Data is not saved.
               </span>
             </div>
             <button
@@ -1971,7 +1987,7 @@ function AppContent() {
               onClick={() => setDemoMode(false)}
               className="bg-[#2C1215] hover:bg-[#58181D] text-white font-bold text-xs px-3 py-1 rounded-lg transition-colors cursor-pointer shrink-0 ml-3"
             >
-              Exit Demo Mode âœ•
+              Exit Demo Mode ✓
             </button>
           </div>
         )}
@@ -2565,7 +2581,7 @@ function AppContent() {
                   className="px-1.5 sm:px-2 py-0.5 rounded-lg text-[9px] sm:text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition cursor-pointer"
                   title="Click to exit Demo Mode and return to Real Mode"
                 >
-                  ðŸ§ª Demo ON
+                  🎯 Demo ON
                 </button>
                 <div className="w-[1px] h-3 bg-amber-200 dark:bg-amber-800" />
                 <button
@@ -2583,7 +2599,7 @@ function AppContent() {
                   }`}
                   title="Switch to School Administrator View"
                 >
-                  <span>ðŸ‘‘ Admin</span>
+                  <span>🎯 Admin</span>
                 </button>
                 <button
                   type="button"
@@ -2600,7 +2616,7 @@ function AppContent() {
                   }`}
                   title="Switch to Class Teacher View"
                 >
-                  <span>ðŸ§‘â€ðŸ« Teacher</span>
+                  <span>👩‍🏫 Teacher</span>
                 </button>
                 <div className="hidden sm:block w-[1px] h-3 bg-amber-200 dark:bg-amber-800" />
                 <button
@@ -2616,7 +2632,7 @@ function AppContent() {
                   }`}
                   title="Switch to Portal Super Admin View"
                 >
-                  <span>ðŸ›¡ï¸ Super Admin</span>
+                  <span>👑 Super Admin</span>
                 </button>
               </div>
             )}
@@ -2633,8 +2649,8 @@ function AppContent() {
               }`}
               title={
                 isOnline
-                  ? 'Online Â· Connected to Firestore cloud sync'
-                  : 'Offline Â· Data saved locally and will sync automatically when online.'
+                  ? 'Online · Connected to Firestore cloud sync'
+                  : 'Offline · Data saved locally and will sync automatically when online.'
               }
             >
               <span
@@ -2694,7 +2710,7 @@ function AppContent() {
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 rounded-full transition-colors cursor-pointer"
                   title="Try Demo Sandbox Mode"
                 >
-                  <span>ðŸ§ª Try Demo</span>
+                  <span>🎯 Try Demo</span>
                 </button>
               </div>
             ) : null}
@@ -2756,7 +2772,7 @@ function AppContent() {
             </div>
           )}
 
-          {/* Animated Updates Ticker (General Web Only â€” hidden in Standalone APK/EXE & SMS Admin Workspaces) */}
+          {/* Animated Updates Ticker (General Web Only — hidden in Standalone APK/EXE & SMS Admin Workspaces) */}
           {!isStandaloneApp && !isAffiliatedUser && !canViewAdminOperations && !location.pathname.startsWith('/sms') && (
           <div className="no-print flex items-center bg-[#FFFDF9] dark:bg-[#211415] border border-[#E7E0D4]/80 dark:border-[rgba(255,253,249,0.14)] rounded-xl shadow-xs overflow-hidden">
             <div className="bg-[#2C1215] dark:bg-[#2C1215] text-white px-3.5 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-2 shrink-0 z-10">
@@ -2785,7 +2801,7 @@ function AppContent() {
                   to="/teacher/question-paper"
                   className="inline-flex items-center gap-2 px-4 cursor-pointer hover:text-[#651414]"
                 >
-                  <span>Question Paper Maker: Class 1â€“12 bilingual exam builder with school logo.</span>
+                  <span>Question Paper Maker: Class 1–12 bilingual exam builder with school logo.</span>
                 </Link>
               </div>
             </div>
@@ -2943,7 +2959,7 @@ function AppContent() {
                               onClick={() => navigate('/teacher/lesson-planner')}
                               className="allforu-btn-demo px-6 py-2.5 text-xs sm:text-sm cursor-pointer"
                             >
-                              Open Lesson Planner â†’
+                              Open Lesson Planner →
                             </button>
                             <button
                               type="button"
@@ -2962,7 +2978,7 @@ function AppContent() {
                                 }}
                                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold bg-[#B45309] hover:bg-[#92400E] text-[#FFFDF9] shadow-md transition-all cursor-pointer"
                               >
-                                <span>ðŸ§ª Try Demo Mode (Sandbox)</span>
+                                <span>🎯 Try Demo Mode (Sandbox)</span>
                               </button>
                             )}
                           </div>
@@ -2993,7 +3009,7 @@ function AppContent() {
                               </span>
                             </div>
                             <p className="text-xs text-[#E7E0D4] mt-0.5">
-                              Role-Based Access Control, Grade sections (KGâ€“Class 12), instruction mediums, and faculty allocations.
+                              Role-Based Access Control, Grade sections (KG–Class 12), instruction mediums, and faculty allocations.
                             </p>
                           </div>
                         </div>
@@ -3138,7 +3154,7 @@ function AppContent() {
                               AI Question Paper Maker
                             </h3>
                             <p className="text-xs text-[#57534E] dark:text-[#D6CCC2] mt-1 leading-relaxed">
-                              Class 1â€“12 Exam Builder in English, Urdu &amp; Sindhi with School Logo.
+                              Class 1–12 Exam Builder in English, Urdu &amp; Sindhi with School Logo.
                             </p>
                           </div>
                           <div className="mt-4 pt-3 border-t border-[#E7E0D4] dark:border-[rgba(255,253,249,0.14)] flex items-center justify-between text-xs font-semibold text-[#C2410C] dark:text-[#FDBA74]">
@@ -3696,9 +3712,9 @@ function AppContent() {
             <span className="font-mono text-[11px] bg-[#F3EFEA] dark:bg-[#2C1215] text-[#57534E] dark:text-[#E7E0D4] px-2 py-0.5 rounded">
               v{portalVersion}
             </span>
-            <span className="hidden sm:inline">Â·</span>
+            <span className="hidden sm:inline">·</span>
             <span className="hidden sm:inline">
-              School Education &amp; Literacy Department (SELD) Â· STBB &amp; PTB Aligned
+              School Education &amp; Literacy Department (SELD) · STBB &amp; PTB Aligned
             </span>
           </div>
           <div className="flex items-center gap-4">

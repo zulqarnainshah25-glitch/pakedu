@@ -39,6 +39,13 @@ interface ParentDashboardProps {
   onBack?: () => void;
 }
 
+type ParentTab =
+  | 'overview'
+  | 'attendance'
+  | 'fees'
+  | 'results'
+  | 'messages';
+
 export const ParentDashboard: React.FC<ParentDashboardProps> = () => {
   const {
     currentUserProfile,
@@ -80,10 +87,41 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = () => {
     return classes.find((c) => c.id === childStudent.classId) || null;
   }, [classes, childStudent]);
 
-  // =========================================================================
-  // Self-Claim Child Link UI State (if parent signed up via Google / unlinked)
-  // =========================================================================
-  const [claimSchoolId, setClaimSchoolId] = useState<string>(activeSchool?.id || '');
+  // Sync active tab with URL query param (?tab=attendance, ?tab=fees, ?tab=results)
+  // so sidebar tab clicks immediately switch the visible section.
+  const [activeTab, setActiveTab] = useState<ParentTab>('overview');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('tab');
+    const validTabs: ParentTab[] = ['overview', 'attendance', 'fees', 'results', 'messages'];
+    if (tab && validTabs.includes(tab as ParentTab)) {
+      setActiveTab(tab as ParentTab);
+    } else if (!tab) {
+      setActiveTab('overview');
+    }
+  }, []);
+
+        setActiveTab(tab as ParentTab);
+      } else if (!tab) {
+        setActiveTab('overview');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      const validTabs: ParentTab[] = ['overview', 'attendance', 'fees', 'results', 'messages'];
+      setActiveTab(tab && validTabs.includes(tab as ParentTab) ? (tab as ParentTab) : 'overview');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+  const [claimSchoolId, setClaimSchoolId] = useState<string>('');
   const [claimGrNumber, setClaimGrNumber] = useState<string>(currentUserProfile?.childGrNumber || '');
   const [claimInviteCode, setClaimInviteCode] = useState<string>('');
   const [claimPhone, setClaimPhone] = useState<string>(currentUserProfile?.phone || '');
