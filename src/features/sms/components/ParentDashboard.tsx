@@ -103,13 +103,6 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = () => {
     }
   }, []);
 
-        setActiveTab(tab as ParentTab);
-      } else if (!tab) {
-        setActiveTab('overview');
-      }
-    }
-  }, []);
-
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handlePopState = () => {
