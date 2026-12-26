@@ -504,8 +504,8 @@ async function runAllUnitTests() {
     assert.equal(goodPaper.valid, true);
     assert.equal(goodPaper.sanitized?.subject.includes('<'), false);
     assert.equal(goodPaper.sanitized?.language, 'Sindhi');
-    assert.equal(PORTAL_VERSION, '1.0.7');
-    console.log('✅ PASS: Question Paper Marks Balancing, Logo XSS/Size Validation & v1.0.7 Tests');
+    assert.equal(PORTAL_VERSION, '1.0.8');
+    console.log('✅ PASS: Question Paper Marks Balancing, Logo XSS/Size Validation & v1.0.8 Tests');
   }
 
   // 11. Safe JSON/HTML Response Guard, Markdown JSON Parsing & Gemini Error Resilience Tests
@@ -6304,6 +6304,7 @@ async function runAllUnitTests() {
 
     // Semver comparator
     assert.equal(compareSemverVersions('1.0.6', '1.0.7'), -1);
+    assert.equal(compareSemverVersions('1.0.7', '1.0.8'), -1);
     assert.equal(compareSemverVersions('1.0.6', '1.0.6'), 0);
     assert.equal(compareSemverVersions('1.0.9', '1.0.10'), -1);
     assert.equal(compareSemverVersions('v1.1.0', '1.0.9'), 1);
@@ -6323,7 +6324,7 @@ async function runAllUnitTests() {
       status: 200,
       json: async () => ({
         apk: {
-          version: '1.0.7',
+          version: '1.0.8',
           url: 'https://drive.google.com/uc?export=download&id=APK123',
           release_notes: 'Android attendance sync boost',
         },
@@ -6339,7 +6340,7 @@ async function runAllUnitTests() {
       fetchImpl: mockFetch,
       skipOfflineCheck: true,
     });
-    assert.equal(parsedFeed?.apk?.version, '1.0.7');
+    assert.equal(parsedFeed?.apk?.version, '1.0.8');
     assert.equal(parsedFeed?.apk?.url, 'https://drive.google.com/uc?export=download&id=APK123');
     assert.equal(parsedFeed?.exe?.version, '1.0.8');
 
@@ -6393,7 +6394,7 @@ async function runAllUnitTests() {
     assert.equal(apkUpdateRes.hasUpdate, true);
     assert.equal(apkUpdateRes.platform, 'apk');
     assert.equal(apkUpdateRes.currentVersion, '1.0.6');
-    assert.equal(apkUpdateRes.latestVersion, '1.0.7');
+    assert.equal(apkUpdateRes.latestVersion, '1.0.8');
     assert.equal(
       apkUpdateRes.downloadUrl,
       'https://drive.google.com/uc?export=download&id=APK123'
@@ -6409,7 +6410,7 @@ async function runAllUnitTests() {
       },
       isOnlineOverride: true,
       fetchImpl: mockFetch,
-      capacitorGetInfo: async () => ({ version: '1.0.7', build: '7' }),
+      capacitorGetInfo: async () => ({ version: '1.0.8', build: '8' }),
     });
     assert.equal(apkCurrentRes.checked, true);
     assert.equal(apkCurrentRes.hasUpdate, false);
@@ -6451,7 +6452,7 @@ async function runAllUnitTests() {
       'utf-8'
     );
 
-    assert.equal(pkg.version, '1.0.7');
+    assert.equal(pkg.version, '1.0.8');
     assert.equal(Boolean(pkg.dependencies?.['@capacitor/app']), true);
     assert.equal(viteSrc.includes("'process.env.APP_VERSION'"), true);
     assert.equal(appUpdatesSrc.includes("from '@capacitor/app'"), true);
@@ -6472,8 +6473,8 @@ async function runAllUnitTests() {
     assert.equal(builderCfg.nsis?.deleteAppDataOnUninstall, false);
     assert.equal(buildGradleSrc.includes('signingConfigs'), true);
     assert.equal(buildGradleSrc.includes('ANDROID_KEYSTORE_PATH'), true);
-    assert.equal(buildGradleSrc.includes('versionName "1.0.7"'), true);
-    assert.equal(buildGradleSrc.includes('versionCode 7'), true);
+    assert.equal(buildGradleSrc.includes('versionName "1.0.8"'), true);
+    assert.equal(buildGradleSrc.includes('versionCode 8'), true);
     assert.equal(androidWorkflowSrc.includes('ANDROID_KEYSTORE_BASE64'), true);
     assert.equal(androidWorkflowSrc.includes('ANDROID_KEYSTORE_PASSWORD'), true);
     assert.equal(androidWorkflowSrc.includes('ANDROID_KEY_ALIAS'), true);
