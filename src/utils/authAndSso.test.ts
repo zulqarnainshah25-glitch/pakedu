@@ -2917,7 +2917,7 @@ async function runAllUnitTests() {
       'utf-8'
     );
 
-    assert.equal(appSrc.includes('<BrowserRouter>'), true);
+    assert.equal(appSrc.includes('<HashRouter>'), true);
     assert.equal(appSrc.includes('<Routes>'), true);
     assert.equal(appSrc.includes('useNavigate'), true);
     assert.equal(appSrc.includes('useLocation'), true);

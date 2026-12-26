@@ -33,6 +33,9 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
   const fullTitle = title.includes('PakEdu') ? title : `${title} | PakEdu Portal`;
   const cleanDescription = (description || '').trim().slice(0, 300);
 
+  // Prevent navigation loops in Electron (file:) environment
+  const isElectronFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
+
   return (
     <Helmet prioritizeSeoTags>
       <title>{fullTitle}</title>
@@ -57,7 +60,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={cleanDescription} />
       {ogImage && <meta name="twitter:image" content={ogImage} />}
-      <meta name="twitter:url" content={`${origin}${canonicalPath}`} />
+      <meta name="twitter:url" content={isElectronFileProtocol ? origin : `${origin}${canonicalPath}`} />
 
       {structuredData && (
         <script type="application/ld+json">{JSON.stringify(structuredData)}</script>

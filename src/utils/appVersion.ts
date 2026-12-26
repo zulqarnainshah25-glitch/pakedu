@@ -13,7 +13,12 @@ export interface PortalVersionInfo {
 
 export async function fetchPortalVersion(): Promise<PortalVersionInfo> {
   try {
-    const res = await fetch('/api/system?action=version', {
+    // Under Electron (file: protocol) use the full production base URL
+    const isElectronFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
+    const apiUrl = isElectronFileProtocol
+      ? 'https://pakedu.vercel.app/api/system?action=version'
+      : '/api/system?action=version';
+    const res = await fetch(apiUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
     });

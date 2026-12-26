@@ -6,6 +6,7 @@
 import React, { Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   BrowserRouter,
+  HashRouter,
   Routes,
   Route,
   Navigate,
@@ -1154,8 +1155,11 @@ function AppContent() {
     const triggeredByAtlierLogout = shouldTriggerSsoLogoutFromSearch(searchStr);
 
     if (triggeredByAtlierLogout && typeof window !== 'undefined') {
-      const cleanUrl = window.location.pathname + window.location.hash;
-      window.history.replaceState({}, document.title, cleanUrl);
+      // Skip history mutation under Electron (file:) to avoid navigation loops
+      if (window.location.protocol !== 'file:') {
+        const cleanUrl = window.location.pathname + window.location.hash;
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
       performUnifiedLogout(
         'Aap successfully Logout ho chuke hain. Dobara access ke liye Sign In karein.'
       );
@@ -3982,13 +3986,13 @@ function AppContent() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <HashRouter>
       <AuthProvider>
         <SmsProvider>
           <AppContent />
         </SmsProvider>
       </AuthProvider>
-    </BrowserRouter>
+    </HashRouter>
   );
 }
 
